@@ -234,8 +234,9 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   second start-up line only; socket recreated root:admin 0660; Plateau reconnected by itself.
 - Uninstall and reinstall (17:58): new job (runs 1), same checksum and launch file, the record and its
   lock removed by the uninstall, the log kept (three start-up lines, nothing else); `--record` "no
-  record"; `CHIE` `00`, `CHLT` `50 05 05`, macOS 80%; Plateau (still open) connected to the new helper.
-- Not seen directly: the uninstall script's own output (judged from the state it left).
+  record"; `CHIE` `00`, `CHLT` `50 05 05`, macOS 80%; Plateau still running.
+- Not seen directly: the uninstall script's own output (judged from the state it left), and whether
+  Plateau reconnected to the reinstalled helper.
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
