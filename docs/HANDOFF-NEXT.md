@@ -59,7 +59,27 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
   - The heartbeat uses a clock that can't be set back.
 - **Group E:** `plateau://` links that change charging ask first (Allow/Cancel); the helper test list
   is derived automatically; strict-concurrency warnings fixed.
-- **Group D (UI):** see the UI section below.
+- **Group D (UI), done by a separate reviewer agent and merged:**
+  - The popover is capped at 640 pt, with a fixed banner and footer and a scrolling middle (D1).
+  - The status chip and reason line describe what the battery is really doing: 85% under an 80% limit
+    no longer reads "Holding at limit" (D2).
+  - Every switch, stepper and slider has a VoiceOver name (D3). The limitation is said once, in the
+    notice (D4).
+  - The gauge needs a 4 pt drag and offers only what can be set (80–100 in fives under macOS's
+    limit); its tick always shows (D5). Contrast fixes (D6).
+  - Switches for features that can't run here show off (D7). A stone colour with a no-entry sign means
+    "No verified way here"; ember means heat only (D8). One vocabulary: Top up, Calibrate, Maximum
+    capacity, Cycle count (D9).
+  - Unavailable tiles carry a caption (D10); Schedule, delete with Undo, ⌘, and ⌘Q and plainer words on
+    Hardware & Safety (D11). The reviewer called D10 and D11 only partly done.
+  - Renders of "Monitoring only" (the state this Mac runs in) and dark versions of every page (D12).
+- **After the merge (mine):**
+  - A saved sailing or heat-protection setting no longer steers the rules where it can't run. Before,
+    with the switch now showing off, it could still produce "Plateau wants to pause charging below
+    macOS's 80%…" at 75–79%.
+  - Hardware & Safety no longer says the charger switch "hasn't been checked here": `CHIE` passed on
+    2026-12-17, and the app can't see that, so it now says the switch stays off until the helper's
+    policy allows it, which needs a passing check first.
 - **A correction from today:** I first reported an other-app background process running. It was my own
   throwaway check, whose name contained "otherapp". `--others` finds none.
 
@@ -96,7 +116,8 @@ the popover's height and scrolling, the gauge (no change on a stray click), and 
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-shasum -a 256 build/com.plateau.helper        # note it
+build/com.plateau.helper --version            # source tree c3001190… (git rev-parse HEAD:Sources)
+shasum -a 256 build/com.plateau.helper        # expect 3ba0d5ab…29eaa7e2 (full value below)
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-4
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-4/
 shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the line above
@@ -164,7 +185,25 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-See the end of this page for the final numbers after the UI work was merged.
+All from `make all` at commit `92daa28` and later doc-only commits; nothing here touched root, the
+hardware or any setting.
+
+| Check | Result |
+|---|---|
+| Synthetic tests | 291 pass in 39 suites; 5 more runs of the same binary, all pass |
+| Build | app and helper, 0 warnings |
+| Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
+| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fix 2/2 (after adding a hot-battery test); each caught by at least one test |
+| Helper build ID | source tree `c300119081cc8694ec5d2adb70254d3c7fc6bce2`, protocol 1 |
+| Helper SHA-256 | `3ba0d5ab7748ed2ce0acb735a95c60d8347aca92d00eecc85a18860429eaa7e2` |
+| This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
+| Renders | 60, regenerated from this build; I looked at the monitoring-only popover, Charge Control and Hardware & Safety |
+
+Not tested at all: the helper as a real service (launchd, socket, real user check, sleep hook), the
+install and uninstall scripts, writing macOS's limit, any discharge, keep awake, and the screens by
+hand. Visual points to check in step 1: the popover's scrolling edge (in a render the power-flow card
+is simply cut off under the footer), whether the popover opens short and then grows, the "Top up" tile
+caption wrapping, and faint chart fills in dark mode.
 
 ## Deferred, on purpose
 - **The larger refactors** (one resolver for "which mechanism holds the limit", splitting AppModel).
