@@ -201,7 +201,7 @@ enum Verification {
         case .pass:
             env.log("Result: PASS. macOS took the raised limit from the preferences and the battery started charging;")
             env.log("with the original values restored, macOS reported the original limit and the charging stopped.")
-            env.log("This proves that Plateau can set macOS's limit and that macOS charges by it. Writing 100% (Top Up,")
+            env.log("This proves that Plateau can set macOS's limit and that macOS charges by it. Writing 100% (Top up,")
             env.log("calibration) and how far below the limit macOS resumes charging are not covered.")
             env.log("To let Plateau set it, add to \(WritePolicy.path) (root-owned, mode 644):")
             env.log("  \"macOSChargeLimit\": true,")

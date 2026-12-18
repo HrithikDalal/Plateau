@@ -61,7 +61,7 @@ final class AppModel {
     /// The limit actually in force: macOS's when it holds one, otherwise Plateau's setting.
     /// Plateau's own saved setting is left untouched either way.
     var limitInForce: Int {
-        // During Top Up or calibration macOS's limit is lifted to 100%; the limit is still the user's.
+        // During Top up or calibration macOS's limit is lifted to 100%; the limit is still the user's.
         // If Plateau can't send it back right now (helper gone, setting not allowed), show what macOS
         // really holds; `macOSLimitPutBackWaiting` explains the difference.
         if !simulation, let lifted = controller.macOSLimitLiftedFrom, canSetMacOSLimit { return lifted }
@@ -81,7 +81,7 @@ final class AppModel {
         if previewProbe != nil { return previewMacOSLimitWritable }
         return !simulation && probe.chargeInhibit == nil && policy.macOSChargeLimit && helper == .connected
     }
-    /// Plateau lifted macOS's limit for Top Up or calibration and can't put it back right now.
+    /// Plateau lifted macOS's limit for Top up or calibration and can't put it back right now.
     var macOSLimitPutBackWaiting: Int? {
         guard !simulation, previewProbe == nil, let back = controller.macOSLimitLiftedFrom, !canSetMacOSLimit else { return nil }
         return back
@@ -130,7 +130,7 @@ final class AppModel {
     var simulation = false {
         didSet {
             guard simulation != oldValue else { return }
-            // Nothing started on one side carries over to the other: a discharge, Top Up or
+            // Nothing started on one side carries over to the other: a discharge, Top up or
             // calibration started in the simulator must never run on the real Mac (and a real one
             // isn't continued on the synthetic battery). A real lift of macOS's limit stays on record:
             // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
@@ -167,7 +167,7 @@ final class AppModel {
     private var lastHelperCheck = Date.distantPast
     var lastSystemLimitRead = Date.distantPast
     private var lastGoodSystemLimit = Date.distantPast
-    /// When a put-back after Top Up or calibration asked for a fresh reading of macOS's limit.
+    /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
     private var systemLimitReadInFlight = false
     private var lastPersist = Date()
@@ -331,6 +331,10 @@ final class AppModel {
         }
         var inForce = settings
         inForce.chargeLimit = limitInForce
+        // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
+        // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
+        if !canUse("Sailing mode") { inForce.sailingEnabled = false }
+        if !canUse("Heat protection") { inForce.heatProtectionEnabled = false }
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff)
         requested = out
         if !simulation { manageMacOSLimitLift() }
@@ -413,7 +417,7 @@ final class AppModel {
         if let back = macOSLimitPutBackWaiting {
             let why = helper != .connected ? "the helper is connected again"
                 : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
-            n.append("macOS's Charge Limit is still lifted from Top Up or calibration. Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
+            n.append("macOS's Charge Limit is still lifted from Top up or calibration. Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
         }
         if !out.allowCharging && !macOSPauses {
             if probe.chargeInhibit == nil && limitHeldByMacOS {
@@ -559,7 +563,7 @@ final class AppModel {
         let value = min(100, max(80, v))
         guard value != limitInForce else { return }
         if controller.macOSLimitLiftedFrom != nil {
-            // Lifted for Top Up or calibration: the new limit is the one to put back afterwards.
+            // Lifted for Top up or calibration: the new limit is the one to put back afterwards.
             controller.macOSLimitLiftedFrom = value
             settings.chargeLimit = value
             return
@@ -605,7 +609,7 @@ final class AppModel {
     static let liftRetryDelay: TimeInterval = 30
     private var liftRetryAfter = Date.distantPast
 
-    /// Top Up and calibration need to charge to 100%, which macOS's limit would stop. Where Plateau may
+    /// Top up and calibration need to charge to 100%, which macOS's limit would stop. Where Plateau may
     /// set that limit, it's lifted to 100% while either runs and put back when neither does, including
     /// after a relaunch (the old value is saved with the controller).
     private func manageMacOSLimitLift() {
@@ -620,7 +624,7 @@ final class AppModel {
                 guard let self, outcome != .done else { return }
                 self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
                 self.controller.macOSLimitLiftedFrom = nil
-                let what = self.controller.calibration != nil ? "Calibration" : "Top Up"
+                let what = self.controller.calibration != nil ? "Calibration" : "Top up"
                 self.controller.stopTopUp()
                 self.controller.stopCalibration()
                 self.lastActionMessage = "\(what) stopped: macOS's Charge Limit couldn't be lifted to 100%."

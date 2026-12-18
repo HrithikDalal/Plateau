@@ -127,19 +127,38 @@ struct MacOSLimitAppTests {
         #expect(model.notices.isEmpty)
     }
 
-    @Test func aPauseBelowMacOSsLimitIsExplainedAsMacOSOnly() {
+    /// Sailing would hold 75–80%, a pause below macOS's limit that only macOS could make; it can't run
+    /// here, so its saved setting and heat protection's don't steer the rules (both switches show off).
+    @Test func savedSailingAndHeatProtectionDoNothingWhereOnlyMacOSPauses() {
         let mac = FakeMac()
         mac.level.percent = 76
         let model = start(mac)
-        model.settings.sailingEnabled = true          // sailing would hold 75–80%: a pause below the limit
+        model.settings.sailingEnabled = true
+        model.settings.heatProtectionEnabled = true
         model.controller = ChargeController()
         mac.level.percent = 80
         model.tick()
         mac.level.percent = 77
         model.tick()
-        #expect(!model.requested.allowCharging, "sailing holds off charging between 75% and 80%")
-        #expect(!model.isEnforced)
-        #expect(model.notices.contains { $0.contains("below macOS's 80% Charge Limit") })
+        #expect(model.requested.allowCharging)
+        #expect(model.isEnforced)
+        #expect(!model.notices.contains { $0.contains("pause charging") })
+    }
+
+    /// Heat protection on its own: a hot battery below the limit asks for no pause it can't make.
+    @Test func savedHeatProtectionDoesNothingOnAHotBatteryWhereOnlyMacOSPauses() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        mac.temperatureC = 45
+        let model = start(mac)
+        model.settings.heatProtectionEnabled = true
+        model.settings.maxTemperatureC = 35
+        model.controller = ChargeController()
+        model.tick()
+        mac.now += 60
+        model.tick()
+        #expect(model.requested.allowCharging, "45 °C is above 35 °C, but heat protection can't run here")
+        #expect(!model.notices.contains { $0.contains("pause charging") })
     }
 
     @Test func oneFailedReadDoesNotUnlockTheLimitButALongFailureDoes() {

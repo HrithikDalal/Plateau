@@ -18,7 +18,7 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | Monitoring, health, temperature, history, dashboard, popover | ✅ | ✅ |
 | The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (80–100%) |
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
-| Top Up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (check not yet run) |
+| Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (check not yet run) |
 | Low Power Mode rules | ❌ | ✅ once `lowPowerMode` is on (unchecked) |
 | Sailing, heat protection, stop on sleep, limits below 80% | ❌ | ❌ no verified way on this Mac |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
@@ -149,12 +149,12 @@ then `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`.
 Add `"macOSChargeLimit": true` and its `verifiedOn` entry (the stamp step 3 printed) to the policy,
 kickstart, then change the limit in Plateau. Expect `--macos-limit` to follow within a minute.
 
-**6d. Top Up: the first 100% write (10–20 min).** Start Top Up and note what `--macos-limit` shows
-(**"100%" or "no limit"**: this settles review item B3 live; Plateau handles both). End Top Up: 80%
+**6d. Top up: the first 100% write (10–20 min).** Start Top up and note what `--macos-limit` shows
+(**"100%" or "no limit"**: this settles review item B3 live; Plateau handles both). End Top up: 80%
 comes back. **Stop rule:** if 80% doesn't come back, use **Put back original** or System Settings.
 
 ### 7. Uninstall with a change on record (10 min, root)
-During Top Up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before
+During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before
 removing anything, and stop without removing anything if that fails. Reinstall afterwards if you keep it.
 
 ### 8. Keep awake and a restart (10 min)

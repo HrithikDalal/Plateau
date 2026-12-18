@@ -398,7 +398,7 @@ struct HardwarePage: View {
     ]
 
     private var legend: some View {
-        Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it's been checked. Not implemented: Plateau doesn't do it yet.")
+        Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented: Plateau doesn't do it yet.")
             .font(TypeScale.footnote).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Space.s)

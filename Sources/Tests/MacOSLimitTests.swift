@@ -173,7 +173,7 @@ struct MacOSLimitControllerTests {
     @Test func aFailedRequestNeverRestoresAnOlderOriginal() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)
-        try ctl.setMacOSLimit(100)                                   // Top Up lifted 80 → 100
+        try ctl.setMacOSLimit(100)                                   // Top up lifted 80 → 100
         #expect(throws: HelperError.self) { try ctl.setMacOSLimit(50) }   // refused before writing
         #expect(prefs.values.limit == 100, "the lift stays: nothing was written")
         prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 95)
@@ -606,18 +606,21 @@ struct MacOSLimitAppWiringTests {
         withExtendedLifetime(mac) {}
     }
 
-    @Test func aPauseBelowMacOSsLimitIsNotShownAsEnforcedEvenWhenPlateauSetsTheLimit() {
+    /// Setting macOS's limit can't pause charging below it, so saved sailing (shown off here) doesn't steer.
+    @Test func savedSailingDoesNothingWhenPlateauOnlySetsMacOSsLimit() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
         #expect(model.feature("Charge limit")?.state == .works)
+        #expect(!model.canUse("Sailing mode"))
         model.settings.sailingEnabled = true
         mac.level.percent = 80
         model.tick()
         mac.level.percent = 77
         model.tick()
-        #expect(!model.requested.allowCharging, "sailing holds off charging at 77%")
-        #expect(!model.isEnforced, "setting macOS's limit can't pause charging below it")
-        #expect(model.notices.contains { $0.contains("below macOS's 80% Charge Limit") })
+        #expect(model.requested.allowCharging, "no pause asked for below macOS's limit")
+        #expect(model.isEnforced)
+        #expect(!model.notices.contains { $0.contains("below macOS's 80% Charge Limit") })
+        #expect(model.settings.sailingEnabled, "the saved choice is kept for a Mac where it can run")
     }
 
     @Test func aFailedChangeLeavesPlateausSavedLimitAsItWas() {
@@ -670,7 +673,7 @@ struct MacOSLimitAppWiringTests {
 }
 
 
-@Suite("macOS's Charge Limit: lifted for Top Up and calibration")
+@Suite("macOS's Charge Limit: lifted for Top up and calibration")
 @MainActor
 struct MacOSLimitLiftTests {
     func start(_ prefs: FakeMacOSLimit) -> (FakeMac, AppModel) {
@@ -740,7 +743,7 @@ struct MacOSLimitLiftTests {
         model.toggleTopUp()
         #expect(!model.controller.topUpActive)
         #expect(model.controller.macOSLimitLiftedFrom == nil)
-        #expect(model.lastActionMessage == "Top Up stopped: macOS's Charge Limit couldn't be lifted to 100%.")
+        #expect(model.lastActionMessage == "Top up stopped: macOS's Charge Limit couldn't be lifted to 100%.")
         #expect(prefs.writes.isEmpty)
     }
 
@@ -751,7 +754,7 @@ struct MacOSLimitLiftTests {
         mac.run(10, model: model)
         mac.helperDown = true
         let before = mac.sent.count
-        model.toggleTopUp()                                   // ends Top Up; the put-back fails
+        model.toggleTopUp()                                   // ends Top up; the put-back fails
         #expect(model.controller.macOSLimitLiftedFrom == 80, "kept, to try again")
         #expect(mac.sent.count - before < 10, "no retry loop")
         mac.run(20, model: model)
@@ -779,7 +782,7 @@ struct MacOSLimitLiftTests {
         let (mac, model) = start(prefs)
         model.toggleTopUp()
         mac.run(10, model: model)
-        // The owner sets 90% in System Settings while Top Up runs.
+        // The owner sets 90% in System Settings while Top up runs.
         prefs.values = MCLValues(featureState: 1, limit: 90)
         prefs.reported = 90
         model.toggleTopUp()

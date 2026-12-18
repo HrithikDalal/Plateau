@@ -57,7 +57,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var lowPowerMode: Bool?
     public var macOSLimit: Int?
     /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
-    /// The put-back after Top Up or calibration uses it, so a limit changed elsewhere meanwhile wins.
+    /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
     public var onlyIfUnchanged: Bool?
 
     public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil, macOSLimit: Int? = nil,

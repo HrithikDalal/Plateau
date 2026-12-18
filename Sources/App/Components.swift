@@ -52,9 +52,9 @@ struct PlateauGauge: View {
                     .font(TypeScale.label)
                     .foregroundStyle(labelColor)
                     .fixedSize()
-                    .alignmentGuide(.leading) { d in
+                    .alignmentGuide(.leading) { [tickX = x(shown)] d in
                         // Centre on the tick, but keep the label inside the gauge.
-                        let ideal = x(shown) - d.width / 2
+                        let ideal = tickX - d.width / 2
                         return -min(max(0, ideal), max(0, w - d.width))
                     }
             }

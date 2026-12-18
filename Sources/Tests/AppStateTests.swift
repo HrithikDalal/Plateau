@@ -78,7 +78,7 @@ struct ChargesToFullTests {
         #expect(SystemChargeLimit(.unknown("timeout")).chargesToFull == nil)
     }
 
-    /// If macOS reports "no limit" after Plateau writes 100%, Top Up must still put the limit back.
+    /// If macOS reports "no limit" after Plateau writes 100%, Top up must still put the limit back.
     @Test func aLiftThatMacOSReportsAsNoLimitIsStillPutBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
@@ -104,7 +104,7 @@ struct RelaunchTests {
         let before = launch(first, prefs: prefs, storage: storage)
         before.toggleTopUp()
         #expect(prefs.values.limit == 100)
-        before.persist()                             // quit during Top Up
+        before.persist()                             // quit during Top up
         let second = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
         let after = launch(second, prefs: prefs, storage: storage)
         #expect(after.controller.macOSLimitLiftedFrom == 80 && after.controller.topUpActive)
@@ -215,3 +215,4 @@ struct LinkConfirmationTests {
         #expect(!model.controller.topUpActive)
     }
 }
+

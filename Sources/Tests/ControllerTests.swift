@@ -74,7 +74,7 @@ struct SailingTests {
     }
 }
 
-@Suite("Discharge and Top Up")
+@Suite("Discharge and Top up")
 struct DischargeTests {
     @Test func manualDischargeDisablesAdapterUntilTarget() throws {
         let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 60

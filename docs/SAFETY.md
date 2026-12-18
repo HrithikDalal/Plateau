@@ -27,7 +27,7 @@ No root was used and no key was written.
 itself is **held by macOS** (§1a): Plateau reads it, shows it as "Held by macOS" and plans around it,
 and since macOS's limit outlives Plateau, "keep the limit after quitting" is held by macOS too.
 Sailing, heat protection and stop-charging-on-sleep need a pause *below* that limit, which Plateau has
-no verified way to do; the app says so on screen. Top Up and calibration's charge steps work by
+no verified way to do; the app says so on screen. Top up and calibration's charge steps work by
 **lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
 `--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
 because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
@@ -108,7 +108,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 | Rollback record from another helper version, or damaged | Read field by field, so an older or newer record still loads. Values to write back (LED byte, macOS's limit) come only from a trusted record of a schema this helper knows. An unreadable record is copied to `helper-state.json.corrupt` before it is replaced, and `--reset` says so: it restores the charger defaults, and you check macOS's Charge Limit in System Settings. `--record` shows the record without root. |
 | LED restore | Writes back the byte read before Plateau first changed it, not a guessed "system" value. |
 | macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone**: it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
-| Top Up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top Up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app re-reads macOS and does so only if macOS still shows the 100% Plateau set; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top Up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Only the app does this, so if Plateau is quit during Top Up and not reopened, macOS stays at 100% until Plateau is reopened, `--reset` is run, or the limit is set in System Settings. |
+| Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app re-reads macOS and does so only if macOS still shows the 100% Plateau set; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Only the app does this, so if Plateau is quit during Top up and not reopened, macOS stays at 100% until Plateau is reopened, `--reset` is run, or the limit is set in System Settings. |
 | `--verify-adapter` stopped (Ctrl-C, `kill`, closing the Terminal) | SIGINT/SIGTERM/SIGHUP only set a stop flag (dispatch source, not signal context). The test loop checks it 4 times a second, restores `CHIE` to `00`, reads it back and exits 130. |
 | `--verify-adapter`: Mac told to sleep (lid, Apple menu) | Idle sleep is refused and a no-idle-sleep assertion is held for the test. On forced sleep the test stops, restores and confirms `CHIE`, and only then lets the Mac sleep (waits up to 10 s). |
 | `--verify-adapter`: restore doesn't take | `CHIE` is read back after the restore; if it isn't `00` the restore is retried once. If it still isn't, the test prints **RESTORE FAILED** with the `--reset` command and exits 3, and the record stays on disk. |
@@ -240,7 +240,7 @@ These commands write an **unverified** key: the adapter test keeps the charger o
 **What the adapter test proves, and what it doesn't.** A PASS shows only that `CHIE` = `08` switches
 the charger off on this Mac and `00` switches it back on. That would enable discharge, automatic
 discharge and the discharge steps of calibration. It says **nothing** about pausing charging, so the
-charge limit, sailing, Top Up, heat protection and stop-charging-on-sleep stay unavailable either way.
+charge limit, sailing, Top up, heat protection and stop-charging-on-sleep stay unavailable either way.
 
 **Before you start:** quit the other app (and any other battery app; the check refuses while the other app
 runs); the Plateau helper service not running (the check refuses beside it); charger connected; battery
@@ -327,7 +327,7 @@ first.
 **What a PASS proves.** That writing these preferences as root changes macOS's own limit on this Mac,
 that macOS then charges by it, and that putting them back restores both. A limit macOS reports without
 the charging response is INCONCLUSIVE: a value read back alone doesn't show what macOS does with it. It
-doesn't cover writing 100% (Top Up and calibration first do that live, in morning step 6), how far below
+doesn't cover writing 100% (Top up and calibration first do that live, in morning step 6), how far below
 the limit macOS resumes, or limits below 80%, which Plateau refuses.
 
 **Before you start:** quit the other app (it sets the same limit; the check refuses while the app runs); the

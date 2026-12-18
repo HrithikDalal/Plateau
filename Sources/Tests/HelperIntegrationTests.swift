@@ -424,6 +424,7 @@ final class FakeMac {
     let smc = FakeSMC.thisMac()
     let level = BatteryLevel()
     var cablePluggedIn = true
+    var temperatureC: Double? = nil
     var now = t0
     var installed = true
     /// While true, every send fails as if the helper weren't answering.
@@ -444,7 +445,8 @@ final class FakeMac {
         AppHooks(probe: HardwareProber.probe(smc: smc),
                  readBattery: { [unowned self] at in
                      BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
-                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: false) },
+                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: false,
+                                     temperatureC: temperatureC) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in
                      sent.append(req.command)

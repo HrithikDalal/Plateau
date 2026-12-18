@@ -91,7 +91,7 @@ public enum FeatureMatrix {
             if !present { return FeatureStatus(name: name, state: .unsupported, detail: missing, technical: missingTechnical) }
             if !allowed {
                 return FeatureStatus(name: name, state: .writeDisabled,
-                                     detail: "This Mac has the switch, but what it does hasn't been checked here. It stays off until it's checked and allowed (docs/SAFETY.md).",
+                                     detail: "This Mac has the switch. It stays off until it's allowed in the helper's root-owned policy, which needs a passing check on this Mac first (docs/SAFETY.md).",
                                      technical: technical.map { "\($0). Writing it is off in the root-owned policy." } ?? "Writing it is off in the root-owned policy.")
             }
             if !helperConnected {

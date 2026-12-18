@@ -22,7 +22,7 @@ import Foundation
 ///
 /// PASS needs all of it: macOS reported the target, the battery started charging, macOS reported the
 /// original again and the charging stopped. A value read back alone proves nothing about what macOS does
-/// with it, so a reported limit without the charging response is INCONCLUSIVE. Writing 100% (Top Up) is
+/// with it, so a reported limit without the charging response is INCONCLUSIVE. Writing 100% (Top up) is
 /// not covered.
 struct MacOSLimitVerification {
     struct Environment {

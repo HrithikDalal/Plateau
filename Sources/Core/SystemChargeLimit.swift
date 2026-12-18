@@ -50,7 +50,7 @@ public struct SystemChargeLimit: Equatable, Sendable {
 
     /// Whether macOS lets the battery charge to full: no limit, or a limit of 100%. Plateau treats the
     /// two alike everywhere, because which of them macOS reports after a 100% write is not yet known on
-    /// this Mac (checked live when Top Up first runs). Nil when the reading is unknown.
+    /// this Mac (checked live when Top up first runs). Nil when the reading is unknown.
     public var chargesToFull: Bool? {
         switch reading {
         case .unknown: return nil

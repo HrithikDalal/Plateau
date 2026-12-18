@@ -14,7 +14,7 @@ default and need per-Mac verification.
   schedules, and showing macOS's own 80% Charge Limit (which holds the limit, also with Plateau quit).
 - **Works after your approval** (helper installed, then a policy switch per mechanism, each after its
   supervised check): discharge and automatic discharge (`CHIE`, check passed), setting macOS's limit
-  from Plateau (80–100%), Top Up and calibration (check not yet run), Low Power Mode rules.
+  from Plateau (80–100%), Top up and calibration (check not yet run), Low Power Mode rules.
 - **Not possible here:** sailing, heat protection, stop-charging-on-sleep and limits below 80%. They
   need a way to pause charging below macOS's limit, and this Mac has no verified one.
 
@@ -28,7 +28,7 @@ default and need per-Mac verification.
 | History charts (level, temperature, power, capacity) | ✅ Works | One sample a minute, 7 days |
 | Schedule (7 actions, 7 repeat rules, templates, catch-up, log) | ✅ Works | While the app runs and the Mac is awake |
 | Charge limit | ✅ Held by macOS (read) · ⏸ setting it off until checked | On macOS 27 there's no SMC key to pause charging; macOS's own Charge Limit does it (80% to 100%). Plateau reads it (`pmset -g battlimit`), shows it, and plans discharge and the gauge around it. The helper can also **set** it (80–100%) the way the open-source `batt` does, but that stays off until `--verify-macos-limit` passes and you enable `macOSChargeLimit` (SAFETY §1a, §4b). Most likely it was the other app that put this Mac's 80% there. |
-| Top Up, calibration's charge steps | ⏸ With `macOSChargeLimit` | Plateau lifts macOS's limit to 100% for the run and puts it back afterwards (also after a relaunch). Off until setting the limit is allowed. |
+| Top up, calibration's charge steps | ⏸ With `macOSChargeLimit` | Plateau lifts macOS's limit to 100% for the run and puts it back afterwards (also after a relaunch). Off until setting the limit is allowed. |
 | Keep the limit after quitting | ✅ Held by macOS | macOS's own limit keeps working when Plateau quits. |
 | Sailing, heat protection, stop-on-sleep | ❌ No verified way here | These need a pause below the limit, which nothing verified provides. macOS resumes charging a few percent below its limit on its own (reported, not checked here). |
 | Discharge, automatic discharge, calibration | ⏸ Off until checked | `CHIE` was switched off and on in three supervised runs (SAFETY §1). The third **passed** by the test's own rules: charger input fell to about 0.2 W and the battery drained with the charger off, and both recovered after the restore. It stays off until you approve adding `adapterControl` to the helper policy. While Plateau holds the charger off, macOS reports it as unplugged; Plateau handles that (SAFETY §3). |

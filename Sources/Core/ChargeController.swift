@@ -12,7 +12,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
     /// Set by the app right before system sleep, cleared on wake.
     public var sleepPending = false
     /// Macs where only macOS's Charge Limit stops charging: the limit it had before Plateau lifted it
-    /// to 100% for Top Up or calibration. Saved, so a relaunch still puts it back.
+    /// to 100% for Top up or calibration. Saved, so a relaunch still puts it back.
     public var macOSLimitLiftedFrom: Int?
 
     public init() {}
@@ -113,7 +113,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
             }
         }
 
-        // 2. Unplugged: Top Up and manual discharge end; keep the inhibit state consistent with the
+        // 2. Unplugged: Top up and manual discharge end; keep the inhibit state consistent with the
         //    limit so re-plugging doesn't charge past it before the next tick.
         if !s.isPluggedIn {
             topUpActive = false
