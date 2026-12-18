@@ -26,7 +26,9 @@ enum PeerAuth {
 /// The caller is checked before anything is read, and every connection is served on its own, so a
 /// client that connects and then says nothing can't hold up anyone else (it times out on its own).
 /// Path, authorisation and request handling are injected so tests can run it in a temp directory.
-final class HelperSocketServer {
+/// Sendable by hand: `stopping` is guarded by `stateLock`, `listenFD` is set by `bind()` before
+/// `serve()` starts and is then used only by the thread running `serve()`, and the rest is immutable.
+final class HelperSocketServer: @unchecked Sendable {
     static let requestLimit = 65_536
     static let readTimeoutSeconds = 2
 

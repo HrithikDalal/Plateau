@@ -47,10 +47,10 @@ $(BUILDINFO): FORCE | $(BUILD)
 	mv -f $@.tmp $@
 
 # Tests compile the helper's controller too (against a fake SMC); never the daemon or @main.
-HELPER_TESTABLE := Sources/Helper/SMCController.swift Sources/Helper/AdapterVerification.swift \
-                   Sources/Helper/HelperService.swift Sources/Helper/HelperSocketServer.swift \
-                   Sources/Helper/MacOSLimitControl.swift Sources/Helper/MacOSLimitVerification.swift \
-                   Sources/Helper/TimedProcess.swift
+# Every helper file except the three that only wire the daemon and the supervised checks to the system
+# (signals, sleep, socket, root checks): a new helper file is tested without being listed here.
+HELPER_WIRING   := Sources/Helper/HelperMain.swift Sources/Helper/HelperDaemon.swift Sources/Helper/Verification.swift
+HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 
 # The app's model (no SwiftUI views): its helper wiring runs in the tests through AppHooks.
 APP_TESTABLE := Sources/App/AppModel.swift

@@ -182,3 +182,36 @@ struct OtherAppAlongsideTests {
         #expect(model.lastActionMessage?.contains("the other app is running") == true)
     }
 }
+
+/// E: `plateau://` links can come from any app or web page.
+@Suite("Links ask before they change charging")
+@MainActor
+struct LinkConfirmationTests {
+    @Test func aDischargeLinkRunsOnlyWhenAllowed() {
+        let mac = FakeMac()
+        let model = launch(mac)
+        var asked: [String] = []
+        model.confirmLink = { asked.append($0); return false }
+        model.handle(url: URL(string: "plateau://discharge/40")!)
+        #expect(asked == ["Discharge the battery to 40%"])
+        #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
+        model.confirmLink = { _ in true }
+        model.handle(url: URL(string: "plateau://discharge/40")!)
+        #expect(model.controller.manualDischargeTarget == 40)
+    }
+
+    @Test func stoppingAndKeepAwakeDontAsk() {
+        let mac = FakeMac()
+        let model = launch(mac)
+        model.confirmLink = { _ in Issue.record("asked"); return false }
+        model.handle(url: URL(string: "plateau://stop")!)
+        model.handle(url: URL(string: "plateau://awake/off")!)
+    }
+
+    @Test func withoutAnAnswerNothingHappens() {
+        let mac = FakeMac()
+        let model = launch(mac)
+        model.handle(url: URL(string: "plateau://topup")!)
+        #expect(!model.controller.topUpActive)
+    }
+}

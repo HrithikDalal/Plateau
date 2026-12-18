@@ -295,9 +295,10 @@ final class AppModel {
 
     private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         if let hooks { hooks.sendToHelper(request, done); return }
+        let callback = MainActorCallback(done)
         helperQueue.async {
             let result = Result { try HelperClient.send(request) }
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { callback.call(result) } }
         }
     }
 
@@ -808,10 +809,45 @@ final class AppModel {
 
     // MARK: URL scheme (usable from Shortcuts' "Open URL")
 
+    /// Asks before a link changes anything. Set by tests; nil in the app, which shows an alert.
+    var confirmLink: ((String) -> Bool)?
+
+    /// What a `plateau://` link would do, in words, or nil when it changes nothing about charging
+    /// (stop, keep awake) and so runs without asking.
+    static func linkDescription(_ parts: [String]) -> String? {
+        let value = parts.count > 1 ? Int(parts[1]) : nil
+        switch parts.first ?? "" {
+        case "limit": return value.map { "Set the charge limit to \($0)%" }
+        case "discharge": return value.map { "Discharge the battery to \($0)%" }
+        case "topup": return "Top up to 100%"
+        case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
+        case "pause": return "Pause charging at the current level"
+        case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
+        default: return nil
+        }
+    }
+
+    /// Links can be opened by any app or web page, so one that changes charging asks first.
+    private func confirmed(_ what: String) -> Bool {
+        if let confirmLink { return confirmLink(what) }
+        guard hooks == nil else { return false }          // tests that don't answer get "no"
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "\(what)?"
+        alert.informativeText = "Another app or a web page opened a Plateau link asking for this."
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func handle(url: URL) {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
+        if let what = Self.linkDescription(parts), !confirmed(what) {
+            lastActionMessage = "Link not followed: \(url.absoluteString)"
+            return
+        }
         switch parts[0] {
         case "limit": if let v = value { setLimit(v) }
         case "discharge": if let v = value { startDischarge(to: v) }
@@ -943,4 +979,11 @@ extension AppModel.Stored {
         simSpeed = field(.simSpeed, 60.0)
         lowPowerRules = field(.lowPowerRules, LowPowerRules())
     }
+}
+
+/// Carries a main-actor callback through the helper queue. Sendable by hand: it is only ever called
+/// on the main actor, after the hop back.
+private struct MainActorCallback: @unchecked Sendable {
+    let call: @MainActor (Result<HelperResponse, Error>) -> Void
+    init(_ call: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) { self.call = call }
 }

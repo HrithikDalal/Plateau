@@ -13,17 +13,27 @@ public enum SystemChargeLimitReader {
         do { try task.run() } catch { return SystemChargeLimit(.unknown("couldn't run pmset")) }
 
         let done = DispatchSemaphore(value: 0)
-        var data = Data()
+        let output = OutputBox()
         DispatchQueue.global().async {
-            data = out.fileHandleForReading.readDataToEndOfFile()
+            output.set(out.fileHandleForReading.readDataToEndOfFile())
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             task.terminate()
             return SystemChargeLimit(.unknown("pmset timed out"))
         }
+        let data = output.get()
         task.waitUntilExit()
         guard task.terminationStatus == 0 else { return SystemChargeLimit(.unknown("pmset exited \(task.terminationStatus)")) }
         return SystemChargeLimit.parse(String(decoding: data, as: UTF8.self))
     }
+}
+
+/// What the reading thread collected; locked, since after a timeout it may still finish while
+/// nobody is waiting.
+private final class OutputBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    func set(_ d: Data) { lock.lock(); data = d; lock.unlock() }
+    func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
 }
