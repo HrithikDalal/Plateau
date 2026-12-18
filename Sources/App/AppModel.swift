@@ -14,7 +14,16 @@ struct AppHooks {
     var now: () -> Date
     /// Replaces `pmset -g battlimit`. Nil means "not part of this test": the model reads nothing.
     var readSystemLimit: (() -> SystemChargeLimit)? = nil
+    /// Replaces the other-app scan. Nil: nothing found.
+    var scanOtherApps: (() -> OtherBatteryApps)? = nil
 }
+
+/// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
+protocol StateStore: AnyObject {
+    func data(forKey key: String) -> Data?
+    func set(_ value: Any?, forKey key: String)
+}
+extension UserDefaults: StateStore {}
 
 enum LaunchMode {
     /// Reads the real battery; writes only via the helper, and only what its policy allows.
@@ -92,6 +101,11 @@ final class AppModel {
     var policy: WritePolicy { link.policy }
     var policyNote: String { link.policyNote }
     var lastActionMessage: String?
+    /// the other app, if found running (looked for about every 30 s in normal mode). While the other app
+    /// runs, Plateau sends the helper nothing but "back to normal": both changing the charger would
+    /// undo each other.
+    private(set) var otherApps = OtherBatteryApps.none
+    private var lastOtherAppsScan = Date.distantPast
     /// The charger is switched off by Plateau right now: confirmed by the helper's applied state (or the
     /// simulator's), not merely requested. While true, macOS may report the charger as unplugged.
     var chargerHeldOff = false
@@ -116,6 +130,16 @@ final class AppModel {
     var simulation = false {
         didSet {
             guard simulation != oldValue else { return }
+            // Nothing started on one side carries over to the other: a discharge, Top Up or
+            // calibration started in the simulator must never run on the real Mac (and a real one
+            // isn't continued on the synthetic battery). A real lift of macOS's limit stays on record:
+            // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
+            // a relaunch keeps what was running.
+            if !isLoading {
+                controller.stopDischarge()
+                controller.stopTopUp()
+                controller.stopCalibration()
+            }
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
             if simulation && launchMode == .normal && helper == .connected {
@@ -147,15 +171,28 @@ final class AppModel {
     private var putBackReadAfter: Date?
     private var systemLimitReadInFlight = false
     private var lastPersist = Date()
-    private let defaults: UserDefaults?
+    private let defaults: StateStore?
     private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
     private let hooks: AppHooks?
 
-    /// `hooks` is for tests only: it replaces IOKit, the helper socket and the clock.
-    init(launchMode: LaunchMode, persist: Bool = true, hooks: AppHooks? = nil) {
+    /// Where saved state lives. Tests pass a temporary suite and folder, never the real ones.
+    struct Storage {
+        var defaults: StateStore
+        var historyDirectory: URL
+    }
+    private let storageOverride: Storage?
+
+    /// `hooks` and `storage` are for tests only: they replace IOKit, the helper socket, the clock, and
+    /// where settings and history are saved.
+    init(launchMode: LaunchMode, persist: Bool = true, hooks: AppHooks? = nil, storage: Storage? = nil) {
         self.launchMode = launchMode
         self.hooks = hooks
-        self.defaults = persist ? (launchMode == .simulationOnly ? UserDefaults(suiteName: "com.plateau.app.simulation") : .standard) : nil
+        self.storageOverride = storage
+        if let storage {
+            self.defaults = storage.defaults
+        } else {
+            self.defaults = persist ? (launchMode == .simulationOnly ? UserDefaults(suiteName: "com.plateau.app.simulation") : .standard) : nil
+        }
         load()
         if launchMode == .simulationOnly {
             simulation = true
@@ -359,8 +396,12 @@ final class AppModel {
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
+        scanOtherApps(now: now)
         notices = explain(out, probe: probe, policy: policy, helper: helper,
                           macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
+        if let note = otherApps.summary {
+            notices.insert(otherApps.otherAppRunning ? note + " Plateau changes nothing while it runs." : note, at: 0)
+        }
         sendToHelper(out, now: now)
     }
 
@@ -396,11 +437,18 @@ final class AppModel {
         return n
     }
 
+    private func scanOtherApps(now: Date) {
+        guard launchMode == .normal, now.timeIntervalSince(lastOtherAppsScan) >= 30 else { return }
+        lastOtherAppsScan = now
+        otherApps = hooks.map { $0.scanOtherApps?() ?? .none } ?? OtherBatteryApps.scan()
+    }
+
     private func sendToHelper(_ out: ControlOutput, now: Date) {
         refreshHelper(force: false)
-        let state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
+        var state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
                                  led: settings.magsafeIndicatesLimit ? out.led : .system,
                                  holdOnDisconnect: settings.keepLimitWhenAppClosed)
+        if otherApps.otherAppRunning { state = .safeDefault }
         // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
         guard let send = link.stateToSend(state, now: now) else { return }
         helperSend(HelperRequest(command: .apply, state: send)) { [weak self] in self?.absorb($0) }
@@ -520,23 +568,33 @@ final class AppModel {
 
     /// Sends one limit to the helper. `updateSetting`: Plateau's own saved limit follows (and is put
     /// back if the change fails). `completion` gets whether the helper confirmed it.
-    private func sendMacOSLimit(_ value: Int, updateSetting: Bool, completion: ((Bool) -> Void)? = nil) {
+    private func sendMacOSLimit(_ value: Int, updateSetting: Bool, onlyIfUnchanged: Bool = false,
+                                completion: ((MacOSLimitSend) -> Void)? = nil) {
+        if otherApps.otherAppRunning {
+            lastActionMessage = "macOS's Charge Limit wasn't changed: the other app is running, and it sets the same limit. Quit it first."
+            completion?(.failed)
+            return
+        }
         pendingMacOSLimit = (value, currentDate())
         let previousSetting = settings.chargeLimit
         if updateSetting { settings.chargeLimit = value }
-        helperSend(HelperRequest(command: .setMacOSLimit, macOSLimit: value)) { [weak self] r in
+        let request = HelperRequest(command: .setMacOSLimit, macOSLimit: value, onlyIfUnchanged: onlyIfUnchanged ? true : nil)
+        helperSend(request) { [weak self] r in
             guard let self else { return }
             var failure: String?
+            var changedElsewhere = false
             switch r {
-            case .success(let resp): failure = self.link.absorb(resp, now: self.currentDate())
+            case .success(let resp):
+                failure = self.link.absorb(resp, now: self.currentDate())
+                changedElsewhere = resp.macOSLimitChangedElsewhere == true
             case .failure(let e): failure = "\(e)"
             }
             if let failure {
                 self.pendingMacOSLimit = nil
                 if updateSetting { self.settings.chargeLimit = previousSetting }      // the change didn't happen
-                self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(failure)"
+                if !changedElsewhere { self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(failure)" }
             }
-            completion?(failure == nil)
+            completion?(failure == nil ? .done : changedElsewhere ? .changedElsewhere : .failed)
             self.lastSystemLimitRead = .distantPast       // re-read battlimit on the next tick
             self.tick(advanceSimulation: false)
         }
@@ -557,8 +615,8 @@ final class AppModel {
             guard back < 100 else { return }                  // nothing to lift
             controller.macOSLimitLiftedFrom = back
             save()
-            sendMacOSLimit(100, updateSetting: false) { [weak self] ok in
-                guard let self, !ok else { return }
+            sendMacOSLimit(100, updateSetting: false) { [weak self] outcome in
+                guard let self, outcome != .done else { return }
                 self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
                 self.controller.macOSLimitLiftedFrom = nil
                 let what = self.controller.calibration != nil ? "Calibration" : "Top Up"
@@ -578,26 +636,40 @@ final class AppModel {
             }
             guard let after = putBackReadAfter, lastGoodSystemLimit >= after, let reading = systemLimit else { return }
             putBackReadAfter = nil
-            // Put back only what Plateau lifted. If macOS no longer shows the 100% Plateau set, the limit
-            // was changed elsewhere (System Settings, another app) while it was lifted, and that newer
-            // choice wins, as it does for --reset and Put back original.
-            guard reading.effectiveLimit == 100 else {
+            // Put back only what Plateau lifted. If macOS shows a limit below 100%, it was changed
+            // elsewhere (System Settings, another app) while lifted, and that newer choice wins, as it
+            // does for --reset and Put back original. "No limit" and 100% both read as "still lifted"
+            // (which one macOS reports after a 100% write isn't known yet); the helper then writes only
+            // if the preferences still hold the 100% Plateau set, so a limit switched off elsewhere stays off.
+            guard reading.chargesToFull == true else {
                 controller.macOSLimitLiftedFrom = nil
                 save()
-                lastActionMessage = "macOS's Charge Limit was changed to \(reading.effectiveLimit.map { "\($0)%" } ?? "no limit") while Plateau had it lifted, so Plateau left it there instead of putting \(back)% back."
+                lastActionMessage = Self.changedWhileLiftedMessage(reading.effectiveLimit, back: back)
                 return
             }
             controller.macOSLimitLiftedFrom = nil
             save()
-            sendMacOSLimit(back, updateSetting: false) { [weak self] ok in
-                guard let self, !ok else { return }
-                // Try again later, not straight away: the failure itself triggers a tick, and an
-                // immediate retry would loop as fast as the helper can refuse.
-                self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
-                self.controller.macOSLimitLiftedFrom = back
-                self.save()
+            sendMacOSLimit(back, updateSetting: false, onlyIfUnchanged: true) { [weak self] outcome in
+                guard let self else { return }
+                switch outcome {
+                case .done: return
+                case .changedElsewhere:
+                    self.lastActionMessage = Self.changedWhileLiftedMessage(self.systemLimit?.effectiveLimit, back: back)
+                case .failed:
+                    // Try again later, not straight away: the failure itself triggers a tick, and an
+                    // immediate retry would loop as fast as the helper can refuse.
+                    self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
+                    self.controller.macOSLimitLiftedFrom = back
+                    self.save()
+                }
             }
         }
+    }
+
+    enum MacOSLimitSend: Equatable { case done, changedElsewhere, failed }
+
+    static func changedWhileLiftedMessage(_ now: Int?, back: Int) -> String {
+        "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it lifted, so Plateau left it there instead of putting \(back)% back."
     }
 
     /// Asks the helper to put macOS's Charge Limit back as it was before Plateau first changed it.
@@ -777,6 +849,10 @@ final class AppModel {
     }
 
     private var historyURL: URL? {
+        if let dir = storageOverride?.historyDirectory {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir.appendingPathComponent("history.json")
+        }
         guard defaults != nil, let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let dir = base.appendingPathComponent(launchMode == .simulationOnly ? "Plateau/Simulation" : "Plateau", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

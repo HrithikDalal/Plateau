@@ -48,6 +48,17 @@ public struct SystemChargeLimit: Equatable, Sendable {
         return entries.filter(\.isActive).compactMap(\.soc).min()
     }
 
+    /// Whether macOS lets the battery charge to full: no limit, or a limit of 100%. Plateau treats the
+    /// two alike everywhere, because which of them macOS reports after a 100% write is not yet known on
+    /// this Mac (checked live when Top Up first runs). Nil when the reading is unknown.
+    public var chargesToFull: Bool? {
+        switch reading {
+        case .unknown: return nil
+        case .none: return true
+        case .limits: return effectiveLimit.map { $0 >= 100 } ?? true
+        }
+    }
+
     /// True when macOS holds a limit the user set themselves (System Settings), as opposed to
     /// Optimized Battery Charging or some other reason.
     public var isManual: Bool {

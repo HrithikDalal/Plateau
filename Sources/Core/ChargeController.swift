@@ -17,6 +17,27 @@ public struct ChargeController: Codable, Equatable, Sendable {
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey {
+        case manualDischargeTarget, topUpActive, sailingLatched, heat, calibration, lastCalibrationCompleted,
+             sleepPending, macOSLimitLiftedFrom
+    }
+
+    /// Field by field: a state saved by an older or newer Plateau still loads, and one field that no
+    /// longer decodes falls back to its default instead of losing the rest (above all the lifted-limit
+    /// record, which is what puts macOS's limit back after a relaunch).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func field<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback }
+        manualDischargeTarget = field(.manualDischargeTarget, nil as Int?)
+        topUpActive = field(.topUpActive, false)
+        sailingLatched = field(.sailingLatched, false)
+        heat = field(.heat, HeatProtection())
+        calibration = field(.calibration, nil as CalibrationRun?)
+        lastCalibrationCompleted = field(.lastCalibrationCompleted, nil as Date?)
+        sleepPending = field(.sleepPending, false)
+        macOSLimitLiftedFrom = field(.macOSLimitLiftedFrom, nil as Int?)
+    }
+
     // MARK: Commands
 
     /// Lowest level a discharge (manual, automatic or scheduled) may aim for.

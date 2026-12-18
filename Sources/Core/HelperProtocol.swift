@@ -56,13 +56,18 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var state: AppliedState?
     public var lowPowerMode: Bool?
     public var macOSLimit: Int?
+    /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
+    /// The put-back after Top Up or calibration uses it, so a limit changed elsewhere meanwhile wins.
+    public var onlyIfUnchanged: Bool?
 
-    public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil, macOSLimit: Int? = nil) {
+    public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil, macOSLimit: Int? = nil,
+                onlyIfUnchanged: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
         self.lowPowerMode = lowPowerMode
         self.macOSLimit = macOSLimit
+        self.onlyIfUnchanged = onlyIfUnchanged
     }
 }
 
@@ -89,10 +94,15 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var refused: [String]?
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     public var macOSLimitChanged: Bool?
+    /// A conditional `setMacOSLimit` wasn't made: the limit had been changed elsewhere since Plateau set it.
+    public var macOSLimitChangedElsewhere: Bool?
+    /// The source tree the helper was built from (`BuildInfo.sourceTree`).
+    public var helperBuild: String?
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
-                macOSLimitChanged: Bool? = nil) {
+                macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
+                helperBuild: String? = BuildInfo.sourceTree) {
         self.ok = ok
         self.error = error
         self.protocolVersion = HelperIPC.protocolVersion
@@ -102,5 +112,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.policyNote = policyNote
         self.refused = refused
         self.macOSLimitChanged = macOSLimitChanged
+        self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
+        self.helperBuild = helperBuild
     }
 }

@@ -30,6 +30,8 @@ public struct HelperLink: Equatable, Sendable {
     public private(set) var policyNote = HelperLink.notInstalledNote
     /// The helper has changed macOS's Charge Limit and not put it back (from its last reply).
     public private(set) var macOSLimitChanged = false
+    /// The source tree the connected helper was built from (nil: not connected, or it didn't say).
+    public private(set) var helperBuild: String?
     private var lastSent: AppliedState?
     private var lastSentAt = Date.distantPast
     /// The helper's last reply said the charger is switched off, and when that reply came.
@@ -63,6 +65,7 @@ public struct HelperLink: Equatable, Sendable {
         // A reply without a policy (refused caller, no SMC) leaves nothing enabled: never a stale one.
         policy = r.policy ?? .disabled
         if let note = r.policyNote { policyNote = note }
+        helperBuild = r.helperBuild
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
         return r.ok ? nil : r.error
     }

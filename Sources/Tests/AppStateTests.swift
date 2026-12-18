@@ -1,0 +1,184 @@
+import Foundation
+import Testing
+
+/// An in-memory stand-in for UserDefaults: nothing is written to disk.
+final class MemoryStateStore: StateStore {
+    var values: [String: Any] = [:]
+    func data(forKey key: String) -> Data? { values[key] as? Data }
+    func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
+
+private func tempHistoryDir() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("plateau-app-\(UUID().uuidString)", isDirectory: true)
+}
+
+@MainActor
+private func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil, storage: AppModel.Storage? = nil,
+                    others: OtherBatteryApps = .none) -> AppModel {
+    var hooks = mac.hooks
+    if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
+    hooks.scanOtherApps = { others }
+    let model = AppModel(launchMode: .normal, persist: storage != nil, hooks: hooks, storage: storage)
+    model.start()
+    return model
+}
+
+/// B1: nothing started in the simulator reaches the real Mac.
+@Suite("Simulator and real Mac stay apart")
+@MainActor
+struct SimulatorSeparationTests {
+    @Test func aDischargeStartedInTheSimulatorNeverRunsOnTheRealMac() {
+        let mac = FakeMac()
+        let model = launch(mac)
+        model.simulation = true
+        model.startDischarge(to: 40)
+        #expect(model.controller.manualDischargeTarget == 40, "running on the synthetic battery")
+        model.simulation = false
+        mac.run(30, model: model)
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(!mac.smc.writes.contains { $0.key == "CHIE" && $0.bytes == [0x08] }, "the real charger was never switched off")
+    }
+
+    @Test func topUpAndCalibrationStartedInTheSimulatorDontLiftTheRealLimit() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let model = launch(mac, prefs: prefs)
+        model.simulation = true
+        model.toggleTopUp()
+        model.startCalibration()
+        model.simulation = false
+        mac.run(30, model: model)
+        #expect(prefs.writes.isEmpty, "macOS's limit untouched")
+        #expect(!model.controller.topUpActive && model.controller.calibration == nil)
+    }
+
+    /// The reverse direction: a real lift isn't lost by visiting the simulator; it's put back.
+    @Test func aRealLiftSurvivesAVisitToTheSimulatorAndIsPutBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let model = launch(mac, prefs: prefs)
+        model.toggleTopUp()
+        #expect(prefs.values.limit == 100)
+        model.simulation = true
+        #expect(model.controller.macOSLimitLiftedFrom == 80, "the record describes macOS, so it stays")
+        model.simulation = false
+        mac.run(70, model: model)
+        #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+    }
+}
+
+/// B3: "no limit" and 100% are treated alike when deciding whether the lift is still in place.
+@Suite("macOS's limit: 100% and no limit")
+@MainActor
+struct ChargesToFullTests {
+    @Test func theReadingsAgree() {
+        #expect(SystemChargeLimit(.none).chargesToFull == true)
+        #expect(SystemChargeLimit(.limits([.init(soc: 100, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == true)
+        #expect(SystemChargeLimit(.limits([.init(soc: 80, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == false)
+        #expect(SystemChargeLimit(.unknown("timeout")).chargesToFull == nil)
+    }
+
+    /// If macOS reports "no limit" after Plateau writes 100%, Top Up must still put the limit back.
+    @Test func aLiftThatMacOSReportsAsNoLimitIsStillPutBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let model = launch(mac, prefs: prefs)
+        model.toggleTopUp()
+        prefs.reported = nil                        // macOS shows 100% as "no limit"
+        mac.run(70, model: model)
+        model.toggleTopUp()
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
+        #expect(model.controller.macOSLimitLiftedFrom == nil)
+    }
+}
+
+/// B5: what has to survive a relaunch, through a real save and load.
+@Suite("Relaunch: saved and loaded")
+@MainActor
+struct RelaunchTests {
+    let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: tempHistoryDir())
+
+    @Test func aLiftInProgressIsPutBackAfterARelaunch() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let first = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let before = launch(first, prefs: prefs, storage: storage)
+        before.toggleTopUp()
+        #expect(prefs.values.limit == 100)
+        before.persist()                             // quit during Top Up
+        let second = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let after = launch(second, prefs: prefs, storage: storage)
+        #expect(after.controller.macOSLimitLiftedFrom == 80 && after.controller.topUpActive)
+        after.toggleTopUp()
+        #expect(prefs.values.limit == 80, "the relaunched app still puts the limit back")
+    }
+
+    @Test func aDischargeInProgressIsStillThereAfterARelaunch() {
+        let mac = FakeMac()
+        let before = launch(mac, storage: storage)
+        before.startDischarge(to: 77)
+        before.persist()
+        let mac2 = FakeMac()
+        let after = launch(mac2, storage: storage)
+        #expect(after.controller.manualDischargeTarget == 77)
+    }
+
+    @Test func aSimulatorSessionIsResumedAsItWas() {
+        let mac1 = FakeMac(), mac2 = FakeMac()
+        let before = launch(mac1, storage: storage)
+        before.simulation = true
+        before.startDischarge(to: 40)
+        before.persist()
+        let after = launch(mac2, storage: storage)
+        #expect(after.simulation && after.controller.manualDischargeTarget == 40, "loading isn't a switch between simulator and real")
+    }
+
+    @Test func aSleepThatWasPendingIsNotCarriedOver() {
+        let mac1 = FakeMac(), mac2 = FakeMac()
+        let before = launch(mac1, storage: storage)
+        before.controller.sleepPending = true
+        before.persist()
+        let after = launch(mac2, storage: storage)
+        #expect(!after.controller.sleepPending)
+    }
+
+    /// B4, app side: one field that doesn't decode doesn't lose the lifted-limit record.
+    @Test func aDamagedControllerFieldKeepsTheLiftRecord() throws {
+        let json = #"{"controller":{"macOSLimitLiftedFrom":85,"heat":"not an object","futureField":[1,2,3]},"simulation":false}"#
+        (storage.defaults as! MemoryStateStore).values["plateau.state"] = Data(json.utf8)
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
+        #expect(model.controller.macOSLimitLiftedFrom == 85)
+        #expect(model.controller.heat == HeatProtection())
+    }
+}
+
+/// B7: the other app running.
+@Suite("the other app running alongside")
+@MainActor
+struct OtherAppAlongsideTests {
+    @Test func whileTheOtherAppAppRunsPlateauChangesNothing() {
+        let mac = FakeMac()
+        let model = launch(mac, others: OtherBatteryApps(otherAppRunning: true))
+        model.startDischarge(to: 60)
+        mac.run(30, model: model)
+        #expect(!mac.smc.writes.contains { $0.key == "CHIE" && $0.bytes == [0x08] })
+        #expect(model.notices.first?.hasPrefix("the other app is running") == true)
+    }
+
+    @Test func itsBackgroundProcessIsShownButDoesntBlock() {
+        let mac = FakeMac()
+        let model = launch(mac, others: OtherBatteryApps(otherBackgroundRunning: true))
+        model.startDischarge(to: 60)
+        #expect(mac.chargerOff)
+        #expect(model.notices.first?.contains("background process") == true)
+    }
+
+    @Test func macOSsLimitIsntChangedWhileTheOtherAppAppRuns() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let model = launch(mac, prefs: prefs, others: OtherBatteryApps(otherAppRunning: true))
+        model.setLimit(90)
+        #expect(prefs.writes.isEmpty)
+        #expect(model.lastActionMessage?.contains("the other app is running") == true)
+    }
+}

@@ -97,9 +97,14 @@ final class HelperService {
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
             do {
-                try controller.setMacOSLimit(percent)
+                try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
                 log("macOS charge limit set to \(percent)%")
                 return reply()
+            } catch HelperError.changedElsewhere {
+                log("macOS charge limit changed elsewhere; not set to \(percent)%")
+                var r = reply(ok: false, error: HelperError.changedElsewhere.description)
+                r.macOSLimitChangedElsewhere = true
+                return r
             } catch {
                 // setMacOSLimit has already undone its own write, if it made one; nothing older is touched.
                 log("setting macOS charge limit to \(percent)% failed: \(error)")

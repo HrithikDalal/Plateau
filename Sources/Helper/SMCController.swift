@@ -8,6 +8,8 @@ enum HelperError: Error, CustomStringConvertible, Equatable {
     case stateNotRecorded(String)
     /// The key didn't read back as the bytes just written (nil: unreadable).
     case notConfirmed(String, [UInt8]?)
+    /// A conditional macOS-limit write found the preferences changed since Plateau last wrote them.
+    case changedElsewhere
 
     var description: String {
         switch self {
@@ -18,6 +20,7 @@ enum HelperError: Error, CustomStringConvertible, Equatable {
         case .stateNotRecorded(let why): return "Could not record the change for rollback, so it wasn't made: \(why)"
         case .notConfirmed(let key, let got):
             return "\(key) read back \(got.map { $0.map { String(format: "%02x", $0) }.joined(separator: " ") } ?? "nothing") after the write"
+        case .changedElsewhere: return "macOS's Charge Limit was changed elsewhere since Plateau set it, so it was left as it is"
         }
     }
 }
@@ -358,7 +361,10 @@ final class SMCController {
     /// call that fails before writing (range, policy, record) changes nothing, and an earlier lift or a
     /// limit chosen in System Settings since is never overwritten by a later failure.
     /// `verifying`: the supervised `--verify-macos-limit` check, which runs before the policy allows it.
-    func setMacOSLimit(_ percent: Int, verifying: Bool = false) throws {
+    ///
+    /// `onlyIfUnchanged`: write only if the preferences still hold what Plateau last wrote (else
+    /// `changedElsewhere`, the record cleared, nothing written). For the put-back after Top Up.
+    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
             throw HelperError.unsupported("macOS's Charge Limit can only be set between \(MCLValues.allowedRange.lowerBound)% and \(MCLValues.allowedRange.upperBound)%")
@@ -366,6 +372,17 @@ final class SMCController {
         guard let macOSLimit else { throw HelperError.unsupported("macOS's charge-limit preferences aren't available") }
         let want = MCLValues(featureState: 1, limit: percent)
         let before = macOSLimit.read()
+        if onlyIfUnchanged {
+            reload()
+            if let written = state.macOSLimitWritten, before != written {
+                try? mutate { s in
+                    s.dirty.remove("macoslimit")
+                    s.macOSLimitOriginal = nil
+                    s.macOSLimitWritten = nil
+                }
+                throw HelperError.changedElsewhere
+            }
+        }
         var wasRecorded = false
         var previousWritten: MCLValues?
         try mutate { s in
