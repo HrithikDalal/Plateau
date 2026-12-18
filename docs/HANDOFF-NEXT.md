@@ -222,6 +222,21 @@ Check:
 **Stop if** the checksum doesn't match, the socket's owner or mode differ, the app shows a version
 mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
 
+**Result, 2026-12-18 17:16–17:58 IST: PASS.** Installed by the user with checksum `a950ed3b…68ce7e`
+(build `26cdd09e…`, commit `16464bd`, clean tree). Checked read-only after each stage:
+- Install (17:16): socket `srw-rw---- root admin` (user in `admin`); binary root:wheel 755 with the
+  same checksum; launch file root:wheel 644, byte-identical to the repo's; support folder root:wheel
+  755; `--policy` "No policy file: all hardware writes disabled"; log one start-up line, no WARNING, no
+  sleep-registration failure; record none; `CHIE` `00`, `CHLT` `50 05 05`, macOS 80%, 0 assertions.
+- Plateau opened (17:56): the user saw "Helper connected"; nothing in the log, record, `CHIE` or macOS's
+  limit changed.
+- `launchctl kickstart -k` (17:56): new process, runs 2, the old one exited 0 (charger at defaults);
+  second start-up line only; socket recreated root:admin 0660; Plateau reconnected by itself.
+- Uninstall and reinstall (17:58): new job (runs 1), same checksum and launch file, the record and its
+  lock removed by the uninstall, the log kept (three start-up lines, nothing else); `--record` "no
+  record"; `CHIE` `00`, `CHLT` `50 05 05`, macOS 80%; Plateau (still open) connected to the new helper.
+- Not seen directly: the uninstall script's own output (judged from the state it left).
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
