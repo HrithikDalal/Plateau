@@ -8,6 +8,8 @@ import Darwin
 //   com.plateau.helper --status             probe + current values of the whitelisted keys
 //   com.plateau.helper --list-keys [P...]   names/types of SMC keys with the given prefixes
 //   com.plateau.helper --policy             show the write policy the daemon would load
+//   com.plateau.helper --record             show the rollback record (what Plateau has changed)
+//   com.plateau.helper --version            the source tree this binary was built from
 //
 // Root:
 //   sudo com.plateau.helper --reset         roll back every key Plateau changed (tracked on disk)
@@ -44,6 +46,10 @@ struct HelperMain {
             let (p, note) = PolicyLoader.load()
             print(note)
             printJSON(p)
+        case "--version":
+            print("Plateau helper, source tree \(BuildInfo.sourceTree), protocol \(HelperIPC.protocolVersion)")
+        case "--record":
+            printRecord()
         case "--reset":
             requireRoot()
             do {
@@ -51,7 +57,8 @@ struct HelperMain {
                 let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
                 // The record on disk is the truth: anything still listed was not restored.
                 if ctl.hasOutstandingChanges {
-                    fputs("Reset incomplete: the rollback record still lists changes. Nothing was removed; see docs/SAFETY.md §4.\n", stderr)
+                    if !restored.isEmpty { print("Restored: \(restored.joined(separator: ", ")).") }
+                    fputs("Reset incomplete: still recorded as changed: \(ctl.outstandingChanges.joined(separator: ", ")). Nothing was removed; see docs/SAFETY.md §4.\n", stderr)
                     exit(1)
                 }
                 print(restored.isEmpty ? "Nothing to roll back: Plateau has no outstanding hardware changes."
@@ -61,19 +68,19 @@ struct HelperMain {
                 exit(1)
             }
         case "--verify-adapter":
-            requireRoot(); requireConsent(args)
+            requireRoot(); requireConsent(args, Consent.adapter)
             Verification.adapter()
         case "--verify-macos-limit":
-            requireRoot(); requireConsent(args)
+            requireRoot(); requireConsent(args, Consent.macOSLimit)
             Verification.macOSLimit()
         case "--verify-led":
-            requireRoot(); requireConsent(args)
+            requireRoot(); requireConsent(args, Consent.led)
             Verification.led()
         case "--daemon":
             requireRoot()
             HelperDaemon().run()
         default:
-            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --daemon]\n", stderr)
+            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --daemon]\n", stderr)
             exit(2)
         }
     }
@@ -85,11 +92,39 @@ struct HelperMain {
         }
     }
 
-    static func requireConsent(_ args: [String]) {
+    enum Consent {
+        static let adapter = "This switches the charger off for about 1 to 5 minutes by writing the SMC key CHIE, then back on."
+        static let macOSLimit = "This raises macOS's own Charge Limit by 10 points through its preferences for up to about 9 minutes, waits for the battery to start charging, then puts the original values back. It doesn't touch the SMC."
+        static let led = "This sets the MagSafe light through an unverified SMC key, three colours for 4 s each, then puts it back."
+    }
+
+    static func requireConsent(_ args: [String], _ what: String) {
         if !args.contains("--i-understand") {
-            fputs("This switches the charger off for about 1 to 2.5 minutes by writing an unverified SMC key. Read docs/SAFETY.md, then re-run with --i-understand.\n", stderr)
+            fputs("\(what) Read docs/SAFETY.md, then re-run with --i-understand.\n", stderr)
             exit(64)
         }
+    }
+
+    /// Read-only: what the rollback record lists. Needs no root (the record is readable by everyone)
+    /// and takes no lock, so it works even while another Plateau process is busy.
+    static func printRecord() {
+        let store = HelperStateStore()
+        print("record: \(store.path)")
+        guard FileManager.default.fileExists(atPath: store.path) else {
+            print("no record: Plateau has never changed anything here (or the record was removed)")
+            return
+        }
+        let r = store.read()
+        if r.unreadable { print("UNREADABLE: treated as \"charger and charging may be changed\"; --reset restores those") }
+        print("outstanding changes: \(r.state.dirty.isEmpty ? "none" : r.state.dirty.sorted().joined(separator: ", "))")
+        if !r.trusted { print("not trusted (not root-owned, writable by others, or from a newer helper): recorded values won't be written back") }
+        if let o = r.state.macOSLimitOriginal {
+            print("macOS's Charge Limit before Plateau changed it: state \(o.featureState.map(String.init) ?? "absent"), limit \(o.limit.map(String.init) ?? "absent")")
+        }
+        if let w = r.state.macOSLimitWritten {
+            print("macOS's Charge Limit as Plateau last set it: state \(w.featureState.map(String.init) ?? "absent"), limit \(w.limit.map(String.init) ?? "absent")")
+        }
+        if let led = r.state.ledOriginal { print("MagSafe light byte before Plateau changed it: \(String(format: "%02x", led))") }
     }
 
     static func printJSON<T: Encodable>(_ value: T) {

@@ -68,7 +68,9 @@ final class HelperService {
             requested = .safeDefault
             holder = nil
             restore(.safeDefault, why: "requested")
-            return reply()
+            // The app's reset leaves macOS's Charge Limit alone by design (only --reset restores it).
+            let still = controller.outstandingChanges.filter { $0 != "macoslimit" }
+            return still.isEmpty ? reply() : reply(ok: false, error: Self.resetIncomplete(still))
         case .apply:
             guard let state = req.state else { return reply(ok: false, error: "Missing state") }
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
@@ -85,14 +87,11 @@ final class HelperService {
                 return reply(ok: false, error: "\(error)")
             }
         case .setLowPowerMode:
-            guard controller.policy.lowPowerMode else { return reply(ok: false, error: "Low Power Mode changes are disabled in the write policy") }
-            if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
-            guard let on = req.lowPowerMode else { return reply(ok: false, error: "Missing value") }
-            do {
-                let status = try setLowPowerMode(on)
-                return status == 0 ? reply() : reply(ok: false, error: "pmset exited \(status)")
-            } catch {
-                return reply(ok: false, error: "\(error)")
+            switch lowPowerModeGate(req, isOtherUser: isOtherUser) {
+            case .refuse(let why): return reply(ok: false, error: why)
+            case .run(let on):
+                let outcome: Result<Int32, Error> = Result { try setLowPowerMode(on) }
+                return lowPowerModeReply(outcome)
             }
         case .setMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
@@ -102,21 +101,58 @@ final class HelperService {
                 log("macOS charge limit set to \(percent)%")
                 return reply()
             } catch {
-                // A failed or unconfirmed write is put back straight away, not left half-applied.
-                let undo = controller.restoreMacOSLimit(force: true)
-                log("setting macOS charge limit failed: \(error); \(undo ?? "nothing to restore")")
+                // setMacOSLimit has already undone its own write, if it made one; nothing older is touched.
+                log("setting macOS charge limit to \(percent)% failed: \(error)")
                 return reply(ok: false, error: "\(error)")
             }
         case .restoreMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard controller.macOSLimitChanged else { return reply() }
             switch controller.restoreMacOSLimit() {
-            case "macOS charge limit restored"?: return reply()
-            case let line? where !controller.macOSLimitChanged:
-                return reply(ok: false, error: "Left as is: \(line.replacingOccurrences(of: "macOS charge limit ", with: ""))")
-            default:
-                return reply(ok: false, error: "macOS's Charge Limit couldn't be put back; the record is kept for --reset")
+            case .restored?, nil: return reply()
+            case .leftAsIs(let why)?: return reply(ok: false, error: "Left as is: \(why)")
+            case .failed?: return reply(ok: false, error: "macOS's Charge Limit couldn't be put back; the record is kept for --reset")
             }
+        }
+    }
+
+    static func resetIncomplete(_ still: [String]) -> String {
+        "Reset incomplete: still recorded as changed: \(still.joined(separator: ", ")). The helper keeps retrying; sudo com.plateau.helper --reset also retries."
+    }
+
+    // MARK: Low Power Mode, in two halves
+
+    /// `pmset` can take a while or hang, and the daemon's safeguards (watchdog, battery floor, sleep,
+    /// SIGTERM rollback) share one queue. So the daemon checks the request on that queue with
+    /// `lowPowerModeGate`, runs `pmset` off it with a time limit, and builds the reply with
+    /// `lowPowerModeReply`. `process` does all three in a row, for tests and anything without a queue.
+    enum LowPowerModeGate: Equatable { case refuse(String), run(Bool) }
+
+    func lowPowerModeGate(_ req: HelperRequest, uid: UInt32?, now: Date) -> LowPowerModeGate {
+        if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
+        let isOtherUser = holder != nil && holder != uid
+        if !isOtherUser { lastContact = now }
+        return lowPowerModeGate(req, isOtherUser: isOtherUser)
+    }
+
+    private func lowPowerModeGate(_ req: HelperRequest, isOtherUser: Bool) -> LowPowerModeGate {
+        guard let controller else { return .refuse("SMC unavailable") }
+        guard controller.policy.lowPowerMode else { return .refuse("Low Power Mode changes are disabled in the write policy") }
+        if isOtherUser { return .refuse(Self.otherUserInControl) }
+        guard let on = req.lowPowerMode else { return .refuse("Missing value") }
+        return .run(on)
+    }
+
+    func lowPowerModeReply(_ outcome: Result<Int32, Error>) -> HelperResponse {
+        func reply(ok: Bool = true, error: String? = nil) -> HelperResponse {
+            HelperResponse(ok: ok, error: error, probe: controller?.probe, applied: controller?.current,
+                           policy: controller?.policy, policyNote: controller?.policyNote,
+                           macOSLimitChanged: controller?.macOSLimitChanged)
+        }
+        switch outcome {
+        case .success(0): return reply()
+        case .success(let status): return reply(ok: false, error: "pmset exited \(status)")
+        case .failure(let e): return reply(ok: false, error: "\(e)")
         }
     }
 

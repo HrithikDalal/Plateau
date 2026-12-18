@@ -53,7 +53,8 @@ fi
 
 # 3. Remove what install-helper.sh created. Verification logs are evidence: kept unless asked.
 rm -f "$HELPER" /Library/LaunchDaemons/com.plateau.helper.plist /var/run/com.plateau.helper.sock /var/log/com.plateau.helper.log
-rm -f "$SUPPORT/helper-policy.json" "$SUPPORT/helper-state.json"
+rm -f "$SUPPORT/helper-policy.json" "$SUPPORT/helper-state.json" "$SUPPORT/helper-state.json.lock" \
+      "$SUPPORT/helper-state.json.corrupt" "$SUPPORT/helper-running.lock"
 if (( PURGE_LOGS )); then rm -f "$SUPPORT"/verify-*.log(N); fi   # (N): no error when there are none
 rmdir "$SUPPORT" 2>/dev/null || echo "Kept: $SUPPORT (verification logs; --purge-logs removes them)."
 echo "Helper, policy and state removed."

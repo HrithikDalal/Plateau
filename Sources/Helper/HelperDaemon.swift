@@ -12,6 +12,8 @@ final class HelperDaemon {
     private var server: HelperSocketServer!
     private var signalSources: [DispatchSourceSignal] = []
     private var watchdog: DispatchSourceTimer?
+    private var serviceLock: Int32?
+    static let pmsetTimeout = HelperDaemonLimits.pmsetTimeout
 
     func run() {
         // A reply to an app that already gave up must fail with EPIPE, not kill the daemon
@@ -22,7 +24,10 @@ final class HelperDaemon {
             log("SMC unavailable: \(error)")
             controller = nil
         }
-        service = HelperService(controller: controller, now: Date(),
+        // Held for the daemon's lifetime, so a supervised --verify-* check can't run beside it.
+        serviceLock = ServiceLock.tryHold()
+        if serviceLock == nil { log("couldn't take \(ServiceLock.path): a supervised check may be running") }
+        service = HelperService(controller: controller, now: MonotonicClock.now(),
                                 setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) })
         queue.sync { service.start() }
         installSignalHandlers()
@@ -32,7 +37,7 @@ final class HelperDaemon {
         let service = self.service!
         let queue = self.queue
         let server = HelperSocketServer(path: HelperIPC.socketPath, authorize: { PeerAuth.isAuthorized($0) },
-                                        handle: { req, uid in queue.sync { service.process(req, from: uid, now: Date()) } })
+                                        handle: { req, uid in Self.handle(req, uid: uid, service: service, queue: queue) })
         do { try server.bind() } catch { log("\(error)"); exit(1) }
         self.server = server
         let listener = Thread { server.serve() }
@@ -42,13 +47,23 @@ final class HelperDaemon {
 
     private func log(_ s: String) { fputs("[plateau-helper] \(s)\n", stderr) }
 
+    /// Every request is decided on `queue`. A Low Power Mode change is checked there, but `pmset` runs
+    /// off it, so the watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it.
+    private static func handle(_ req: HelperRequest, uid: uid_t?, service: HelperService, queue: DispatchQueue) -> HelperResponse {
+        guard req.command == .setLowPowerMode else {
+            return queue.sync { service.process(req, from: uid, now: MonotonicClock.now()) }
+        }
+        switch queue.sync(execute: { service.lowPowerModeGate(req, uid: uid, now: MonotonicClock.now()) }) {
+        case .refuse(let why):
+            return queue.sync { service.lowPowerModeReply(.failure(HelperError.unsupported(why))) }
+        case .run(let on):
+            let outcome = Result { try runPmset(on) }
+            return queue.sync { service.lowPowerModeReply(outcome) }
+        }
+    }
+
     static func runPmset(_ on: Bool) throws -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        p.arguments = ["-a", "lowpowermode", on ? "1" : "0"]
-        try p.run()
-        p.waitUntilExit()
-        return p.terminationStatus
+        try TimedProcess.run("/usr/bin/pmset", ["-a", "lowpowermode", on ? "1" : "0"], timeout: pmsetTimeout)
     }
 
     private func installSignalHandlers() {
@@ -68,7 +83,7 @@ final class HelperDaemon {
     private func startWatchdog() {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 15, repeating: 15)
-        t.setEventHandler { [weak self] in self?.service.watchdogTick(now: Date()) }
+        t.setEventHandler { [weak self] in self?.service.watchdogTick(now: MonotonicClock.now()) }
         t.resume()
         watchdog = t
     }

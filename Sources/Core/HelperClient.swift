@@ -8,6 +8,8 @@ public enum HelperClient {
         case connectFailed(Int32)
         case io(String)
         case badResponse
+        /// The helper speaks another protocol version (nil: it didn't say).
+        case incompatible(Int?)
 
         public var description: String {
             switch self {
@@ -15,6 +17,7 @@ public enum HelperClient {
             case .connectFailed(let e): return "Can't reach helper (\(String(cString: strerror(e))))"
             case .io(let s): return s
             case .badResponse: return "Unreadable helper response"
+            case .incompatible(let v): return HelperConnection.incompatible(v).label
             }
         }
     }
@@ -45,7 +48,14 @@ public enum HelperClient {
         // The helper may answer and close without reading (it refuses callers that aren't admins before
         // reading anything), so a failed write is not the end: read whatever reply is waiting first.
         let wrote = UnixSocket.writeMessage(fd, try JSONEncoder().encode(request))
-        let data = UnixSocket.readMessage(fd, limit: responseLimit)
+        return try decodeReply(UnixSocket.readMessage(fd, limit: responseLimit), wrote: wrote)
+    }
+
+    /// The version first: a reply from another version may not decode as this one's response.
+    public static func decodeReply(_ data: Data, wrote: Bool) throws -> HelperResponse {
+        if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data), env.protocolVersion != HelperIPC.protocolVersion {
+            throw ClientError.incompatible(env.protocolVersion)
+        }
         guard let resp = try? JSONDecoder().decode(HelperResponse.self, from: data) else {
             throw wrote ? ClientError.badResponse : ClientError.io("write failed")
         }

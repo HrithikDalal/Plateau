@@ -411,9 +411,14 @@ final class AppModel {
         case .success(let r):
             if let error = link.absorb(r, now: currentDate()) { lastActionMessage = error }
         case .failure(let e):
-            let notInstalled = (e as? HelperClient.ClientError) == .notInstalled
-            link.absorbFailure((e as? HelperClient.ClientError)?.description ?? "\(e)", notInstalled: notInstalled)
+            absorbFailure(e)
         }
+    }
+
+    private func absorbFailure(_ e: Error) {
+        if case .incompatible(let v)? = e as? HelperClient.ClientError { link.markIncompatible(v); return }
+        let notInstalled = (e as? HelperClient.ClientError) == .notInstalled
+        link.absorbFailure((e as? HelperClient.ClientError)?.description ?? "\(e)", notInstalled: notInstalled)
     }
 
     func refreshHelper(force: Bool) {

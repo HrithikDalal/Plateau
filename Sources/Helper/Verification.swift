@@ -16,13 +16,34 @@ enum Verification {
         guard ok else {
             fputs("""
             Refusing to run as root from a location a normal user can change: \(why).
-            Copy it to a root-owned folder first (docs/SAFETY.md §4):
-              sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify
-              sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify/
+            Copy this build to a new root-owned folder first, and use that copy for --reset too
+            (docs/SAFETY.md §4; the folder name is up to you, docs/HANDOFF-NEXT.md says which to use):
+              sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-N
+              sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-N/
 
             """, stderr)
             exit(1)
         }
+    }
+
+    /// Refuses to run beside the helper service or the other app: either could change the same thing in the
+    /// middle of the check. Returns the service lock, held until the process exits.
+    private static func requireExclusive() -> Int32 {
+        guard let fd = ServiceLock.tryHold() else {
+            fputs("""
+            Refusing to run: the helper service (or another supervised check) is running and could change
+            the same thing during the check. Stop it first:  sudo launchctl bootout system/\(HelperIPC.label)
+
+            """, stderr)
+            exit(1)
+        }
+        let others = OtherBatteryApps.scan()
+        if others.otherAppRunning {
+            fputs("Refusing to run: \(others.summary!)\n", stderr)
+            exit(1)
+        }
+        if let note = others.summary { fputs("Note: \(note) It was also running during the earlier checks.\n", stderr) }
+        return fd
     }
 
     /// Signals only set the stop flag (via dispatch, outside signal context); the test loop restores.
@@ -84,6 +105,8 @@ enum Verification {
 
     static func adapter() {
         requireTrustedBinary()
+        let held = requireExclusive()
+        defer { ServiceLock.release(held) }
         guard let ctl = try? SMCController.live() else { fputs("SMC unavailable\n", stderr); exit(1) }
         let stop = StopRequest()
         let sources = installStopSources(stop)
@@ -109,7 +132,8 @@ enum Verification {
             },
             onRestoreAttempted: { sleepGuard.restored.signal() },
             inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } })
-        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-adapter, \(machineModel())")
+        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-adapter, \(MachineIdentity.current.stamp), source tree \(BuildInfo.short)")
+        if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = AdapterVerification(env: env).run()
         sleepGuard.restored.signal()
         release()
@@ -121,7 +145,10 @@ enum Verification {
             env.log("Result: PASS. With the charger off the battery drained, and it stopped draining once restored.")
             env.log("This proves only the charger on/off control. It says nothing about pausing charging (limit, sailing).")
             env.log("To enable discharge features, add to \(WritePolicy.path) (root-owned, mode 644):")
-            env.log("  \"adapterControl\": true, \"evidence\": {\"adapterControl\": \"CHIE verified \(ISO8601DateFormatter().string(from: Date()))\"}")
+            env.log("  \"adapterControl\": true,")
+            env.log("  \"evidence\": {\"adapterControl\": \"CHIE verified \(ISO8601DateFormatter().string(from: Date()))\"},")
+            env.log("  \"verifiedOn\": {\"adapterControl\": \"\(MachineIdentity.current.stamp)\"}")
+            env.log("(A macOS update turns it off again until this check passes on the new build.)")
         case .refused(let why): env.log("Not run: \(why)")
         case .inconclusive(let why):
             env.log("Result: INCONCLUSIVE (\(why)). Leave adapterControl off.")
@@ -137,6 +164,8 @@ enum Verification {
     /// One supervised check that setting macOS's Charge Limit through its preferences works here.
     static func macOSLimit() {
         requireTrustedBinary()
+        let held = requireExclusive()
+        defer { ServiceLock.release(held) }
         guard let ctl = try? SMCController.live() else { fputs("SMC unavailable\n", stderr); exit(1) }
         let stop = StopRequest()
         let sources = installStopSources(stop)
@@ -161,7 +190,8 @@ enum Verification {
             readCHLT: { (try? ctl.smc.read("CHLT")).map { hex($0.bytes) } },
             readBattery: { reader.read() },
             onRestored: { sleepGuard.restored.signal() })
-        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(machineModel())")
+        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(MachineIdentity.current.stamp), source tree \(BuildInfo.short)")
+        if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = MacOSLimitVerification(env: env).run()
         sleepGuard.restored.signal()
         release()
@@ -174,7 +204,10 @@ enum Verification {
             env.log("This proves that Plateau can set macOS's limit and that macOS charges by it. Writing 100% (Top Up,")
             env.log("calibration) and how far below the limit macOS resumes charging are not covered.")
             env.log("To let Plateau set it, add to \(WritePolicy.path) (root-owned, mode 644):")
-            env.log("  \"macOSChargeLimit\": true, \"evidence\": {\"macOSChargeLimit\": \"MCL preferences and charging response verified \(ISO8601DateFormatter().string(from: Date()))\"}")
+            env.log("  \"macOSChargeLimit\": true,")
+            env.log("  \"evidence\": {\"macOSChargeLimit\": \"MCL preferences and charging response verified \(ISO8601DateFormatter().string(from: Date()))\"},")
+            env.log("  \"verifiedOn\": {\"macOSChargeLimit\": \"\(MachineIdentity.current.stamp)\"}")
+            env.log("(A macOS update turns it off again until this check passes on the new build.)")
         case .refused(let why): env.log("Not run: \(why)")
         case .inconclusive(let why):
             env.log("Result: INCONCLUSIVE (\(why)). Leave macOSChargeLimit off. The original values were restored.")
@@ -189,6 +222,8 @@ enum Verification {
 
     static func led() {
         requireTrustedBinary()
+        let held = requireExclusive()
+        defer { ServiceLock.release(held) }
         guard let ctl = try? SMCController.live() else { fputs("SMC unavailable\n", stderr); exit(1) }
         guard ctl.probe.magsafeLED else { print("No MagSafe LED key found."); exit(0) }
         let stop = StopRequest()
@@ -216,13 +251,5 @@ enum Verification {
             }
         }
         print("Record what you saw for each value. Enable \"magsafeLED\" in the policy only if all three matched.")
-    }
-
-    private static func machineModel() -> String {
-        var size = 0
-        sysctlbyname("hw.model", nil, &size, nil, 0)
-        var buf = [CChar](repeating: 0, count: max(size, 1))
-        sysctlbyname("hw.model", &buf, &size, nil, 0)
-        return String(cString: buf)
     }
 }

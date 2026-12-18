@@ -4,12 +4,16 @@ public enum HelperConnection: Equatable, Sendable {
     case notInstalled
     case connected
     case error(String)
+    /// The installed helper speaks another protocol version (nil: unknown). Nothing is sent to it.
+    case incompatible(Int?)
 
     public var label: String {
         switch self {
         case .notInstalled: return "Helper not installed"
         case .connected: return "Helper connected"
         case .error(let e): return e
+        case .incompatible(let v):
+            return "The installed helper (protocol \(v.map(String.init) ?? "unknown")) doesn't match this app (protocol \(HelperIPC.protocolVersion)). Reinstall the helper from the same build."
         }
     }
 }
@@ -47,12 +51,17 @@ public struct HelperLink: Equatable, Sendable {
     /// Takes in a reply. Returns the helper's error message, if it reported one.
     @discardableResult
     public mutating func absorb(_ r: HelperResponse, now: Date) -> String? {
+        guard r.protocolVersion == HelperIPC.protocolVersion else {
+            markIncompatible(r.protocolVersion)
+            return connection.label
+        }
         connection = .connected
         if let applied = r.applied {
             confirmedOff = !applied.adapterEnabled
             confirmedAt = now
         }
-        if let p = r.policy { policy = p }
+        // A reply without a policy (refused caller, no SMC) leaves nothing enabled: never a stale one.
+        policy = r.policy ?? .disabled
         if let note = r.policyNote { policyNote = note }
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
         return r.ok ? nil : r.error
@@ -66,6 +75,15 @@ public struct HelperLink: Equatable, Sendable {
         policy = .disabled
         if notInstalled { policyNote = Self.notInstalledNote }
         lastSent = nil
+    }
+
+    /// The helper answered in another protocol version: writes count as disabled until it's reinstalled.
+    public mutating func markIncompatible(_ helperVersion: Int?) {
+        connection = .incompatible(helperVersion)
+        policy = .disabled
+        policyNote = "Helper version mismatch: all hardware writes disabled."
+        lastSent = nil
+        confirmedOff = false
     }
 
     /// The socket isn't there at all: the helper is not installed (or not running).

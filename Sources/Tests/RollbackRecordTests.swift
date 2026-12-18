@@ -1,0 +1,232 @@
+import Foundation
+import Testing
+import Darwin
+
+private func tempStore(lockTimeout: TimeInterval = 2) -> HelperStateStore {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-record-\(UUID().uuidString)").path
+    var s = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+    s.lockTimeout = lockTimeout
+    return s
+}
+
+private func controller(_ smc: FakeSMC, _ store: HelperStateStore, policy: WritePolicy = WritePolicy(adapterControl: true),
+                        battery: Int? = 80) -> SMCController {
+    SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
+                  store: store, batteryPercent: { battery })
+}
+
+/// A2: a charger restore counts only once CHIE reads back "on", and until then the record and
+/// `current` both say the charger is still off, so every safeguard keeps retrying.
+@Suite("Rollback: a restore counts only once it reads back")
+struct RollbackReadBackTests {
+    @Test func aRestoreThatThrowsStaysRecordedAndOff() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let ctl = controller(smc, store)
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.failingKeys = ["CHIE"]
+        #expect(!ctl.rollBack(why: "test").contains("adapter re-enabled"))
+        #expect(ctl.hasOutstandingChanges && !ctl.current.adapterEnabled)
+    }
+
+    @Test func aRestoreTheSMCSilentlyIgnoresStaysRecordedAndOff() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let ctl = controller(smc, store)
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.ignoreWrite = { key, bytes in key == "CHIE" && bytes == [0x00] }
+        #expect(!ctl.rollBack(why: "test").contains("adapter re-enabled"), "no 'success' without the read-back")
+        #expect(ctl.hasOutstandingChanges && !ctl.current.adapterEnabled)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    @Test func aRestoreThatCantBeReadBackStaysRecordedAndOff() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let ctl = controller(smc, store)
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.failRead = { $0 == "CHIE" }
+        #expect(!ctl.rollBack(why: "test").contains("adapter re-enabled"))
+        #expect(ctl.hasOutstandingChanges && !ctl.current.adapterEnabled)
+        smc.failRead = { _ in false }
+        #expect(ctl.rollBack(why: "retry") == ["adapter re-enabled"])
+        #expect(!ctl.hasOutstandingChanges && ctl.current.adapterEnabled)
+    }
+
+    @Test func anOffWriteThatDoesntTakeThrowsAndStaysRecorded() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let ctl = controller(smc, store)
+        smc.ignoreWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
+        #expect(throws: HelperError.notConfirmed("CHIE", [0x00])) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+        #expect(ctl.hasOutstandingChanges, "recorded before the write, kept until a restore reads back")
+    }
+
+    /// A fresh daemon or `--reset` process starts from the record, not from "all default".
+    @Test func aNewProcessTakesItsStateFromTheRecord() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        try controller(smc, store).apply(AppliedState(adapterEnabled: false))
+        smc.ignoreWrite = { key, bytes in key == "CHIE" && bytes == [0x00] }
+        let fresh = controller(smc, store)
+        #expect(!fresh.current.adapterEnabled)
+        let svc = HelperService(controller: fresh, now: Date(), setLowPowerMode: { _ in 0 })
+        let r = svc.process(HelperRequest(command: .reset), now: Date())
+        #expect(!r.ok && r.error?.hasPrefix("Reset incomplete") == true, "the app is told, not sent an ok")
+        #expect(r.applied?.adapterEnabled == false)
+    }
+
+    @Test func sleepAndTheFloorRetryAFailedRestore() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        var level = 40
+        let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: WritePolicy(adapterControl: true),
+                                policyNote: "", store: store, batteryPercent: { level })
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.failingKeys = ["CHIE"]
+        ctl.rollBack(why: "test")
+        smc.failingKeys = []
+        level = 5
+        #expect(ctl.enforceFloor(), "the floor still sees the charger off and acts")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && !ctl.hasOutstandingChanges)
+
+        try ctl.apply(AppliedState(adapterEnabled: true))
+        level = 40
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.failingKeys = ["CHIE"]
+        ctl.rollBack(why: "test")
+        smc.failingKeys = []
+        ctl.prepareForSleep()
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && !ctl.hasOutstandingChanges)
+    }
+
+    @Test func theHeartbeatFallbackRetriesAFailedRestore() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let ctl = controller(smc, store)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let svc = HelperService(controller: ctl, now: t0, setLowPowerMode: { _ in 0 })
+        #expect(svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)), now: t0).ok)
+        smc.failingKeys = ["CHIE"]
+        svc.watchdogTick(now: t0.addingTimeInterval(HelperIPC.heartbeatTimeout + 1))
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+        smc.failingKeys = []
+        svc.watchdogTick(now: t0.addingTimeInterval(HelperIPC.heartbeatTimeout + 16))
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && !ctl.hasOutstandingChanges, "the next tick tries again")
+    }
+}
+
+/// A3: several processes share the record; none may save over another's entry.
+@Suite("Rollback record: shared between processes")
+struct RollbackRecordSharingTests {
+    @Test func twoProcessesKeepEachOthersEntries() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let daemon = controller(smc, store, policy: WritePolicy(magsafeLED: true))
+        let verify = controller(smc, store)
+        try verify.recordForVerification("adapter")              // --verify-adapter, about to switch off
+        try daemon.apply(AppliedState(led: .orange))             // the daemon, from its own copy
+        #expect(store.load().0.dirty == ["adapter", "led"], "the verify run's entry survives the daemon's save")
+    }
+
+    @Test func aLockHeldElsewhereBlocksTheWriteNotTheRestore() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore(lockTimeout: 0.2)
+        let ctl = controller(smc, store)
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        let fd = open(store.lockPath, O_RDWR)
+        #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        defer { flock(fd, LOCK_UN); close(fd) }
+        smc.writes = []
+        ctl.rollBack(why: "while locked")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00], "the charger comes back on even without the record lock")
+        #expect(ctl.hasOutstandingChanges, "the record can't be cleared yet, so it stays listed (the safe direction)")
+    }
+
+    @Test func noSwitchOffWhileTheRecordIsLocked() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore(lockTimeout: 0.2)
+        try store.save(HelperState())
+        let fd = open(store.lockPath, O_RDWR | O_CREAT, 0o644)
+        #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        defer { flock(fd, LOCK_UN); close(fd) }
+        let ctl = controller(smc, store)
+        #expect(throws: HelperError.self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+        #expect(smc.writes.isEmpty, "no switch-off without recording it first")
+    }
+
+    @Test func theServiceLockAllowsOneHolder() throws {
+        let path = tempStore().path + ".running"
+        guard let first = ServiceLock.tryHold(path: path) else { Issue.record("couldn't take the lock"); return }
+        #expect(ServiceLock.tryHold(path: path) == nil, "a second holder (a check beside the daemon) is refused")
+        ServiceLock.release(first)
+        let again = ServiceLock.tryHold(path: path)
+        #expect(again != nil)
+        if let again { ServiceLock.release(again) }
+    }
+}
+
+/// B4: records from other versions, and unreadable ones.
+@Suite("Rollback record: upgrades and damage")
+struct RollbackRecordVersionTests {
+    private func write(_ json: String, to store: HelperStateStore) throws {
+        try FileManager.default.createDirectory(atPath: (store.path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: URL(fileURLWithPath: store.path))
+    }
+
+    @Test func aRecordWithAnUnknownFieldOrNoSchemaStillLoads() throws {
+        let store = tempStore()
+        try write(#"{"dirty":["adapter"],"ledOriginal":2,"somethingNewer":{"x":1}}"#, to: store)
+        let r = store.read()
+        #expect(!r.unreadable && r.state.dirty == ["adapter"] && r.state.ledOriginal == 2)
+    }
+
+    @Test func aRecordFromANewerSchemaKeepsItsListButNotItsValues() throws {
+        let store = tempStore()
+        try write(#"{"schema":99,"dirty":["led","macoslimit"],"ledOriginal":7,"macOSLimitOriginal":{"featureState":1,"limit":80}}"#, to: store)
+        let r = store.read()
+        #expect(r.state.dirty == ["led", "macoslimit"] && !r.trusted)
+        #expect(r.state.ledOriginal == nil && r.state.macOSLimitOriginal == nil, "values written back only from a record this helper understands")
+    }
+
+    @Test func anUnreadableRecordIsKeptAsACopyAndReported() throws {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        try write("garbage", to: store)
+        let ctl = controller(smc, store)
+        #expect(ctl.recordWasUnreadable && !ctl.current.adapterEnabled, "taken to mean the charger may be off")
+        let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
+        #expect(restored.first?.hasPrefix("rollback record unreadable") == true)
+        #expect(String(data: FileManager.default.contents(atPath: store.corruptCopyPath) ?? Data(), encoding: .utf8) == "garbage")
+        #expect(!ctl.hasOutstandingChanges && smc.keys["CHIE"]!.bytes == [0x00])
+    }
+}
+
+@Suite("Helper: pmset with a time limit")
+struct TimedProcessTests {
+    @Test func exitStatusIsReturned() throws {
+        #expect(try TimedProcess.run("/usr/bin/true", [], timeout: 2) == 0)
+        #expect(try TimedProcess.run("/usr/bin/false", [], timeout: 2) == 1)
+    }
+
+    @Test func aStuckProgramIsStoppedAtTheLimit() {
+        let started = Date()
+        #expect(throws: TimedProcess.Failure.self) { try TimedProcess.run("/bin/sleep", ["30"], timeout: 0.3) }
+        #expect(Date().timeIntervalSince(started) < 2, "stopped, not waited for")
+    }
+
+    @Test func theDaemonsPmsetLimitIsUnderTheAppsSocketTimeout() {
+        #expect(HelperDaemonLimits.pmsetTimeout < Double(HelperDaemonLimits.clientTimeout))
+    }
+
+    @Test func lowPowerModeIsDecidedInTwoHalves() {
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let off = HelperService(controller: controller(smc, store, policy: .disabled), now: Date(), setLowPowerMode: { _ in 0 })
+        #expect(off.lowPowerModeGate(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), uid: nil, now: Date())
+                == .refuse("Low Power Mode changes are disabled in the write policy"))
+        let on = HelperService(controller: controller(smc, store, policy: WritePolicy(lowPowerMode: true)), now: Date(), setLowPowerMode: { _ in 0 })
+        #expect(on.lowPowerModeGate(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), uid: nil, now: Date()) == .run(true))
+        #expect(on.lowPowerModeReply(.success(0)).ok)
+        let timedOut = on.lowPowerModeReply(.failure(TimedProcess.Failure.timedOut("/usr/bin/pmset", 1.5)))
+        #expect(!timedOut.ok && timedOut.error == "pmset didn't finish within 1.5 s and was stopped")
+    }
+}
+
+@Suite("other-app detection")
+struct OtherBatteryAppsTests {
+    @Test func theAppAndItsBackgroundProcessAreToldApart() {
+        #expect(OtherBatteryApps.classify(paths: ["/Applications/OtherApp.app/Contents/MacOS/OtherApp"]).otherAppRunning)
+        let helper = OtherBatteryApps.classify(paths: ["/Library/PrivilegedHelperTools/com.example.otherapp.helper"])
+        #expect(!helper.otherAppRunning && helper.otherBackgroundRunning)
+        #expect(OtherBatteryApps.classify(paths: []) == .none && OtherBatteryApps.none.summary == nil)
+    }
+}

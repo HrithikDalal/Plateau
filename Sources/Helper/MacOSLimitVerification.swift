@@ -17,6 +17,9 @@ import Foundation
 ///  6. Restore the recorded values exactly, read them back, and watch `battlimit` for the original limit.
 ///  7. Watch the battery again until a fresh refresh shows it no longer charging.
 ///
+/// Every reading in steps 5 and 7 must have the charger connected; one that doesn't ends that step as
+/// INCONCLUSIVE (the restore in step 6 still runs).
+///
 /// PASS needs all of it: macOS reported the target, the battery started charging, macOS reported the
 /// original again and the charging stopped. A value read back alone proves nothing about what macOS does
 /// with it, so a reported limit without the charging response is INCONCLUSIVE. Writing 100% (Top Up) is
@@ -129,6 +132,7 @@ struct MacOSLimitVerification {
                     env.log("charging: \(ma) mA on a fresh gauge reading")
                 case .notSeen(let last):
                     outcome = .inconclusive("macOS reported \(target)%, but the battery didn't start charging within \(Self.chargeWaitSeconds) s (\(Self.describeLast(last)))")
+                case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
                 case .stopped(let why): outcome = .interrupted(why)
                 }
             case .notSeen(let last): outcome = .inconclusive("macOS still reports \(last.map { "\($0)%" } ?? "no limit") after \(Int(Self.settleSeconds)) s")
@@ -144,7 +148,7 @@ struct MacOSLimitVerification {
             return Report(outcome: outcome, target: target)
         }
         env.log("restoring the original values …")
-        guard ctl.restoreMacOSLimit(force: true) == "macOS charge limit restored" else {
+        guard ctl.restoreMacOSLimit(force: true) == .restored else {
             env.log("RESTORE FAILED: the preferences didn't read back as recorded. Run --reset now; see docs/SAFETY.md §4.")
             return Report(outcome: .restoreFailed("preferences not restored"), target: target)
         }
@@ -168,13 +172,19 @@ struct MacOSLimitVerification {
             case .seen(let ma): env.log("not charging: \(ma) mA on a fresh gauge reading")
             case .notSeen(let last):
                 outcome = .inconclusive("the original limit is back, but the battery was still charging \(Self.chargeWaitSeconds) s later (\(Self.describeLast(last)))")
+            case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
             case .stopped(let why): outcome = .interrupted(why)
             }
         }
         return Report(outcome: outcome, target: target)
     }
 
-    private enum Response { case seen(Int), notSeen(Int?), stopped(String) }
+    /// `unplugged`: a reading in the phase had the charger disconnected. A drain then reads as "not
+    /// charging", and an unplug and replug within one gauge refresh can leave the deciding reading
+    /// looking normal, so any such reading ends the phase.
+    private enum Response { case seen(Int), notSeen(Int?), unplugged, stopped(String) }
+
+    static let unpluggedNote = "the charger was unplugged during the check, so the battery's current says nothing about macOS's limit"
 
     static func describeLast(_ ma: Int?) -> String { ma.map { "last fresh reading \($0) mA" } ?? "no fresh gauge reading" }
 
@@ -192,6 +202,7 @@ struct MacOSLimitVerification {
                 let age = b.gaugeUpdatedAt.map { "\(max(0, Int(at) - $0)) s old" } ?? "age unknown"
                 let fresh = AdapterVerification.isFresh(b, since: began) ? "  fresh" : ""
                 env.log("  \(phase) plugged=\(b.isPluggedIn ? "yes" : "no ") current=\(b.amperageMA) mA (gauge \(age))  \(b.percent)%\(fresh)")
+                if !b.isPluggedIn { return .unplugged }
                 if let hit = AdapterVerification.settledFresh(samples, since: began).first(where: { matches($0.snapshot.amperageMA) }) {
                     return .seen(hit.snapshot.amperageMA)
                 }

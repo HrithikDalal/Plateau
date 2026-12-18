@@ -111,7 +111,11 @@ final class HelperSocketServer {
         } else {
             UnixSocket.setTimeouts(fd, seconds: Self.readTimeoutSeconds)
             let data = UnixSocket.readMessage(fd, limit: Self.requestLimit)
-            if let req = try? JSONDecoder().decode(HelperRequest.self, from: data) {
+            // The version first: a request from another version may not decode at all.
+            if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
+               env.protocolVersion != HelperIPC.protocolVersion {
+                response = HelperResponse(ok: false, error: ProtocolEnvelope.mismatchMessage(app: env.protocolVersion, helper: HelperIPC.protocolVersion))
+            } else if let req = try? JSONDecoder().decode(HelperRequest.self, from: data) {
                 response = handle(req, uid)
             } else {
                 response = HelperResponse(ok: false, error: "Malformed request")

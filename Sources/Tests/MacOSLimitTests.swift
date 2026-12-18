@@ -8,6 +8,8 @@ final class FakeMacOSLimit: MacOSLimitAccess {
     var writes: [MCLValues] = []
     var notifications = 0
     var failWrites = false
+    /// After the next write, every later write fails (an undo that can't happen).
+    var failWritesAfterNext = false
     /// The next write "succeeds" but stores this instead (as if macOS rewrote it on save).
     var rewriteNextWrite: MCLValues?
     /// What `pmset -g battlimit` would show; follows the preferences on notify when `powerAgentFollows`.
@@ -27,6 +29,7 @@ final class FakeMacOSLimit: MacOSLimitAccess {
         writes.append(v)
         values = rewriteNextWrite ?? v
         rewriteNextWrite = nil
+        if failWritesAfterNext { failWritesAfterNext = false; failWrites = true }
     }
     func notifyChanged() {
         notifications += 1
@@ -92,7 +95,7 @@ struct MacOSLimitControllerTests {
         let prefs = FakeMacOSLimit(state: nil, limit: nil)
         let ctl = limitController(prefs)
         try ctl.setMacOSLimit(85)
-        #expect(ctl.restoreMacOSLimit() == "macOS charge limit restored")
+        #expect(ctl.restoreMacOSLimit() == .restored)
         #expect(prefs.values == MCLValues(featureState: nil, limit: nil), "keys that were absent are removed again, nothing else")
         #expect(!ctl.hasOutstandingChanges && !ctl.macOSLimitChanged)
         #expect(ctl.restoreMacOSLimit() == nil, "nothing left to restore")
@@ -128,23 +131,57 @@ struct MacOSLimitControllerTests {
         try JSONEncoder().encode(state).write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
         // requireRoot: the file belongs to the test user, so it isn't trusted.
         let ctl = limitController(prefs, dir: dir, requireRoot: true)
-        #expect(ctl.restoreMacOSLimit() == "macOS charge limit record untrusted or missing: left as is")
+        #expect(ctl.restoreMacOSLimit() == .leftAsIs("record untrusted or missing"))
         #expect(prefs.writes.isEmpty && prefs.values.limit == 90)
         #expect(!ctl.hasOutstandingChanges, "cleared, so --reset and uninstall can finish")
     }
 
-    @Test func anUnconfirmedWriteThrowsAndAFailedRestoreKeepsTheRecord() throws {
+    @Test func anUnconfirmedWriteIsUndoneByTheSameCall() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)
         prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 80)
         #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(85) }
-        #expect(ctl.macOSLimitChanged, "recorded, so it can be put back")
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80), "put back to what was there just before the call")
+        #expect(!ctl.macOSLimitChanged && !ctl.hasOutstandingChanges, "and the record with it")
+    }
+
+    @Test func anUndoThatFailsKeepsTheRecordForReset() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 80)
+        prefs.failWritesAfterNext = true
+        #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(85) }
+        #expect(ctl.hasOutstandingChanges, "a change that couldn't be undone stays on record for --reset")
+        prefs.failWrites = false
+        #expect(ctl.restoreMacOSLimit(force: true) == .restored)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
+    }
+
+    @Test func aFailedRestoreKeepsTheRecord() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(90)
         prefs.failWrites = true
-        #expect(ctl.restoreMacOSLimit(force: true) == nil)
+        #expect(ctl.restoreMacOSLimit(force: true) == .failed)
         #expect(ctl.hasOutstandingChanges, "a restore that didn't happen stays on record for --reset")
         prefs.failWrites = false
-        #expect(ctl.restoreMacOSLimit(force: true) == "macOS charge limit restored")
-        #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
+        #expect(ctl.restoreMacOSLimit(force: true) == .restored)
+    }
+
+    /// B2: a request that fails before writing, or whose own write is undone, never touches an
+    /// earlier lift or a limit chosen in System Settings since.
+    @Test func aFailedRequestNeverRestoresAnOlderOriginal() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(100)                                   // Top Up lifted 80 → 100
+        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(50) }   // refused before writing
+        #expect(prefs.values.limit == 100, "the lift stays: nothing was written")
+        prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 95)
+        #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(95) }   // written but not confirmed
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 100), "undone to just before this call, not to the first original")
+        #expect(ctl.macOSLimitChanged, "the earlier lift is still on record")
+        #expect(ctl.restoreMacOSLimit() == .restored, "and the record still knows what Plateau last wrote")
+        #expect(prefs.values.limit == 80)
     }
 
     @Test func aNewerChoiceMadeElsewhereIsLeftAloneByReset() throws {
@@ -160,11 +197,14 @@ struct MacOSLimitControllerTests {
 
     @Test func olderPolicyFilesStillLoadWithTheNewMechanismOff() throws {
         let old = #"{"adapterControl": true, "chargeInhibit": false, "magsafeLED": false, "lowPowerMode": false, "evidence": {"adapterControl": "CHIE verified"}}"#
-        let (p, note) = WritePolicy.load(data: Data(old.utf8), ownerUID: 0, mode: 0o644)
+        let here = MachineIdentity(model: "Mac16,7", osBuild: "25D125")
+        let stamped = old.replacingOccurrences(of: #""evidence""#, with: #""verifiedOn": {"adapterControl": "Mac16,7 macOS 25D125"}, "evidence""#)
+        let (p, note) = WritePolicy.load(data: Data(stamped.utf8), ownerUID: 0, mode: 0o644, identity: here)
         #expect(p.adapterControl && !p.macOSChargeLimit)
         #expect(note == "Policy loaded.")
-        let new = #"{"macOSChargeLimit": true}"#
-        #expect(WritePolicy.load(data: Data(new.utf8), ownerUID: 0, mode: 0o644).0 == WritePolicy(macOSChargeLimit: true))
+        let new = #"{"macOSChargeLimit": true, "verifiedOn": {"macOSChargeLimit": "Mac16,7 macOS 25D125"}}"#
+        #expect(WritePolicy.load(data: Data(new.utf8), ownerUID: 0, mode: 0o644, identity: here).0
+                == WritePolicy(macOSChargeLimit: true, verifiedOn: ["macOSChargeLimit": "Mac16,7 macOS 25D125"]))
     }
 }
 
@@ -261,7 +301,8 @@ final class FakeLimitBattery {
 struct MacOSLimitVerificationTests {
     func run(_ prefs: FakeMacOSLimit, dir: String = limitDir(), stopAfterWrites: Int? = nil,
              stopWhenCharging: Bool = false, battery: FakeLimitBattery? = nil, chlt: Bool = false,
-             reading: (() -> SystemChargeLimit)? = nil) -> (MacOSLimitVerification.Report, [String], SMCController) {
+             reading: (() -> SystemChargeLimit)? = nil,
+             onWait: ((FakeLimitBattery) -> Void)? = nil) -> (MacOSLimitVerification.Report, [String], SMCController) {
         let ctl = limitController(prefs, policy: .disabled, dir: dir)
         let stop = StopRequest()
         let bat = battery ?? FakeLimitBattery(prefs)
@@ -272,6 +313,7 @@ struct MacOSLimitVerificationTests {
                 bat.clock += s
                 if let n = stopAfterWrites, prefs.writes.count >= n { stop.request("signal 2") }
                 if stopWhenCharging, bat.charging { stop.request("signal 2") }
+                onWait?(bat)
             },
             stop: stop, log: { lines.append($0) },
             readCHLT: { chlt ? String(format: "%02x 05 05", prefs.reported ?? 0) : nil },
@@ -287,6 +329,40 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.reported == 80 && !ctl.hasOutstandingChanges)
         #expect(lines.contains("charging: 1500 mA on a fresh gauge reading"))
         #expect(lines.contains("not charging: 0 mA on a fresh gauge reading"))
+    }
+
+    /// A1: an unplug while the check waits for charging to stop reads as −800 mA, which is "not
+    /// charging". Every reading in the phase must have the charger connected.
+    @Test func anUnplugWhileWaitingForChargingToStopIsInconclusive() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery(prefs)
+        let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count >= 2 { b.plugged = false } })
+        #expect(r.outcome == .inconclusive(MacOSLimitVerification.unpluggedNote))
+        #expect(prefs.values.limit == 80 && !ctl.hasOutstandingChanges)
+    }
+
+    /// An unplug and replug inside one gauge refresh: the plug flag comes back before the deciding
+    /// reading, but the refresh taken while unplugged shows a drain. Here the battery never stops
+    /// charging, so only the unplug could have made the phase look finished.
+    @Test func anUnplugAndReplugWithinOneRefreshStillCounts() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery(prefs)
+        bat.keepsCharging = true
+        var unpluggedAt: TimeInterval?
+        let (r, _, _) = run(prefs, battery: bat, onWait: { b in
+            guard prefs.writes.count >= 2 else { return }
+            if unpluggedAt == nil, b.clock + 2 >= b.gaugeTime + b.period { unpluggedAt = b.clock; b.plugged = false }
+            if let t = unpluggedAt, b.clock >= t + 4 { b.plugged = true }
+        })
+        #expect(r.outcome == .inconclusive(MacOSLimitVerification.unpluggedNote), "not a PASS from a drain")
+    }
+
+    @Test func anUnplugWhileWaitingForChargingToStartIsInconclusiveAndStillRestores() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery(prefs)
+        let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count == 1 { b.plugged = false } })
+        #expect(r.outcome == .inconclusive(MacOSLimitVerification.unpluggedNote))
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges, "the original values are back")
     }
 
     @Test func runsEvenThoughThePolicyIsOff() {
@@ -507,7 +583,7 @@ struct MacOSLimitAppWiringTests {
         prefs.values = MCLValues(featureState: 1, limit: 100)
         model.restoreMacOSLimit()
         #expect(prefs.values.limit == 100)
-        #expect(model.lastActionMessage == "Left as is: changed since Plateau set it: left as is")
+        #expect(model.lastActionMessage == "Left as is: changed since Plateau set it")
         #expect(!model.macOSLimitChangedByPlateau)
         withExtendedLifetime(mac) {}
     }

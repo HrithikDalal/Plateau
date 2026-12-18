@@ -313,17 +313,60 @@ struct HelperSocketTests {
         #expect(Date().timeIntervalSince(started) < 1.0)
     }
 
-    @Test func malformedRequestGetsAnErrorReply() throws {
-        let server = try startServer { _, _ in HelperResponse(ok: true) }
-        defer { server.stop() }
+    /// Sends raw bytes and decodes the reply.
+    private func rawRequest(_ body: String) throws -> HelperResponse {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(fd) }
         UnixSocket.setTimeouts(fd, seconds: 2)
         var addr = try UnixSocket.address(path)
         _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-        UnixSocket.writeMessage(fd, Data("{\"command\":\"writeAnyKey\"}".utf8))
-        let resp = try JSONDecoder().decode(HelperResponse.self, from: UnixSocket.readMessage(fd, limit: 65_536))
+        UnixSocket.writeMessage(fd, Data(body.utf8))
+        return try JSONDecoder().decode(HelperResponse.self, from: UnixSocket.readMessage(fd, limit: 65_536))
+    }
+
+    @Test func malformedRequestGetsAnErrorReply() throws {
+        var handled = 0
+        let server = try startServer { _, _ in handled += 1; return HelperResponse(ok: true) }
+        defer { server.stop() }
+        let resp = try rawRequest("{\"protocolVersion\":\(HelperIPC.protocolVersion),\"command\":\"writeAnyKey\"}")
         #expect(!resp.ok && resp.error == "Malformed request")
+        #expect(handled == 0)
+    }
+
+    /// A6: the version is checked before anything else, so another version's request is named as
+    /// that, even when it wouldn't decode, and is never handled.
+    @Test func aRequestFromAnotherProtocolVersionIsRefusedAsSuch() throws {
+        var handled = 0
+        let server = try startServer { _, _ in handled += 1; return HelperResponse(ok: true) }
+        defer { server.stop() }
+        for body in [#"{"command":"status"}"#,                                   // an app from before the field
+                     "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"status\"}",
+                     "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"somethingNew\",\"state\":{\"x\":1}}"] {
+            let resp = try rawRequest(body)
+            #expect(!resp.ok && resp.error?.contains("reinstall the helper") == true, "\(body)")
+            #expect(resp.protocolVersion == HelperIPC.protocolVersion)
+        }
+        #expect(handled == 0)
+    }
+
+    /// A6, the app's side: a helper of another version shows as that, with every write off, even
+    /// when its reply wouldn't decode as this version's response.
+    @Test func anotherVersionsReplyMarksTheHelperIncompatible() throws {
+        let other = HelperIPC.protocolVersion + 1
+        let raw = "{\"protocolVersion\":\(other),\"ok\":true,\"applied\":{\"newShape\":true}}"
+        #expect(throws: HelperClient.ClientError.incompatible(other)) {
+            try HelperClient.decodeReply(Data(raw.utf8), wrote: true)
+        }
+        var link = HelperLink()
+        _ = link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: Date())
+        #expect(link.connection == .connected && link.policy.adapterControl)
+        link.markIncompatible(other)
+        #expect(link.connection == .incompatible(other) && !link.policy.anyEnabled)
+        #expect(link.stateToSend(AppliedState(adapterEnabled: false), now: Date()) == nil, "nothing is sent to it")
+        var fresh = HelperLink()
+        _ = fresh.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: Date())
+        _ = fresh.absorb(HelperResponse(ok: false, error: "SMC unavailable"), now: Date())
+        #expect(fresh.connection == .connected && !fresh.policy.anyEnabled, "a reply with no policy leaves nothing enabled")
     }
 
     @Test func stoppedServerRemovesItsSocket() throws {

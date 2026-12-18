@@ -10,6 +10,8 @@ final class FakeSMC: SMCAccess {
     var failWrite: (String, [UInt8]) -> Bool = { _, _ in false }
     var ignoreWrite: (String, [UInt8]) -> Bool = { _, _ in false }
     var reads: [String] = []
+    /// Per-read fault injection: the key can't be read.
+    var failRead: (String) -> Bool = { _ in false }
     /// Called just before each write is applied (used to assert ordering).
     var beforeWrite: (String) -> Void = { _ in }
 
@@ -26,6 +28,7 @@ final class FakeSMC: SMCAccess {
     }
     func read(_ key: String) throws -> (info: SMC.KeyInfo, bytes: [UInt8]) {
         reads.append(key)
+        if failRead(key) { throw SMC.SMCError.smcResult(0x84) }
         return (try keyInfo(key), keys[key]!.bytes)
     }
     func write(_ key: String, bytes: [UInt8]) throws {

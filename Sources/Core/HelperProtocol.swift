@@ -10,6 +10,9 @@ public enum HelperIPC {
     public static let launchDaemonPlist = "/Library/LaunchDaemons/com.plateau.helper.plist"
     /// If the app goes quiet for this long, the helper restores safe defaults.
     public static let heartbeatTimeout: TimeInterval = 90
+    /// Both sides check it first, before decoding anything else: the app and the helper are built and
+    /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
+    /// Bump it whenever a request or response changes shape or meaning.
     public static let protocolVersion = 1
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
@@ -47,16 +50,30 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         /// Put macOS's Charge Limit back as it was before Plateau first changed it.
         case restoreMacOSLimit
     }
+    /// The sender's `HelperIPC.protocolVersion` (nil: an app from before the field existed).
+    public var protocolVersion: Int?
     public var command: Command
     public var state: AppliedState?
     public var lowPowerMode: Bool?
     public var macOSLimit: Int?
 
     public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil, macOSLimit: Int? = nil) {
+        self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
         self.lowPowerMode = lowPowerMode
         self.macOSLimit = macOSLimit
+    }
+}
+
+/// Just the version, decoded before the rest of a request or response so that a message from a
+/// different version is recognised as that, whatever else about its shape has changed.
+public struct ProtocolEnvelope: Decodable, Sendable {
+    public var protocolVersion: Int?
+
+    /// The helper's reply to a request from a different protocol version.
+    public static func mismatchMessage(app: Int?, helper: Int) -> String {
+        "The app (protocol \(app.map(String.init) ?? "unknown")) and the helper (protocol \(helper)) don't match: reinstall the helper from the same build as the app."
     }
 }
 

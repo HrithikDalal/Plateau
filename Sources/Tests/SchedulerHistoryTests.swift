@@ -168,12 +168,26 @@ struct FeatureMatrixTests {
     }
 
     @Test func policyFileMustBeRootOwnedAndNotWritableByOthers() {
-        let json = Data(#"{"adapterControl": true, "chargeInhibit": false, "magsafeLED": false, "lowPowerMode": false, "evidence": {}}"#.utf8)
-        #expect(WritePolicy.load(data: json, ownerUID: 0, mode: 0o644).0.adapterControl)
-        #expect(!WritePolicy.load(data: json, ownerUID: 501, mode: 0o644).0.adapterControl, "user-owned file ignored")
-        #expect(!WritePolicy.load(data: json, ownerUID: 0, mode: 0o666).0.adapterControl, "world-writable file ignored")
-        #expect(!WritePolicy.load(data: Data("nope".utf8), ownerUID: 0, mode: 0o644).0.anyEnabled, "malformed file ignored")
-        #expect(!WritePolicy.load(data: nil, ownerUID: nil, mode: nil).0.anyEnabled, "missing file = no writes")
+        let json = Data(#"{"adapterControl": true, "chargeInhibit": false, "magsafeLED": false, "lowPowerMode": false, "evidence": {}, "verifiedOn": {"adapterControl": "Mac16,7 macOS 25D125"}}"#.utf8)
+        let here = MachineIdentity(model: "Mac16,7", osBuild: "25D125")
+        #expect(WritePolicy.load(data: json, ownerUID: 0, mode: 0o644, identity: here).0.adapterControl)
+        #expect(!WritePolicy.load(data: json, ownerUID: 501, mode: 0o644, identity: here).0.adapterControl, "user-owned file ignored")
+        #expect(!WritePolicy.load(data: json, ownerUID: 0, mode: 0o666, identity: here).0.adapterControl, "world-writable file ignored")
+        #expect(!WritePolicy.load(data: Data("nope".utf8), ownerUID: 0, mode: 0o644, identity: here).0.anyEnabled, "malformed file ignored")
+        #expect(!WritePolicy.load(data: nil, ownerUID: nil, mode: nil, identity: here).0.anyEnabled, "missing file = no writes")
+    }
+
+    @Test func anApprovalCountsOnlyOnTheMacAndMacOSBuildItWasCheckedOn() {
+        let json = Data(#"{"adapterControl": true, "macOSChargeLimit": true, "verifiedOn": {"adapterControl": "Mac16,7 macOS 25D125", "macOSChargeLimit": "Mac16,7 macOS 25C56"}}"#.utf8)
+        let (p, note) = WritePolicy.load(data: json, ownerUID: 0, mode: 0o644, identity: MachineIdentity(model: "Mac16,7", osBuild: "25D125"))
+        #expect(p.adapterControl, "checked on this build")
+        #expect(!p.macOSChargeLimit, "checked on an older build: off until checked again")
+        #expect(note.contains("macOSChargeLimit") && note.contains("Mac16,7 macOS 25D125"))
+        let otherMac = WritePolicy.load(data: json, ownerUID: 0, mode: 0o644, identity: MachineIdentity(model: "Mac15,3", osBuild: "25D125")).0
+        #expect(!otherMac.anyEnabled, "another model: nothing carries over")
+        let unstamped = Data(#"{"adapterControl": true}"#.utf8)
+        #expect(!WritePolicy.load(data: unstamped, ownerUID: 0, mode: 0o644, identity: MachineIdentity(model: "Mac16,7", osBuild: "25D125")).0.adapterControl,
+                "no stamp, no write")
     }
 
     @Test func disconnectAlwaysRestoresAdapter() {

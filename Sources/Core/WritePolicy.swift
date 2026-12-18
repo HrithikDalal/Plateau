@@ -19,19 +19,24 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public var macOSChargeLimit = false
     /// Free-text record of how/when each mechanism was verified on this Mac.
     public var evidence: [String: String] = [:]
+    /// For each enabled mechanism, the Mac and macOS build it was checked on (`MachineIdentity.stamp`).
+    /// A mechanism whose stamp is missing or names another model or build is loaded as disabled.
+    public var verifiedOn: [String: String] = [:]
 
     public init(adapterControl: Bool = false, chargeInhibit: Bool = false, magsafeLED: Bool = false,
-                lowPowerMode: Bool = false, macOSChargeLimit: Bool = false, evidence: [String: String] = [:]) {
+                lowPowerMode: Bool = false, macOSChargeLimit: Bool = false, evidence: [String: String] = [:],
+                verifiedOn: [String: String] = [:]) {
         self.adapterControl = adapterControl
         self.chargeInhibit = chargeInhibit
         self.magsafeLED = magsafeLED
         self.lowPowerMode = lowPowerMode
         self.macOSChargeLimit = macOSChargeLimit
         self.evidence = evidence
+        self.verifiedOn = verifiedOn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, evidence
+        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, evidence, verifiedOn
     }
 
     /// Every field is optional in the file and defaults to off, so a policy written for an older
@@ -44,6 +49,39 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         lowPowerMode = try c.decodeIfPresent(Bool.self, forKey: .lowPowerMode) ?? false
         macOSChargeLimit = try c.decodeIfPresent(Bool.self, forKey: .macOSChargeLimit) ?? false
         evidence = try c.decodeIfPresent([String: String].self, forKey: .evidence) ?? [:]
+        verifiedOn = try c.decodeIfPresent([String: String].self, forKey: .verifiedOn) ?? [:]
+    }
+
+    /// The mechanism names as they appear in the file.
+    public static let mechanismNames = ["adapterControl", "chargeInhibit", "magsafeLED", "lowPowerMode", "macOSChargeLimit"]
+
+    private func isEnabled(_ name: String) -> Bool {
+        switch name {
+        case "adapterControl": return adapterControl
+        case "chargeInhibit": return chargeInhibit
+        case "magsafeLED": return magsafeLED
+        case "lowPowerMode": return lowPowerMode
+        case "macOSChargeLimit": return macOSChargeLimit
+        default: return false
+        }
+    }
+
+    private mutating func disable(_ name: String) {
+        switch name {
+        case "adapterControl": adapterControl = false
+        case "chargeInhibit": chargeInhibit = false
+        case "magsafeLED": magsafeLED = false
+        case "lowPowerMode": lowPowerMode = false
+        case "macOSChargeLimit": macOSChargeLimit = false
+        default: break
+        }
+    }
+
+    /// Turns off every enabled mechanism not stamped as checked on `identity`. Returns their names.
+    public mutating func restrict(to identity: MachineIdentity) -> [String] {
+        let stale = Self.mechanismNames.filter { isEnabled($0) && verifiedOn[$0] != identity.stamp }
+        for name in stale { disable(name) }
+        return stale
     }
 
     public static let disabled = WritePolicy()
@@ -54,14 +92,20 @@ public struct WritePolicy: Codable, Equatable, Sendable {
 
     /// Decodes a policy file, accepting it only if it is owned by root and not writable by group or
     /// others. Anything else (missing, wrong owner, loose permissions, malformed) → all writes disabled.
-    public static func load(data: Data?, ownerUID: UInt32?, mode: UInt16?) -> (WritePolicy, String) {
+    /// A mechanism checked on another Mac model or macOS build (or with no stamp) is loaded as disabled.
+    public static func load(data: Data?, ownerUID: UInt32?, mode: UInt16?, identity: MachineIdentity) -> (WritePolicy, String) {
         guard let data else { return (.disabled, "No policy file: all hardware writes disabled.") }
         guard ownerUID == 0 else { return (.disabled, "Policy file not owned by root: ignored, writes disabled.") }
         guard let mode, mode & 0o022 == 0 else { return (.disabled, "Policy file writable by group/others: ignored, writes disabled.") }
-        guard let p = try? JSONDecoder().decode(WritePolicy.self, from: data) else {
+        guard var p = try? JSONDecoder().decode(WritePolicy.self, from: data) else {
             return (.disabled, "Policy file malformed: writes disabled.")
         }
-        return (p, p.anyEnabled ? "Policy loaded." : "Policy loaded: all writes disabled.")
+        let stale = p.restrict(to: identity)
+        var note = p.anyEnabled ? "Policy loaded." : "Policy loaded: all writes disabled."
+        if !stale.isEmpty {
+            note += " Not checked on this Mac and macOS build (\(identity.stamp)), so disabled until checked again: \(stale.joined(separator: ", "))."
+        }
+        return (p, note)
     }
 
     /// Restricts a requested state to what the policy permits. Disallowed changes fall back to the
