@@ -134,6 +134,28 @@ enum SnapshotRenderer {
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
         }
+        // The lower half of the popover (battery details, power flow), which the 640 pt cap scrolls away.
+        model.popoverLayout.move(.stats, by: -4)
+        model.popoverLayout.move(.powerFlow, by: -3)
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-details-first", to: url, asNormal: true)
+        model.popoverLayout = PopoverLayout()
+        // the other app's helper still running: its notice comes first (the summary text is the app's own).
+        if let otherapp = OtherBatteryApps(otherBackgroundRunning: true).summary {
+            model.notices.insert(otherapp, at: 0)
+            render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-otherapp", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-monitoring-only-otherapp", to: url, asNormal: true)
+            model.tick(advanceSimulation: false)
+        }
+        // Below macOS's limit and macOS hasn't resumed charging: the battery isn't charging, and nothing
+        // may say it is.
+        // Plateau allows charging (so it counts as enforced); the pretend battery is made to sit still, as
+        // a real one does while macOS waits to resume, by reading it once with charging held off.
+        model.controller = ChargeController()
+        model.sim = SimulatedBattery(charge: 78, pluggedIn: true, temperatureC: 27)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        model.sim.apply(ControlOutput(allowCharging: false, adapterEnabled: true, mode: .holding, reason: ""))
+        model.snapshot = model.sim.snapshot(at: Date())
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-below-limit", to: url, asNormal: true)
         // Above macOS's limit (it was raised for a trip and set back): macOS isn't charging, and the
         // reason line must say "above the limit", not "at the limit".
         model.sim = SimulatedBattery(charge: 85, pluggedIn: true, temperatureC: 27)

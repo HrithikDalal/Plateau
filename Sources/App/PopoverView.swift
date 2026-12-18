@@ -15,19 +15,33 @@ struct MenuBarLabel: View {
 }
 
 extension AppModel {
-    /// The mode to show: Plateau's when enforced, otherwise what the battery is physically doing.
+    /// What the battery is physically doing, in the terms `StatusLine` uses.
+    var physical: StatusLine.Physical? {
+        guard let s = snapshot else { return nil }
+        return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn,
+                     charging: s.isCharging || s.amperageMA > 50,
+                     drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || chargerHeldOff))
+    }
+
+    /// Plateau's mode is carried out and visibly true right now. The chip, the gauge colour and the
+    /// reason line all follow this one decision.
+    var requestedIsTrue: Bool {
+        guard isEnforced else { return false }
+        guard let p = physical else { return true }
+        return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
+    }
+
+    /// The mode to show: Plateau's when it's enforced and true, otherwise what the battery is physically doing.
     var displayMode: ControlMode {
-        if isEnforced { return requested.mode }
-        guard let s = snapshot else { return requested.mode }
-        if !effectivelyPluggedIn { return .onBattery }
-        if s.amperageMA < -100 { return .discharging }
-        return s.isCharging || s.amperageMA > 50 ? .charging : .pausedByUser
+        if requestedIsTrue { return requested.mode }
+        guard let p = physical else { return requested.mode }
+        return StatusLine.physicalMode(p)
     }
 
     /// Status chip shared by the popover and the dashboard.
     @ViewBuilder var statusChip: some View {
         if isEnforced {
-            Chip(text: Theme.title(requested.mode), color: Theme.color(requested.mode), symbol: Theme.symbol(requested.mode))
+            Chip(text: Theme.title(displayMode), color: Theme.color(displayMode), symbol: Theme.symbol(displayMode))
         } else {
             Chip(text: "Not enforced", color: Theme.slate, symbol: "circle.dashed", dashed: true)
         }
@@ -39,14 +53,11 @@ extension AppModel {
     /// The one-line "why" under the gauge. Plateau's reason when it's carried out and true; otherwise
     /// what the battery is really doing next to the limit (the notice says why it isn't enforced).
     var reasonLine: String {
-        guard let s = snapshot else { return requested.reason }
-        return StatusLine.reason(requested: requested.reason, mode: requested.mode, enforced: isEnforced, limit: limitInForce,
-                                 physical: .init(percent: s.percent, pluggedIn: effectivelyPluggedIn,
-                                                 charging: s.isCharging || s.amperageMA > 50,
-                                                 drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || chargerHeldOff)))
+        guard let p = physical else { return requested.reason }
+        return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 
-    var gaugeColor: Color { isEnforced ? Theme.color(requested.mode) : Theme.slate }
+    var gaugeColor: Color { isEnforced ? Theme.color(displayMode) : Theme.slate }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.
     var limitInputRange: ClosedRange<Int> { LimitInput.range(macOSLimit: canSetMacOSLimit) }

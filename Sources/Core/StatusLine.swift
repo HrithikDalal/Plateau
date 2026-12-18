@@ -27,11 +27,30 @@ public enum StatusLine {
     /// Plateau's reason is shown only when it's carried out and true right now. Otherwise the line says
     /// what the battery is really doing next to the limit, and leaves the "why not" to the notice.
     public static func reason(requested: String, mode: ControlMode, enforced: Bool, limit: Int, physical p: Physical) -> String {
-        // "At the limit" is only true at the limit: above it (macOS's limit moved, or a charge past it)
-        // the physical description is the honest one.
-        let holdingButNotAt = (mode == .holding || mode == .sailing) && p.percent > limit
-        if enforced && !holdingButNotAt { return requested }
+        if enforced && matches(mode, limit: limit, physical: p) { return requested }
         return describe(p, limit: limit)
+    }
+
+    /// Whether Plateau's mode is what the battery is visibly doing. It can be enforced and still not match:
+    /// macOS's limit holds 80% while the battery sits at 85% ("holding at the limit" would be false), or
+    /// Plateau allows charging below the limit but macOS hasn't resumed yet ("charging" would be false).
+    /// Discharge and calibration are confirmed by the helper (or the simulator) and taken as given.
+    public static func matches(_ mode: ControlMode, limit: Int, physical p: Physical) -> Bool {
+        switch mode {
+        case .discharging, .calibrating, .full: return true
+        case .onBattery: return !p.pluggedIn
+        case .charging, .topUp: return p.pluggedIn && p.charging
+        case .holding, .sailing: return p.pluggedIn && !p.charging && !p.drawingOnBattery && p.percent <= limit
+        case .heatPaused, .sleepPaused, .pausedByUser: return p.pluggedIn && !p.charging && !p.drawingOnBattery
+        }
+    }
+
+    /// The mode that describes what the battery is physically doing, for the chip and gauge colour when
+    /// Plateau's own mode isn't true right now.
+    public static func physicalMode(_ p: Physical) -> ControlMode {
+        if !p.pluggedIn { return .onBattery }
+        if p.drawingOnBattery { return .discharging }
+        return p.charging ? .charging : .pausedByUser
     }
 
     /// What the battery is doing, relative to the limit.

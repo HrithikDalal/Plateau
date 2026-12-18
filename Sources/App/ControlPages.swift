@@ -196,13 +196,13 @@ struct CalibrationPage: View {
                 if let run {
                     Text("This step started at \(run.phaseStartedAt.formatted(date: .omitted, time: .shortened)).")
                         .font(TypeScale.caption).foregroundStyle(.secondary)
-                    Text("Calibration started \(run.startedAt.formatted(date: .abbreviated, time: .shortened)).")
+                    Text("Calibration started \(formatDateTime(run.startedAt)).")
                         .font(TypeScale.caption).foregroundStyle(.secondary)
                     if run.isStalled(now: Date()) {
                         NoticeBox(lines: ["No progress for 4 hours. If macOS's Charge Limit, Optimized Charging or another battery app stops charging at 80%, this step can't finish. Turn it off or stop calibration."])
                     }
                 } else if let done = model.controller.lastCalibrationCompleted {
-                    Label("Last finished \(done.formatted(date: .abbreviated, time: .shortened))", systemImage: "checkmark.circle")
+                    Label("Last finished \(formatDateTime(done))", systemImage: "checkmark.circle")
                         .font(TypeScale.caption).foregroundStyle(Theme.ink(Theme.meadow))
                 } else {
                     Text("Keep the Mac plugged in throughout. A full run takes several hours.")

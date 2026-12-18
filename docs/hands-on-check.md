@@ -25,7 +25,9 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
    "Plug in first"); hovering one shows the full reason.
 4a. The popover is never taller than about 640 pt. With Settings → Menu bar popover → Power user, the
    middle scrolls (trackpad or wheel) while the banner and the footer stay put, and a hairline sits
-   above the footer. With Minimalist there's no hairline and nothing scrolls.
+   above the footer. With Minimalist there's no hairline and nothing scrolls. The popover sizes itself
+   after measuring its content, so watch the first opening: it shouldn't flash a short, empty middle
+   before growing (the off-screen renders needed a second layout pass).
 4b. Shortcuts with the popover open: ⌘, opens the dashboard on Settings; ⌘Q quits. With the dashboard
    in front, ⌘, and ⌘Q do the same.
 5. Contrast on a busy backdrop: put a colourful full-screen image or web page behind the menu bar,
@@ -92,8 +94,11 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
     limit reads "80%" (with "macOS's own limit" under the title) and a **Change** button that opens
     System Settings → Battery (nothing changes until you change it there). The footer says "No helper".
     The gauge can't be dragged. Overview says "macOS limit 80%"; Hardware & Safety shows Charge limit
-    "Held by macOS", Sailing and Heat protection "No verified way here" with their switches off, and
-    "App build" with a 12-character hash; Calibration shows why it can't start. Compare with
+    "Held by macOS" and "App build" with a 12-character hash; Charge Control shows Sailing and Heat
+    protection as "No verified way here" with their switches off; Calibration shows why it can't start.
+    If the battery sits a little below or above 80% while macOS isn't charging, nothing says
+    "Charging" or "Holding at limit": the reason line reads "Below (or Above) the 80% limit, not
+    charging". Compare with
     `build/com.plateau.helper --macos-limit`. Expected look: `docs/screenshots/*-monitoring-only*.png`.
 
 ## Not covered by this check
