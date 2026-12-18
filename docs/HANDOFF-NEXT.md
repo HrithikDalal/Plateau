@@ -256,6 +256,12 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   covers it. Found on the way: the helper's Low Power switch runs `pmset -a lowpowermode`, which applies to
   every power source and may overwrite that per-source setting. Untested; the `lowPowerMode` policy
   switch stays off until the helper sets only the battery's `powermode` (a helper change, after the trial).
+- Tests: 351 pass, 0 warnings, strict concurrency 0. Deliberate breakages of the three features: 22 of
+  23 caught (two runs, same result). The survivor ignores the "limit below 100%" check in the full-charge
+  watch, which can't decide anything (the battery never reads above 100%). Two others survived at first
+  and their tests were strengthened: charging *at* the limit for minutes, and Top up while Plateau's
+  reading of macOS's limit is stale. The right-click menu's AppKit part (event monitor, menu drawing)
+  has no unit tests; only its list of actions does: check it by hand.
 - Open item: `writingToAVanishedPeerFailsInsteadOfKillingTheProcess` (socket test) failed once in nine
   runs; unexplained.
 - Repo: pushed to the private GitHub repo `HrithikDalal/Plateau` on 2026-12-18 at the user's request.

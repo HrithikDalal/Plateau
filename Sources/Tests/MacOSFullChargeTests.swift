@@ -56,10 +56,12 @@ struct MacOSFullChargeWatchTests {
     }
 
     @Test func chargingUpToTheLimitIsntIt() {
+        // macOS tops up while the percent already reads the limit; minutes of that aren't "past it".
         var w = MacOSFullChargeWatch()
-        w.update(macOSLimit: 80, percent: 79, pluggedIn: true, charging: true, plateauExplains: false, now: fcT0)
-        let r10 = w.update(macOSLimit: 80, percent: 80, pluggedIn: true, charging: true, plateauExplains: false, now: fcT0 + 120)
-        #expect(!r10)
+        for t in stride(from: 0.0, through: 300, by: 30) {
+            w.update(macOSLimit: 80, percent: t < 30 ? 79 : 80, pluggedIn: true, charging: true, plateauExplains: false, now: fcT0 + t)
+        }
+        #expect(!w.active && !w.chargingPastLimit)
     }
 }
 
@@ -136,6 +138,22 @@ struct MacOSFullChargeAppTests {
         mac.charging = false
         mac.run(20, model: model)
         #expect(mac.chargerOff, "once full and no longer charging, the automatic discharge goes ahead as before")
+    }
+
+    /// Plateau reads macOS's limit only now and then; until it sees the 100% it set for Top up, the old
+    /// reading says 80% while the battery charges past it. That's Top up, not macOS's full charge.
+    @Test func topUpWithAStaleReadingOfMacOSsLimitIsntTakenForIt() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        prefs.powerAgentFollows = false               // battlimit keeps showing 80%
+        let (mac, model) = start(prefs, policy: WritePolicy(adapterControl: true, macOSChargeLimit: true))
+        model.toggleTopUp()
+        #expect(model.controller.topUpActive)
+        mac.level.percent = 85
+        mac.charging = true
+        mac.run(180, model: model)
+        #expect(model.macOSLimit == 80, "the reading is stale on purpose")
+        #expect(!model.macOSFullCharge.active)
+        #expect(!model.notices.contains { $0.contains("past its 80% Charge Limit") })
     }
 
     @Test func topUpIsntTakenForIt() {
