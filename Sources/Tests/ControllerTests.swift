@@ -1,0 +1,300 @@
+import Foundation
+import Testing
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func snap(_ pct: Int, plugged: Bool = true, temp: Double? = 30, full: Bool = false, amps: Int = 0) -> BatterySnapshot {
+    BatterySnapshot(timestamp: t0, percent: pct, isPluggedIn: plugged, isCharging: false,
+                    fullyCharged: full, amperageMA: amps, temperatureC: temp)
+}
+
+@Suite("Charge limit")
+struct ChargeLimitTests {
+    @Test func chargesBelowLimit() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        let out = c.step(snap(60), settings: s, now: t0)
+        #expect(out.allowCharging && out.adapterEnabled)
+        #expect(out.mode == .charging)
+    }
+
+    @Test func holdsAtAndAboveLimit() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        #expect(c.step(snap(80), settings: s, now: t0).allowCharging == false)
+        let above = c.step(snap(90), settings: s, now: t0)
+        #expect(!above.allowCharging && above.adapterEnabled, "above the limit without auto-discharge: pause, don't drain")
+        #expect(above.mode == .holding)
+    }
+
+    @Test func limitIsClamped() {
+        var s = ChargeSettings()
+        s.chargeLimit = 5;   #expect(s.chargeLimit == 20)
+        s.chargeLimit = 150; #expect(s.chargeLimit == 100)
+    }
+
+    @Test func limit100LetsMacOSManage() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 100
+        #expect(c.step(snap(100, full: true), settings: s, now: t0).allowCharging)
+    }
+
+    @Test func unpluggedNeverDisablesAdapterAndReportsOnBattery() {
+        let c = Harness(); let s = ChargeSettings()
+        let out = c.step(snap(50, plugged: false), settings: s, now: t0)
+        #expect(out.adapterEnabled)
+        #expect(out.mode == .onBattery)
+        #expect(out.led == .system)
+    }
+}
+
+@Suite("Sailing")
+struct SailingTests {
+    @Test func doesNotRechargeUntilBelowFloor() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.sailingEnabled = true; s.sailingRange = 5
+        #expect(!c.step(snap(80), settings: s, now: t0).allowCharging)
+        for p in [79, 77, 76] {
+            let out = c.step(snap(p), settings: s, now: t0)
+            #expect(!out.allowCharging, "should sail at \(p)%")
+            #expect(out.mode == .sailing)
+        }
+        #expect(c.step(snap(75), settings: s, now: t0).allowCharging, "resumes at the floor")
+        #expect(c.step(snap(78), settings: s, now: t0).allowCharging, "keeps charging up to the limit")
+        #expect(!c.step(snap(80), settings: s, now: t0).allowCharging)
+    }
+
+    @Test func withoutSailingRechargesImmediately() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        _ = c.step(snap(80), settings: s, now: t0)
+        #expect(c.step(snap(79), settings: s, now: t0).allowCharging)
+    }
+
+    @Test func firstChargeBelowFloorIsNotBlocked() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.sailingEnabled = true; s.sailingRange = 10
+        #expect(c.step(snap(77), settings: s, now: t0).allowCharging, "sailing only applies after reaching the limit")
+    }
+}
+
+@Suite("Discharge and Top Up")
+struct DischargeTests {
+    @Test func manualDischargeDisablesAdapterUntilTarget() throws {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 60
+        try c.startDischarge(to: 60, current: snap(90))
+        let d = c.step(snap(90), settings: s, now: t0)
+        #expect(!d.adapterEnabled && !d.allowCharging && d.mode == .discharging)
+        let done = c.step(snap(60), settings: s, now: t0)
+        #expect(done.adapterEnabled && done.mode == .holding)
+        #expect(c.manualDischargeTarget == nil)
+    }
+
+    @Test func dischargeRejectsTargetsBelowTheMinimum() {
+        let c = Harness()
+        for bad in [-5, 0, 9] {
+            #expect(throws: ChargeController.CommandError.dischargeTargetTooLow) { try c.startDischarge(to: bad, current: snap(60)) }
+        }
+    }
+
+    @Test func sleepAlwaysReenablesAdapter() throws {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 50
+        try c.startDischarge(to: 50, current: snap(90))
+        c.sleepPending = true
+        let asleep = c.step(snap(90), settings: s, now: t0)
+        #expect(asleep.adapterEnabled && !asleep.preventSleep)
+        #expect(c.manualDischargeTarget == 50, "discharge resumes after wake")
+        c.sleepPending = false
+        #expect(!c.step(snap(90), settings: s, now: t0).adapterEnabled)
+    }
+
+    @Test func calibrationDischargePhasePausesForSleep() {
+        let c = Harness(); let s = ChargeSettings()
+        c.startCalibration(now: t0)
+        _ = c.step(snap(100, full: true), settings: s, now: t0)
+        c.sleepPending = true
+        #expect(c.step(snap(70), settings: s, now: t0).adapterEnabled)
+    }
+
+    @Test func dischargeRejectsTargetAboveCurrent() {
+        let c = Harness()
+        #expect(throws: ChargeController.CommandError.dischargeTargetNotBelowCurrent) {
+            try c.startDischarge(to: 70, current: snap(60))
+        }
+    }
+
+    @Test func automaticDischargeAboveLimit() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 70; s.automaticDischarge = true
+        #expect(!c.step(snap(85), settings: s, now: t0).adapterEnabled)
+        #expect(c.step(snap(70), settings: s, now: t0).adapterEnabled)
+    }
+
+    @Test func unpluggedReadingWhileTheChargerIsHeldOffKeepsTheDischarge() throws {
+        var c = ChargeController(); let s = ChargeSettings()
+        try c.startDischarge(to: 50, current: snap(80))
+        var r = snap(79); r.isPluggedIn = false
+        let out = c.step(r, settings: s, now: t0, chargerHeldOff: true)
+        #expect(out.mode == .discharging && !out.adapterEnabled)
+        #expect(c.manualDischargeTarget == 50)
+        // Sleep and the floor still win.
+        c.sleepPending = true
+        #expect(c.step(r, settings: s, now: t0, chargerHeldOff: true).adapterEnabled)
+        #expect(c.manualDischargeTarget == 50, "paused for sleep, not cancelled (the app ticks before clearing the flag)")
+        c.sleepPending = false
+        var low = snap(9); low.isPluggedIn = false
+        #expect(c.step(low, settings: s, now: t0, chargerHeldOff: true).adapterEnabled)
+    }
+
+    @Test func heldOffChargerDoesNotHideAnUnplugOnceTheChargerIsOn() {
+        var c = ChargeController(); let s = ChargeSettings()
+        var r = snap(70); r.isPluggedIn = false
+        let out = c.step(r, settings: s, now: t0, chargerHeldOff: false)
+        #expect(out.mode == .onBattery && out.adapterEnabled)
+    }
+
+    @Test func unpluggingCancelsDischargeAndTopUp() throws {
+        let c = Harness(); let s = ChargeSettings()
+        try c.startDischarge(to: 50, current: snap(90))
+        c.startTopUp()
+        _ = c.step(snap(90, plugged: false), settings: s, now: t0)
+        #expect(c.manualDischargeTarget == nil && !c.topUpActive)
+    }
+
+    @Test func topUpChargesTo100ThenEndsOnUnplug() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        c.startTopUp()
+        let out = c.step(snap(85), settings: s, now: t0)
+        #expect(out.allowCharging && out.mode == .topUp)
+        _ = c.step(snap(95, plugged: false), settings: s, now: t0)
+        #expect(!c.topUpActive)
+        #expect(!c.step(snap(95), settings: s, now: t0).allowCharging, "previous limit is back")
+    }
+
+    @Test func topUpOverridesAutomaticDischarge() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 60; s.automaticDischarge = true
+        c.startTopUp()
+        #expect(c.step(snap(85), settings: s, now: t0).adapterEnabled)
+    }
+}
+
+@Suite("Heat protection")
+struct HeatTests {
+    @Test func pausesAboveThresholdAndHoldsFiveMinutes() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 90; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(c.step(snap(50, temp: 34), settings: s, now: t0).allowCharging)
+        let hot = c.step(snap(50, temp: 36), settings: s, now: t0)
+        #expect(!hot.allowCharging && hot.mode == .heatPaused)
+        // Cools within the window: still paused until 5 minutes pass.
+        #expect(!c.step(snap(50, temp: 33), settings: s, now: t0 + 120).allowCharging)
+        // After the window and cooled: charging resumes...
+        #expect(c.step(snap(50, temp: 33), settings: s, now: t0 + 301).allowCharging)
+        // ...and keeps going for at least 5 minutes even if it warms again.
+        #expect(c.step(snap(50, temp: 37), settings: s, now: t0 + 400).allowCharging)
+        // After the forced-charging window, the heat check applies again.
+        #expect(!c.step(snap(50, temp: 37), settings: s, now: t0 + 602).allowCharging)
+    }
+
+    @Test func extendsPauseWhileStillHot() {
+        let h = HeatHarness()
+        #expect(h.shouldPause(temperature: 40, threshold: 35, enabled: true, now: t0))
+        #expect(h.shouldPause(temperature: 40, threshold: 35, enabled: true, now: t0 + 301))
+        #expect(h.pausedUntil == t0 + 601)
+    }
+
+    @Test func missingSensorNeverBlocks() {
+        let h = HeatHarness()
+        #expect(!h.shouldPause(temperature: nil, threshold: 35, enabled: true, now: t0))
+    }
+
+    @Test func disabledNeverBlocks() {
+        let h = HeatHarness()
+        #expect(!h.shouldPause(temperature: 60, threshold: 35, enabled: false, now: t0))
+    }
+}
+
+@Suite("Sleep and LED")
+struct SleepLEDTests {
+    @Test func stopChargingWhenSleeping() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80; s.stopChargingWhenSleeping = true
+        c.sleepPending = true
+        let out = c.step(snap(60), settings: s, now: t0)
+        #expect(!out.allowCharging && out.mode == .sleepPaused)
+        c.sleepPending = false
+        #expect(c.step(snap(60), settings: s, now: t0).allowCharging)
+    }
+
+    @Test func preventSleepOnlyWhileChargingTowardLimit() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80; s.preventSleepUntilLimit = true
+        #expect(c.step(snap(60), settings: s, now: t0).preventSleep)
+        #expect(!c.step(snap(80), settings: s, now: t0).preventSleep)
+        #expect(!c.step(snap(60, plugged: false), settings: s, now: t0).preventSleep)
+    }
+
+    @Test func ledIndicatesLimit() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80; s.magsafeIndicatesLimit = true
+        #expect(c.step(snap(60), settings: s, now: t0).led == .orange)
+        #expect(c.step(snap(80), settings: s, now: t0).led == .green)
+        s.magsafeIndicatesLimit = false
+        #expect(c.step(snap(60), settings: s, now: t0).led == .system)
+    }
+}
+
+@Suite("Calibration")
+struct CalibrationTests {
+    @Test func walksAllFourPhases() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        c.startCalibration(now: t0)
+        var out = c.step(snap(85), settings: s, now: t0)
+        #expect(out.allowCharging && out.adapterEnabled && c.calibration?.phase == .chargeToFull)
+        out = c.step(snap(100, full: true), settings: s, now: t0 + 3600)
+        #expect(!out.adapterEnabled && c.calibration?.phase == .dischargeToLow)
+        out = c.step(snap(40), settings: s, now: t0 + 7200)
+        #expect(!out.adapterEnabled, "keeps draining while plugged in")
+        out = c.step(snap(10), settings: s, now: t0 + 9000)
+        #expect(out.allowCharging && c.calibration?.phase == .rechargeToFull)
+        out = c.step(snap(100, full: true), settings: s, now: t0 + 14000)
+        #expect(!out.adapterEnabled && c.calibration?.phase == .returnToLimit)
+        out = c.step(snap(80), settings: s, now: t0 + 16000)
+        #expect(c.calibration == nil && c.lastCalibrationCompleted == t0 + 16000)
+        #expect(out.adapterEnabled && !out.allowCharging, "returns to normal limit control")
+    }
+
+    @Test func notFullUntilChargingStops() {
+        let c = Harness(); let s = ChargeSettings()
+        c.startCalibration(now: t0)
+        _ = c.step(snap(100, full: false, amps: 900), settings: s, now: t0)
+        #expect(c.calibration?.phase == .chargeToFull, "100% but still drawing current is not full")
+    }
+
+    @Test func heatProtectionIgnoredDuringCalibration() {
+        let c = Harness(); var s = ChargeSettings(); s.heatProtectionEnabled = true
+        c.startCalibration(now: t0)
+        #expect(c.step(snap(50, temp: 45), settings: s, now: t0).allowCharging)
+    }
+
+    @Test func detectsStall() {
+        let run = CalibrationRun(startedAt: t0)
+        #expect(!run.isStalled(now: t0 + 3600))
+        #expect(run.isStalled(now: t0 + 5 * 3600))
+    }
+}
+
+// #expect can't evaluate mutating calls inline, so tests drive the value types through
+// small reference wrappers.
+@dynamicMemberLookup
+final class Harness {
+    var c = ChargeController()
+    subscript<T>(dynamicMember kp: WritableKeyPath<ChargeController, T>) -> T {
+        get { c[keyPath: kp] }
+        set { c[keyPath: kp] = newValue }
+    }
+    func step(_ s: BatterySnapshot, settings: ChargeSettings, now: Date) -> ControlOutput { c.step(s, settings: settings, now: now) }
+    func startDischarge(to t: Int, current: BatterySnapshot) throws { try c.startDischarge(to: t, current: current) }
+    func startTopUp() { c.startTopUp() }
+    func startCalibration(now: Date) { c.startCalibration(now: now) }
+}
+
+final class HeatHarness {
+    var h = HeatProtection()
+    var pausedUntil: Date? { h.pausedUntil }
+    func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date) -> Bool {
+        h.shouldPause(temperature: temperature, threshold: threshold, enabled: enabled, now: now)
+    }
+}

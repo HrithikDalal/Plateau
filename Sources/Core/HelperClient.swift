@@ -1,0 +1,54 @@
+import Foundation
+import Darwin
+
+/// Talks to the root helper over its Unix socket. One request per connection.
+public enum HelperClient {
+    public enum ClientError: Error, CustomStringConvertible, Equatable {
+        case notInstalled
+        case connectFailed(Int32)
+        case io(String)
+        case badResponse
+
+        public var description: String {
+            switch self {
+            case .notInstalled: return "Helper not installed"
+            case .connectFailed(let e): return "Can't reach helper (\(String(cString: strerror(e))))"
+            case .io(let s): return s
+            case .badResponse: return "Unreadable helper response"
+            }
+        }
+    }
+
+    /// Largest reply the client accepts.
+    public static let responseLimit = 262_144
+
+    public static func isInstalled(socketPath: String = HelperIPC.socketPath) -> Bool {
+        FileManager.default.fileExists(atPath: socketPath)
+    }
+
+    public static func send(_ request: HelperRequest, socketPath: String = HelperIPC.socketPath,
+                            timeout: Int = 2) throws -> HelperResponse {
+        guard isInstalled(socketPath: socketPath) else { throw ClientError.notInstalled }
+        var addr: sockaddr_un
+        do { addr = try UnixSocket.address(socketPath) } catch { throw ClientError.io("\(error)") }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw ClientError.io("socket() failed") }
+        defer { close(fd) }
+        UnixSocket.noSigPipe(fd)
+        UnixSocket.setTimeouts(fd, seconds: timeout)
+
+        let ok = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard ok == 0 else { throw ClientError.connectFailed(errno) }
+
+        // The helper may answer and close without reading (it refuses callers that aren't admins before
+        // reading anything), so a failed write is not the end: read whatever reply is waiting first.
+        let wrote = UnixSocket.writeMessage(fd, try JSONEncoder().encode(request))
+        let data = UnixSocket.readMessage(fd, limit: responseLimit)
+        guard let resp = try? JSONDecoder().decode(HelperResponse.self, from: data) else {
+            throw wrote ? ClientError.badResponse : ClientError.io("write failed")
+        }
+        return resp
+    }
+}

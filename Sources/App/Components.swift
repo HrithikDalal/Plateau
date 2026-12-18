@@ -1,0 +1,504 @@
+import SwiftUI
+
+// MARK: - The plateau gauge (the one bold element)
+
+/// Battery level as a bar with a labelled target tick at the charge limit. When Plateau's intent isn't
+/// enforced, the tick is dashed and the label says so. Drag anywhere to move the limit. Sailing is
+/// stated in words (the reason line), not drawn, to keep the bar to one mark.
+struct PlateauGauge: View {
+    let percent: Int
+    let limit: Int
+    let sailingFloor: Int?
+    let color: Color
+    var enforced = true
+    var editable = true
+    var onLimitChange: (Int) -> Void = { _ in }
+
+    static let labelHeight: CGFloat = 18
+    static let bandSpace: CGFloat = 4
+
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _dragLimit = State<Int?>(initialValue: nil)
+    private var dragLimit: Int? { get { _dragLimit.wrappedValue } nonmutating set { _dragLimit.wrappedValue = newValue } }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let barTop = Self.labelHeight
+            let barH = max(8, geo.size.height - Self.labelHeight - Self.bandSpace)
+            let shown = dragLimit ?? limit
+            let x = { (p: Int) in CGFloat(p) / 100 * w }
+            let tickColor = enforced ? Color.primary : Theme.slate
+            let label = enforced ? "Limit \(shown)%" : "Limit \(shown)%, not enforced"
+            ZStack(alignment: .topLeading) {
+                // Track and fill.
+                Capsule().fill(Color.primary.opacity(0.08))
+                    .frame(width: w, height: barH).offset(y: barTop)
+                Capsule().fill(color)
+                    .frame(width: max(barH, x(percent)), height: barH).offset(y: barTop)
+                // Target tick: through the bar, with its label above.
+                TickShape()
+                    .stroke(tickColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: enforced ? [] : [3, 2.5]))
+                    .frame(width: 2, height: barH + 8)
+                    .offset(x: x(shown) - 1, y: barTop - 4)
+                Text(label)
+                    .font(TypeScale.label)
+                    .foregroundStyle(tickColor)
+                    .fixedSize()
+                    .alignmentGuide(.leading) { d in
+                        // Centre on the tick, but keep the label inside the gauge.
+                        let ideal = x(shown) - d.width / 2
+                        return -min(max(0, ideal), max(0, w - d.width))
+                    }
+            }
+            .frame(width: w, height: geo.size.height, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .gesture(editable ? DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    let p = Int((v.location.x / w * 100).rounded())
+                    dragLimit = min(max(p, ChargeSettings.limitRange.lowerBound), ChargeSettings.limitRange.upperBound)
+                }
+                .onEnded { _ in
+                    if let d = dragLimit { onLimitChange(d) }
+                    dragLimit = nil
+                } : nil)
+            .accessibilityElement()
+            .accessibilityLabel("Battery \(percent) percent, limit \(shown) percent\(enforced ? "" : ", not enforced")")
+            .accessibilityAdjustableAction { dir in
+                switch dir {
+                case .increment: onLimitChange(min(limit + 5, ChargeSettings.limitRange.upperBound))
+                case .decrement: onLimitChange(max(limit - 5, ChargeSettings.limitRange.lowerBound))
+                @unknown default: break
+                }
+            }
+        }
+    }
+}
+
+private struct TickShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+        }
+    }
+}
+
+// MARK: - Containers
+
+/// A surface holds a live instrument (readout, gauge, power flow, chart). Nothing else gets one.
+struct Surface<Content: View>: View {
+    var padding: CGFloat = Space.l
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.surfaceRadius).fill(Theme.surfaceFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.surfaceRadius).strokeBorder(Theme.surfaceStroke))
+    }
+}
+
+/// A flat page section: heading, optional accessory, hairline, content. No container.
+struct PageSection<Content: View, Accessory: View>: View {
+    let title: String
+    let accessory: Accessory
+    let content: Content
+
+    init(title: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .center) {
+                Text(title).font(TypeScale.heading).foregroundStyle(.secondary)
+                Spacer()
+                accessory
+            }
+            Hairline()
+            content
+        }
+    }
+}
+
+extension PageSection where Accessory == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, accessory: { EmptyView() }, content: content)
+    }
+}
+
+struct Hairline: View {
+    var body: some View { Rectangle().fill(Color.primary.opacity(0.09)).frame(height: 1) }
+}
+
+struct PageHeader: View {
+    let title: String
+    let summary: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(title).font(TypeScale.title)
+            Text(summary).font(TypeScale.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Chips and notices
+
+/// Status label. `dashed` = intent that isn't happening, or possible but switched off.
+struct Chip: View {
+    let text: String
+    let color: Color
+    var symbol: String?
+    var dashed = false
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+            Text(text).font(TypeScale.label)
+        }
+        .padding(.horizontal, Space.s).padding(.vertical, 3)
+        .foregroundStyle(Theme.ink(color))
+        .background {
+            if dashed {
+                Capsule().strokeBorder(color.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            } else {
+                Capsule().fill(color.opacity(0.14))
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// Explains something Plateau can't do right now. Dashed, like everything that isn't happening.
+struct NoticeBox: View {
+    let lines: [String]
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(lines, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Image(systemName: "circle.dashed").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
+                        Text(line).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+                .strokeBorder(Theme.slate.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        }
+    }
+}
+
+/// States plainly how much control Plateau has: simulation, preview, or monitoring only.
+struct ModeBanner: View {
+    let symbol: String
+    let title: String
+    let color: Color
+    let message: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(color))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(TypeScale.heading).foregroundStyle(Theme.ink(color))
+                Text(message).font(TypeScale.caption).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ZStack {
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(color.opacity(0.10))
+        })
+        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+            .strokeBorder(color.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// True while the pure simulator drives the UI: feature badges then read "Simulated", never "Works".
+private struct SimulatedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var plateauSimulated: Bool {
+        get { self[SimulatedKey.self] }
+        set { self[SimulatedKey.self] = newValue }
+    }
+}
+
+struct FeatureBadge: View {
+    let status: FeatureStatus?
+    @Environment(\.plateauSimulated) private var simulated
+    var body: some View {
+        if simulated, let s = status, s.state == .works || s.state == .approximate {
+            Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
+                .help("Works against the simulated battery only. Says nothing about this Mac.")
+        } else if let s = status, s.state != .works {
+            Chip(text: Theme.title(s.state), color: Theme.color(s.state), dashed: Theme.isDashed(s.state))
+                .help(s.detail)
+        }
+    }
+}
+
+// MARK: - Buttons
+
+/// The one button style. Primary = filled; secondary = tinted; quiet = neutral.
+struct PlateauButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, quiet }
+    var kind: Kind = .secondary
+    var tint: Color = Theme.plateau
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledLabel(configuration: configuration, kind: kind, tint: tint)
+    }
+
+    private struct StyledLabel: View {
+        let configuration: Configuration
+        let kind: Kind
+        let tint: Color
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(TypeScale.button)
+                .padding(.horizontal, Space.m).padding(.vertical, 6)
+                .foregroundStyle(!isEnabled ? AnyShapeStyle(.secondary) : kind == .primary ? AnyShapeStyle(Color.white) : (kind == .quiet ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.ink(tint))))
+                .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .contentShape(Rectangle())
+        }
+
+        private var background: Color {
+            switch kind {
+            case .primary: return tint
+            case .secondary: return tint.opacity(0.14)
+            case .quiet: return Color.primary.opacity(0.06)
+            }
+        }
+    }
+}
+
+extension View {
+    func plateauButton(_ kind: PlateauButtonStyle.Kind = .secondary, tint: Color = Theme.plateau) -> some View {
+        buttonStyle(PlateauButtonStyle(kind: kind, tint: tint))
+    }
+}
+
+/// Enabled controls are filled; unavailable ones follow the dashed rule (possible, but not now).
+struct DisabledAwareBackground: View {
+    let enabled: Bool
+    let fill: Color
+    var body: some View {
+        if enabled {
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(fill)
+        } else {
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+                    .strokeBorder(Theme.slate.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        }
+    }
+}
+
+/// The plain style fades a disabled button's whole label, background included; tiles draw their own
+/// disabled look (dashed outline, readable text), so this style only reacts to pressing.
+private struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+/// Icon-over-label action; same colour rules as the secondary button.
+struct ActionTile: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    var disabled = false
+    /// Shown as a tooltip and to VoiceOver when the tile can't be used.
+    var disabledReason: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: Space.xs) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.6)) : AnyShapeStyle(Theme.ink(tint)))
+                Text(title).font(TypeScale.label).lineLimit(1)
+                    .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background {
+                if disabled {
+                    DisabledAwareBackground(enabled: false, fill: .clear)
+                } else {
+                    RoundedRectangle(cornerRadius: Theme.controlRadius).fill(tint.opacity(0.12))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(tint.opacity(0.55), lineWidth: 1))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TileButtonStyle())
+        .disabled(disabled)
+        .help(disabled ? (disabledReason ?? "Not available right now") : title)
+        .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") : "")
+    }
+}
+
+// MARK: - Values
+
+struct StatValue: View {
+    let title: String
+    let value: String
+    var detail: String?
+    let symbol: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol)
+                .font(TypeScale.caption)
+                .foregroundStyle(.secondary)
+            Text(value).font(TypeScale.value)
+            Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(.secondary)   // placeholder keeps rows aligned
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Power flow
+
+struct PowerFlowView: View {
+    let snapshot: BatterySnapshot
+    let adapterEnabled: Bool
+    /// Plateau has the charger switched off: show it as switched off, not unplugged (macOS may say unplugged).
+    var chargerHeldOff = false
+    var compact = false
+
+    private var batteryW: Double { snapshot.batteryPowerW }
+    private var adapterW: Double? {
+        guard snapshot.isPluggedIn, adapterEnabled else { return snapshot.isPluggedIn ? 0 : nil }
+        return snapshot.adapterInputW ?? snapshot.systemPowerW.map { $0 + max(0, batteryW) }
+    }
+    private var macW: Double? { snapshot.systemPowerW ?? adapterW.map { $0 - batteryW } }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            node("powerplug.fill", "Charger", chargerHeldOff ? (compact ? "Off" : "Switched off") : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
+                 active: snapshot.isPluggedIn && adapterEnabled)
+            flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.plateau)
+            node("laptopcomputer", "Mac", formatWatts(macW), active: true)
+            flow(active: abs(batteryW) > 0.5, forward: batteryW > 0, color: batteryW > 0 ? Theme.meadow : Theme.ochre)
+            node("battery.75percent", "Battery", batteryW > 0.5 ? "+" + formatWatts(batteryW) : (batteryW < -0.5 ? formatWatts(batteryW) : "Resting"), active: abs(batteryW) > 0.5)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func node(_ symbol: String, _ title: String, _ value: String, active: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 15 : 20))
+                .frame(width: compact ? 34 : 44, height: compact ? 34 : 44)
+                .background(Circle().fill(Color.primary.opacity(active ? 0.09 : 0.04)))
+                .foregroundStyle(active ? .primary : .tertiary)
+            Text(title).font(TypeScale.footnote).foregroundStyle(.secondary)
+            Text(value).font(TypeScale.smallValue)
+        }
+        .frame(minWidth: compact ? 58 : 80)
+    }
+
+    /// Solid line with an arrow = power flowing. Dashed = no flow on this leg.
+    private func flow(active: Bool, forward: Bool, color: Color) -> some View {
+        ZStack {
+            Rectangle()
+                .stroke(active ? color.opacity(0.65) : Color.primary.opacity(0.15),
+                        style: StrokeStyle(lineWidth: active ? 2.5 : 1.2, dash: active ? [] : [3, 3]))
+                .frame(height: 0.5)
+            if active {
+                Image(systemName: forward ? "chevron.right" : "chevron.left")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(color)
+                    .padding(3)
+                    .background(Circle().fill(.background))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, compact ? 30 : 34)
+    }
+}
+
+// MARK: - Settings row
+
+/// Title, plain explanation, status badge, control. Disables the control when the feature can't act.
+struct SettingRow<Control: View>: View {
+    let title: String
+    let detail: String
+    var feature: FeatureStatus?
+    var disableWhenUnavailable = true
+    @ViewBuilder var control: Control
+
+    private var unavailable: Bool {
+        guard disableWhenUnavailable, let s = feature?.state else { return false }
+        return s != .works && s != .approximate
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: Space.s) {
+                    Text(title).font(TypeScale.heading)
+                    FeatureBadge(status: feature)
+                }
+                if !detail.isEmpty {
+                    Text(detail).font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Space.m)
+            control.disabled(unavailable)
+        }
+        .padding(.vertical, Space.s)
+    }
+}
+
+/// A short set of exclusive choices, drawn with the shared button style so it aligns flush left.
+struct Segmented<Value: Hashable>: View {
+    let options: [(String, Value)]
+    @Binding var selection: Value
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            ForEach(options.indices, id: \.self) { i in
+                let (title, value) = options[i]
+                Button(title) { selection = value }
+                    .plateauButton(selection == value ? .secondary : .quiet)
+                    .accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }
+    }
+}
+
+// MARK: - Keep awake
+
+/// The keep-awake menu, shared by the popover and Settings. Its label is the current state.
+struct KeepAwakeMenu: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let control = model.sleepControl
+        Menu {
+            ForEach(SleepControl.Duration.allCases) { d in
+                Button(d.title) { model.sleepControl.start(d, now: Date()) }
+            }
+            if control.isOn {
+                Divider()
+                Button("Turn off") { model.sleepControl.stop() }
+            }
+        } label: {
+            // Reads the latest reading's time, so the countdown refreshes with every battery reading.
+            Text(control.status(now: model.snapshot?.timestamp ?? Date())).font(TypeScale.button)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "Simulation-only mode: nothing is held")
+    }
+}

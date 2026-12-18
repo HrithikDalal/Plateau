@@ -1,0 +1,59 @@
+import AppKit
+import SwiftUI
+
+@main
+struct PlateauApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        MenuBarExtra {
+            PopoverView().environment(delegate.model)
+        } label: {
+            MenuBarLabel().environment(delegate.model)
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Plateau", id: "dashboard") {
+            DashboardView().environment(delegate.model)
+        }
+        .defaultSize(width: 1040, height: 760)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model: AppModel
+    private let renderDirectory: String?
+
+    override init() {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--render-snapshots"), i + 1 < args.count {
+            renderDirectory = args[i + 1]
+        } else {
+            renderDirectory = nil
+        }
+        let simulationOnly = args.contains("--simulation-only") || renderDirectory != nil
+        model = AppModel(launchMode: simulationOnly ? .simulationOnly : .normal, persist: renderDirectory == nil)
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+        if let dir = renderDirectory {
+            SnapshotRenderer.renderAll(model: model, to: dir)
+            NSApp.terminate(nil)
+            return
+        }
+        model.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if renderDirectory == nil { model.shutdown() }
+    }
+
+    @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: s) else { return }
+        model.handle(url: url)
+    }
+}

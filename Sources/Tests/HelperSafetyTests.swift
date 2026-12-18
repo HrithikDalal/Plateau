@@ -1,0 +1,190 @@
+import Foundation
+import Testing
+
+/// In-memory SMC: records every write and can fail on demand. No hardware involved.
+final class FakeSMC: SMCAccess {
+    var keys: [String: (type: String, bytes: [UInt8])]
+    var writes: [(key: String, bytes: [UInt8])] = []
+    var failingKeys: Set<String> = []
+    /// Per-write fault injection: throw, or report success without changing the value.
+    var failWrite: (String, [UInt8]) -> Bool = { _, _ in false }
+    var ignoreWrite: (String, [UInt8]) -> Bool = { _, _ in false }
+    var reads: [String] = []
+    /// Called just before each write is applied (used to assert ordering).
+    var beforeWrite: (String) -> Void = { _ in }
+
+    init(keys: [String: (type: String, bytes: [UInt8])]) { self.keys = keys }
+
+    /// This development Mac's profile: CHIE + ACLC (value 02), no charge-inhibit key.
+    static func thisMac() -> FakeSMC {
+        FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "ACLC": ("ui8 ", [0x02]), "TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])])
+    }
+
+    func keyInfo(_ key: String) throws -> SMC.KeyInfo {
+        guard let k = keys[key] else { throw SMC.SMCError.keyNotFound(key) }
+        return SMC.KeyInfo(size: k.bytes.count, type: k.type)
+    }
+    func read(_ key: String) throws -> (info: SMC.KeyInfo, bytes: [UInt8]) {
+        reads.append(key)
+        return (try keyInfo(key), keys[key]!.bytes)
+    }
+    func write(_ key: String, bytes: [UInt8]) throws {
+        guard keys[key] != nil else { throw SMC.SMCError.keyNotFound(key) }
+        if failingKeys.contains(key) || failWrite(key, bytes) { throw SMC.SMCError.smcResult(0x85) }
+        beforeWrite(key)
+        if ignoreWrite(key, bytes) { writes.append((key, bytes)); return }
+        keys[key]!.bytes = bytes
+        writes.append((key, bytes))
+    }
+}
+
+@Suite("Helper safety (fake SMC)")
+struct HelperSafetyTests {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-tests-\(UUID().uuidString)").path
+    var store: HelperStateStore { HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false) }
+
+    func make(_ smc: FakeSMC, policy: WritePolicy, battery: Int? = 80, store: HelperStateStore? = nil) -> SMCController {
+        SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
+                      store: store ?? self.store, batteryPercent: { battery })
+    }
+
+    private let dischargeRequest = AppliedState(allowCharging: false, adapterEnabled: false, led: .green)
+
+    @Test func probeMatchesThisMac() {
+        let p = HardwareProber.probe(smc: FakeSMC.thisMac())
+        #expect(p.adapterControl == .chie && p.chargeInhibit == nil && p.magsafeLED)
+        #expect(p.temperatureKeys == ["TB0T"])
+    }
+
+    @Test func defaultPolicyWritesNothing() throws {
+        let smc = FakeSMC.thisMac()
+        let ctl = make(smc, policy: .disabled)
+        let refused = try ctl.apply(dischargeRequest)
+        #expect(smc.writes.isEmpty)
+        #expect(refused.count == 3)
+        #expect(ctl.current == .safeDefault)
+    }
+
+    @Test func dirtyIsRecordedBeforeTheWrite() throws {
+        let smc = FakeSMC.thisMac()
+        let st = store
+        var recordedAtWrite: Set<String>?
+        smc.beforeWrite = { key in if key == "CHIE" { recordedAtWrite = st.load().0.dirty } }
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        #expect(recordedAtWrite?.contains("adapter") == true)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    @Test func unsaveableRecordBlocksTheWrite() {
+        let smc = FakeSMC.thisMac()
+        let broken = HelperStateStore(path: "/dev/null/nope/helper-state.json", requireRootOwner: false)
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true), store: broken)
+        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+        #expect(smc.writes.isEmpty, "no rollback record, no write")
+    }
+
+    @Test func floorRefusesDischargeWhenLowOrUnknown() {
+        for level in [Optional(5), Optional(3), nil] {
+            let smc = FakeSMC.thisMac()
+            let ctl = make(smc, policy: WritePolicy(adapterControl: true), battery: level)
+            #expect(throws: HelperError.belowFloor(level)) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+            #expect(smc.writes.isEmpty)
+        }
+    }
+
+    @Test func watchdogFloorReenablesAdapter() throws {
+        let smc = FakeSMC.thisMac()
+        var level = 40
+        let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: WritePolicy(adapterControl: true),
+                                policyNote: "", store: store, batteryPercent: { level })
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        #expect(!ctl.enforceFloor())
+        level = 5
+        #expect(ctl.enforceFloor())
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && ctl.current.adapterEnabled)
+    }
+
+    @Test func sleepReenablesAdapter() throws {
+        let smc = FakeSMC.thisMac()
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        ctl.prepareForSleep()
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    @Test func crashThenRestartRollsBack() throws {
+        let smc = FakeSMC.thisMac()
+        let first = make(smc, policy: WritePolicy(adapterControl: true, magsafeLED: true))
+        try first.apply(AppliedState(adapterEnabled: false, led: .orange))
+        #expect(smc.keys["CHIE"]!.bytes == [0x08] && smc.keys["ACLC"]!.bytes == [0x04])
+        // "Crash": the first controller is gone; a fresh one (helper restart) rolls back from disk.
+        let second = make(smc, policy: .disabled)
+        let restored = second.rollBack(why: "startup")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00], "adapter back on even though policy is now disabled")
+        #expect(smc.keys["ACLC"]!.bytes == [0x02], "LED restored to the byte read before the first write")
+        #expect(restored.count == 2)
+        #expect(second.rollBack(why: "again").isEmpty, "nothing left to roll back")
+    }
+
+    @Test func failedWriteLeavesRollbackRecord() throws {
+        let smc = FakeSMC.thisMac()
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true, magsafeLED: true))
+        smc.failingKeys = ["ACLC"]
+        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false, led: .orange)) }
+        #expect(smc.keys["CHIE"]!.bytes == [0x08], "adapter write happened before the LED failure")
+        smc.failingKeys = []
+        ctl.rollBack(why: "apply failed")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    /// `--reset` and the uninstaller rely on this: a restore that fails leaves the record listing it,
+    /// so `--reset` exits 1 and nothing gets removed.
+    @Test func failedRestoreStaysOutstanding() throws {
+        let smc = FakeSMC.thisMac()
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        smc.failingKeys = ["CHIE"]
+        #expect(ctl.rollBack(why: "manual --reset").isEmpty)
+        #expect(ctl.hasOutstandingChanges)
+        smc.failingKeys = []
+        #expect(ctl.rollBack(why: "manual --reset") == ["adapter re-enabled"])
+        #expect(!ctl.hasOutstandingChanges)
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    @Test func untrustedStateFileIsNotUsedForLEDValue() throws {
+        let smc = FakeSMC.thisMac()
+        // Tamper: a record claiming the original LED byte was 0x07.
+        try store.save(HelperState(dirty: ["led"], ledOriginal: 0x07))
+        let strict = HelperStateStore(path: store.path, requireRootOwner: true)   // temp file is user-owned → untrusted
+        let ctl = make(smc, policy: .disabled, store: strict)
+        _ = ctl.rollBack(why: "startup")
+        #expect(!smc.writes.contains { $0.key == "ACLC" }, "never write a byte from an untrusted record")
+    }
+
+    @Test func corruptStateFileRollsBackDefaults() throws {
+        let smc = FakeSMC.thisMac()
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try Data("garbage".utf8).write(to: URL(fileURLWithPath: store.path))
+        let ctl = make(smc, policy: .disabled)
+        _ = ctl.rollBack(why: "startup")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        #expect(!smc.writes.contains { $0.key == "ACLC" })
+        // This Mac has no charge-inhibit key, so "inhibit" can't have been written: the record clears
+        // and --reset (and with it the uninstaller) can succeed.
+        #expect(!ctl.hasOutstandingChanges)
+        #expect(!smc.writes.contains { $0.key.hasPrefix("CH") && $0.key != "CHIE" })
+    }
+
+    @Test func onlyWhitelistedKeysAreEverWritten() throws {
+        let smc = FakeSMC.thisMac()
+        smc.keys["CHLT"] = ("hex_", [0, 0, 0])   // undocumented key present on this Mac
+        let all = WritePolicy(adapterControl: true, chargeInhibit: true, magsafeLED: true, lowPowerMode: true)
+        let ctl = make(smc, policy: all)
+        _ = try? ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false, led: .green))
+        ctl.rollBack(why: "test")
+        #expect(Set(smc.writes.map(\.key)).isSubset(of: ["CHIE", "ACLC"]))
+        #expect(smc.keys["CHLT"]!.bytes == [0, 0, 0])
+    }
+}

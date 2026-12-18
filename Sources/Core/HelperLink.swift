@@ -1,0 +1,106 @@
+import Foundation
+
+public enum HelperConnection: Equatable, Sendable {
+    case notInstalled
+    case connected
+    case error(String)
+
+    public var label: String {
+        switch self {
+        case .notInstalled: return "Helper not installed"
+        case .connected: return "Helper connected"
+        case .error(let e): return e
+        }
+    }
+}
+
+/// The app's side of its conversation with the root helper, with no I/O: what to send and when, and
+/// what the helper's replies mean. AppModel does the sending; tests drive this with their own clock.
+public struct HelperLink: Equatable, Sendable {
+    /// The app re-sends its state at least this often, well inside the helper's 90 s heartbeat timeout.
+    public static let heartbeatInterval: TimeInterval = 30
+    public static let notInstalledNote = "Helper not installed: all hardware writes disabled."
+
+    public private(set) var connection: HelperConnection = .notInstalled
+    public private(set) var policy: WritePolicy = .disabled
+    public private(set) var policyNote = HelperLink.notInstalledNote
+    /// The helper has changed macOS's Charge Limit and not put it back (from its last reply).
+    public private(set) var macOSLimitChanged = false
+    private var lastSent: AppliedState?
+    private var lastSentAt = Date.distantPast
+    /// The helper's last reply said the charger is switched off, and when that reply came.
+    private var confirmedOff = false
+    private var confirmedAt = Date.distantPast
+
+    public init() {}
+
+    /// The state to send now, or nil. Sends on any change, and at least every `heartbeatInterval`
+    /// so the helper's watchdog never mistakes a steady state for a vanished app.
+    public mutating func stateToSend(_ state: AppliedState, now: Date) -> AppliedState? {
+        guard connection == .connected else { return nil }
+        guard state != lastSent || now.timeIntervalSince(lastSentAt) >= Self.heartbeatInterval else { return nil }
+        lastSent = state
+        lastSentAt = now
+        return state
+    }
+
+    /// Takes in a reply. Returns the helper's error message, if it reported one.
+    @discardableResult
+    public mutating func absorb(_ r: HelperResponse, now: Date) -> String? {
+        connection = .connected
+        if let applied = r.applied {
+            confirmedOff = !applied.adapterEnabled
+            confirmedAt = now
+        }
+        if let p = r.policy { policy = p }
+        if let note = r.policyNote { policyNote = note }
+        if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
+        return r.ok ? nil : r.error
+    }
+
+    /// The helper couldn't be reached. Writes count as disabled, and the next reply re-sends everything.
+    /// A confirmed "charger off" is kept until the helper's own watchdog would have restored it (see
+    /// `chargerHeldOff(now:)`): one dropped reply must not read as the user pulling the plug.
+    public mutating func absorbFailure(_ description: String, notInstalled: Bool) {
+        connection = notInstalled ? .notInstalled : .error(description)
+        policy = .disabled
+        if notInstalled { policyNote = Self.notInstalledNote }
+        lastSent = nil
+    }
+
+    /// The socket isn't there at all: the helper is not installed (or not running).
+    public mutating func markNotInstalled() {
+        connection = .notInstalled
+        policy = .disabled
+        policyNote = Self.notInstalledNote
+        lastSent = nil
+        confirmedOff = false
+    }
+
+    /// Whether Plateau has the charger switched off right now, as far as the helper last confirmed.
+    /// Expires when the helper's watchdog would have switched it back on without hearing from the app.
+    public func chargerHeldOff(now: Date) -> Bool {
+        confirmedOff && now.timeIntervalSince(confirmedAt) < HelperIPC.heartbeatTimeout
+    }
+
+    /// Call after the pre-sleep tick: the helper switches the charger on before the Mac sleeps.
+    public mutating func willSleep() {
+        confirmedOff = false
+        lastSent = nil
+    }
+
+    /// After wake nothing is assumed: the next reply says what the helper holds.
+    public mutating func didWake() {
+        confirmedOff = false
+        lastSent = nil
+    }
+
+    /// Leaving real control (switching to the simulator): the app has asked the helper to reset.
+    public mutating func handBack() {
+        confirmedOff = false
+        lastSent = nil
+    }
+
+    /// Forces the next `stateToSend` to send, whatever changed.
+    public mutating func forgetLastSent() { lastSent = nil }
+}

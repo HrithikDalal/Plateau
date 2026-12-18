@@ -1,0 +1,63 @@
+# Plateau: design record (2026-12-17)
+
+## Intent
+
+A local, self-built alternative to the other app with the same feature set (charge limit, automatic
+discharge, sailing, heat protection, calibration, scheduling, monitoring) and a similar menu-bar
+and dashboard experience. The look is Plateau's own (see design-language.md); only the feature set
+follows the other app. Hard requirements from the owner:
+
+- Safe tests.
+- Honest reporting of hardware and API limits; no feature may pretend to work.
+- Ask before installing software or changing system settings.
+- Keep unverified SMC writes, including the LED, disabled by default.
+- Collect only minimal numeric battery fields: no serials or charger identifiers.
+
+**Non-goals:** copying the other app's name, artwork or exact UI; distribution or notarisation; Intel Macs
+(the code doesn't exclude them, but they're untested).
+
+## Constraints discovered
+
+- No Xcode, only Command Line Tools. SwiftPM's manifest fails to link, and SwiftUI's `@State` macro
+  plugin is missing. Fix: a Makefile with direct `swiftc`, `State<T>` stored explicitly, and Swift
+  Testing run from a hand-written entry point.
+- This Mac's firmware has no documented charge-inhibit key. Adapter (`CHIE`), LED (`ACLC`),
+  temperature and power keys exist. See SAFETY §1.
+
+## Approaches considered
+
+1. **Single app that calls `sudo`/AppleScript for each write.** Password prompts on every change,
+   no fail-safe when the app dies. Rejected.
+2. **App plus a privileged launchd helper over XPC with SMAppService.** Needs a Developer ID-signed
+   bundle and Xcode-built bundle layout, which aren't available here.
+3. **(Chosen) App plus a launchd root daemon over a Unix socket, with peer-credential checks, a
+   whitelist, a root-owned write policy (off by default), crash-safe rollback and a heartbeat
+   watchdog.** It works with ad-hoc signing, and every safety property is inspectable.
+
+## Architecture
+
+- **Core** is pure and testable: the controller is a function of (reading, settings, time) → request.
+  The simulator models charge tapering, temperature and load, so scenarios like an overnight hold,
+  sailing over 12 h, heat under fast charging and a full calibration run in milliseconds.
+- **Hardware** is read-only for the app. Writes happen only in the helper.
+- **App** keeps "what Plateau wants" (requested mode) separate from "what the battery is doing"
+  (physical state from IOKit), so a limit that can't be enforced is visible, not hidden.
+
+## Calls made by the builder (owner may override)
+
+- Name **Plateau**, teal/green/amber/violet palette, and a draggable "plateau" gauge in place of a
+  plain slider.
+- Limit range 20–100%; sailing band 1–20%; heat threshold 25–50 °C (default 35); a 5-minute heat hold
+  as the other app documents.
+- Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
+- Schedule grace window 10 min; catch-up off by default; 200-entry log.
+- Heartbeat 30 s, watchdog timeout 90 s.
+- Admin group required to talk to the helper.
+- History: one sample a minute, kept for 7 days.
+
+## Left open
+
+- Whether to verify `CHIE` and `ACLC` on this Mac (owner's decision; SAFETY §4).
+- The other app currently holds the battery (confirmed). It uses a charge-pause mechanism on this firmware that
+  isn't in Plateau's documented-key list. Quit it before verifying anything.
+- Launch at login (needs `SMAppService`, a system setting; not added).

@@ -1,0 +1,187 @@
+import Foundation
+
+/// The decision engine. Pure: given a battery reading, settings and the time, it says what the
+/// hardware should do. It never touches hardware itself, so every rule is unit-testable.
+public struct ChargeController: Codable, Equatable, Sendable {
+    public var manualDischargeTarget: Int?
+    public var topUpActive = false
+    public var sailingLatched = false
+    public var heat = HeatProtection()
+    public var calibration: CalibrationRun?
+    public var lastCalibrationCompleted: Date?
+    /// Set by the app right before system sleep, cleared on wake.
+    public var sleepPending = false
+    /// Macs where only macOS's Charge Limit stops charging: the limit it had before Plateau lifted it
+    /// to 100% for Top Up or calibration. Saved, so a relaunch still puts it back.
+    public var macOSLimitLiftedFrom: Int?
+
+    public init() {}
+
+    // MARK: Commands
+
+    /// Lowest level a discharge (manual, automatic or scheduled) may aim for.
+    public static let minimumDischargeTarget = 10
+
+    public enum CommandError: Error, Equatable, CustomStringConvertible {
+        case dischargeTargetNotBelowCurrent
+        case dischargeTargetTooLow
+        case notPluggedIn
+        public var description: String {
+            switch self {
+            case .dischargeTargetNotBelowCurrent: return "Discharge target must be below the current charge."
+            case .dischargeTargetTooLow: return "Discharge target must be at least \(ChargeController.minimumDischargeTarget)%."
+            case .notPluggedIn: return "Plug in the charger first."
+            }
+        }
+    }
+
+    public mutating func startDischarge(to target: Int, current: BatterySnapshot) throws {
+        guard target >= Self.minimumDischargeTarget else { throw CommandError.dischargeTargetTooLow }
+        guard target < current.percent else { throw CommandError.dischargeTargetNotBelowCurrent }
+        manualDischargeTarget = target
+    }
+
+    public mutating func stopDischarge() { manualDischargeTarget = nil }
+
+    public mutating func startTopUp() { topUpActive = true; manualDischargeTarget = nil }
+    public mutating func stopTopUp() { topUpActive = false }
+
+    public mutating func startCalibration(now: Date, lowTarget: Int = 10) {
+        manualDischargeTarget = nil
+        topUpActive = false
+        heat.phase = .idle
+        calibration = CalibrationRun(startedAt: now, lowTarget: lowTarget)
+    }
+
+    public mutating func stopCalibration() { calibration = nil }
+
+    // MARK: Decision
+
+    /// - Parameter chargerHeldOff: true when Plateau has the charger switched off right now, as confirmed
+    ///   by the helper (or the simulator), not merely requested. On some Macs (Mac16,7, seen 2026-12-17)
+    ///   macOS then reports the charger as unplugged, which is indistinguishable from a real unplug. So
+    ///   while the charger is held off, an "unplugged" reading is treated as "still plugged in": otherwise
+    ///   a discharge would cancel itself on the next reading, or switch the charger off and on every tick.
+    ///   The cost: a real unplug during a discharge isn't noticed; the discharge carries on from the
+    ///   battery to its target (never below the floor), then the charger is switched back on.
+    public mutating func step(_ reading: BatterySnapshot, settings: ChargeSettings, now: Date,
+                              chargerHeldOff: Bool = false) -> ControlOutput {
+        var s = reading
+        if chargerHeldOff && !s.isPluggedIn { s.isPluggedIn = true }
+        var out = decide(s, settings: settings, now: now)
+        // Never request running from battery on the charger while asleep (nothing can supervise it)
+        // or at/below the discharge floor. Discharge and calibration resume on wake.
+        if !out.adapterEnabled && (sleepPending || s.percent <= Self.minimumDischargeTarget - 1) {
+            out.adapterEnabled = true
+            out.preventSleep = false
+            out.reason += sleepPending ? " (paused for sleep)" : " (stopped at the floor)"
+        }
+        return out
+    }
+
+    private mutating func decide(_ s: BatterySnapshot, settings: ChargeSettings, now: Date) -> ControlOutput {
+        // 1. Calibration overrides everything else (heat protection and sailing are paused).
+        if var run = calibration {
+            let out = run.step(s, limit: settings.chargeLimit, now: now)
+            if run.isFinished {
+                calibration = nil
+                lastCalibrationCompleted = now
+            } else {
+                calibration = run
+                return out
+            }
+        }
+
+        // 2. Unplugged: Top Up and manual discharge end; keep the inhibit state consistent with the
+        //    limit so re-plugging doesn't charge past it before the next tick.
+        if !s.isPluggedIn {
+            topUpActive = false
+            manualDischargeTarget = nil
+        }
+
+        let limit = topUpActive ? 100 : settings.chargeLimit
+
+        // 3. Discharge (manual, or automatic when above the limit).
+        if s.isPluggedIn {
+            if let target = manualDischargeTarget {
+                if s.percent > target {
+                    return dischargeOutput(target: target, settings: settings, manual: true)
+                }
+                manualDischargeTarget = nil
+            }
+            if settings.automaticDischarge && !topUpActive && s.percent > max(limit, Self.minimumDischargeTarget) {
+                return dischargeOutput(target: limit, settings: settings, manual: false)
+            }
+        }
+
+        // 4. Charge limit with optional sailing hysteresis.
+        var allow: Bool
+        var mode: ControlMode
+        var reason: String
+        if limit >= 100 {
+            sailingLatched = false
+            allow = true
+            if topUpActive {
+                mode = s.isFull ? .full : .topUp
+                reason = "Charging to 100% once, until you unplug"
+            } else {
+                mode = s.isFull ? .full : .charging
+                reason = "The limit is 100%, so macOS manages charging"
+            }
+        } else if s.percent >= limit {
+            sailingLatched = true
+            allow = false
+            mode = .holding
+            reason = "At the \(limit)% limit, running from the charger"
+        } else if settings.sailingEnabled && sailingLatched && s.percent > settings.sailingFloor {
+            allow = false
+            mode = .sailing
+            reason = "Sailing, charging resumes below \(settings.sailingFloor)%"
+        } else {
+            sailingLatched = false
+            allow = true
+            mode = .charging
+            reason = "Charging to \(limit)%"
+        }
+
+        // 5. Sleep and heat can only pause charging, never force it.
+        if allow && sleepPending && settings.stopChargingWhenSleeping {
+            allow = false
+            mode = .sleepPaused
+            reason = "Charging paused for sleep"
+        }
+        if allow && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
+                                     enabled: settings.heatProtectionEnabled, now: now) {
+            allow = false
+            mode = .heatPaused
+            let t = s.temperatureC.map { String(format: "%.1f", $0) } ?? "?"
+            reason = "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C"
+        }
+
+        if !s.isPluggedIn {
+            mode = .onBattery
+            reason = "Running on battery"
+        }
+
+        let led: LEDState
+        if !settings.magsafeIndicatesLimit || !s.isPluggedIn {
+            led = .system
+        } else if mode == .heatPaused || mode == .sleepPaused || (allow && !s.isFull) {
+            led = .orange
+        } else {
+            led = .green
+        }
+
+        let preventSleep = settings.preventSleepUntilLimit && s.isPluggedIn && allow && limit < 100 && mode == .charging
+        return ControlOutput(allowCharging: allow, adapterEnabled: true, led: led,
+                             preventSleep: preventSleep, mode: mode, reason: reason)
+    }
+
+    private func dischargeOutput(target: Int, settings: ChargeSettings, manual: Bool) -> ControlOutput {
+        ControlOutput(allowCharging: false, adapterEnabled: false,
+                      led: settings.magsafeIndicatesLimit ? .orange : .system,
+                      preventSleep: settings.preventSleepUntilLimit,
+                      mode: .discharging,
+                      reason: manual ? "Discharging to \(target)%" : "Automatic discharge to the \(target)% limit")
+    }
+}

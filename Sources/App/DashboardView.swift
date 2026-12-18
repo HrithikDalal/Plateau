@@ -1,0 +1,202 @@
+import SwiftUI
+import Charts
+
+enum DashboardPage: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case history = "History"
+    case control = "Charge Control"
+    case calibration = "Calibration"
+    case schedule = "Schedule"
+    case hardware = "Hardware & Safety"
+    case settings = "Settings"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .overview: return "gauge.with.dots.needle.50percent"
+        case .history: return "chart.xyaxis.line"
+        case .control: return "slider.horizontal.3"
+        case .calibration: return "dial.medium"
+        case .schedule: return "calendar.badge.clock"
+        case .hardware: return "checkmark.shield"
+        case .settings: return "gearshape"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .overview: return "What the battery is doing now and what Plateau wants it to do."
+        case .history: return "How charge, temperature and power have moved. One sample a minute, kept for a week."
+        case .control: return "Where charging stops, when it resumes, and what happens around heat and sleep."
+        case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
+        case .schedule: return "What runs next, and actions at set times while the Mac is awake."
+        case .hardware: return "What this Mac allows, what's switched off, and why."
+        case .settings: return "Reading the battery, the menu bar, keeping the Mac awake, Low Power Mode and the simulator."
+        }
+    }
+
+    /// Sidebar groups: the structure tells you what kind of page it is.
+    static let groups: [(String, [DashboardPage])] = [
+        ("Battery", [.overview, .history]),
+        ("Charging", [.control, .calibration, .schedule]),
+        ("Plateau", [.hardware, .settings]),
+    ]
+}
+
+/// The page frame used by both the window and the snapshot renderer.
+struct PageShell: View {
+    @Environment(AppModel.self) private var model
+    let page: DashboardPage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageHeader(title: page.rawValue, summary: page.summary)
+            model.modeBanner
+            NoticeBox(lines: model.notices)
+            switch page {
+            case .overview: OverviewPage()
+            case .history: HistoryPage()
+            case .control: ChargeControlPage()
+            case .calibration: CalibrationPage()
+            case .schedule: SchedulePage()
+            case .hardware: HardwarePage()
+            case .settings: SettingsPage()
+            }
+        }
+        .padding(Space.xxl)
+        .frame(maxWidth: 780, alignment: .leading)
+        .tint(Theme.plateau)
+        .environment(\.plateauSimulated, model.isPureSimulation)
+    }
+}
+
+struct DashboardView: View {
+    @Environment(AppModel.self) private var model
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _page = State<DashboardPage>(initialValue: .overview)
+    private var page: DashboardPage { get { _page.wrappedValue } nonmutating set { _page.wrappedValue = newValue } }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: Binding<DashboardPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
+                ForEach(DashboardPage.groups, id: \.0) { group in
+                    Section(group.0) {
+                        ForEach(group.1) { p in
+                            Label(p.rawValue, systemImage: p.symbol).tag(p)
+                        }
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(200)
+        } detail: {
+            ScrollView { PageShell(page: page) }
+                .navigationTitle(page.rawValue)
+        }
+        .frame(minWidth: 880, minHeight: 600)
+        .tint(Theme.plateau)
+    }
+}
+
+// MARK: - Overview
+
+struct OverviewPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let s = model.snapshot {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                Surface(padding: Space.xl) {
+                    VStack(alignment: .leading, spacing: Space.l) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: Space.xs) {
+                                Text("\(s.percent)%").font(TypeScale.display)
+                                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff)).font(TypeScale.body).foregroundStyle(.secondary)
+                                if let t = s.timeDescription { Text(t).font(TypeScale.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: Space.s) {
+                                model.statusChip
+                                Text(model.limitHeldByMacOS ? "macOS limit \(model.limitInForce)%" : "Limit \(model.limitInForce)%").font(TypeScale.smallValue).foregroundStyle(.secondary)
+                            }
+                        }
+                        PlateauGauge(percent: s.percent, limit: model.limitInForce,
+                                     sailingFloor: model.settings.sailingEnabled && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
+                                     color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit) { model.setLimit($0) }
+                            .frame(height: 56)
+                            .padding(.top, Space.s)
+                        Text(model.reasonLine).font(TypeScale.body).foregroundStyle(.secondary)
+                    }
+                }
+
+                PageSection(title: "Power flow") {
+                    Surface {
+                        PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
+                    }
+                    Text("Battery power is voltage times current. The Mac's draw comes from SMC telemetry; a per-component breakdown isn't available.")
+                        .font(TypeScale.footnote).foregroundStyle(.secondary)
+                }
+
+                PageSection(title: "Battery") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l), count: 4), alignment: .leading, spacing: Space.l) {
+                        StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
+                                  detail: s.fullChargeCapacityMAh.map { "\($0) of \(s.designCapacityMAh ?? 0) mAh" }, symbol: "heart")
+                        StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
+                        StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
+                        StatValue(title: "Gauge reading", value: s.hardwarePercent.map { String(format: "%.1f%%", $0) } ?? "–",
+                                  detail: "macOS shows \(s.percent)%", symbol: "gauge.with.needle")
+                        StatValue(title: "Voltage", value: String(format: "%.2f V", Double(s.voltageMV) / 1000), symbol: "bolt")
+                        StatValue(title: "Current", value: "\(s.amperageMA) mA", symbol: "waveform.path")
+                        StatValue(title: "Charger", value: model.chargerHeldOff ? "Switched off" : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
+                                  detail: model.chargerHeldOff ? "by Plateau" : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
+                        StatValue(title: "Low Power Mode", value: s.lowPowerMode ? "On" : "Off", symbol: "leaf")
+                    }
+                }
+
+                PageSection(title: "Last 24 hours") {
+                    Surface {
+                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce)
+                            .frame(height: 150)
+                    }
+                }
+            }
+        } else {
+            Text("Reading the battery…").font(TypeScale.body).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Shared chart styling: one line weight, semantic colour, quiet axes.
+enum ChartStyle {
+    static let line = StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+}
+
+struct LevelChart: View {
+    let samples: [HistorySample]
+    let limit: Int
+    var body: some View {
+        if samples.count < 2 {
+            Text("Not enough history yet. Plateau records one sample a minute while it runs.")
+                .font(TypeScale.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Chart {
+                ForEach(samples) { s in
+                    AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
+                        .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
+                        .foregroundStyle(Theme.plateau)
+                        .lineStyle(ChartStyle.line)
+                }
+                RuleMark(y: .value("Limit", limit))
+                    .foregroundStyle(Color.primary.opacity(0.55))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .annotation(position: .top, alignment: .leading) {
+                        Text("Limit \(limit)%").font(TypeScale.footnote).foregroundStyle(.secondary)
+                    }
+            }
+            .chartYScale(domain: 0...100)
+            .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
+        }
+    }
+}

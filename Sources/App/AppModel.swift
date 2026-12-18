@@ -1,0 +1,865 @@
+import AppKit
+import Foundation
+import IOKit.pwr_mgt
+import Observation
+
+/// Test seam: where the app reads the battery, reaches the helper and tells the time. The real app
+/// passes nil and uses IOKit, the helper socket and the clock; the tests pass fakes.
+struct AppHooks {
+    var probe: HardwareProbe
+    var readBattery: (Date) -> BatterySnapshot?
+    var helperInstalled: () -> Bool
+    /// Sends one request; calls back on the main actor (the tests call back straight away).
+    var sendToHelper: @MainActor (HelperRequest, @escaping @MainActor (Result<HelperResponse, Error>) -> Void) -> Void
+    var now: () -> Date
+    /// Replaces `pmset -g battlimit`. Nil means "not part of this test": the model reads nothing.
+    var readSystemLimit: (() -> SystemChargeLimit)? = nil
+}
+
+enum LaunchMode {
+    /// Reads the real battery; writes only via the helper, and only what its policy allows.
+    case normal
+    /// Never opens IOKit, the SMC or the helper socket. Synthetic battery only. For safe UI testing.
+    case simulationOnly
+}
+
+@Observable
+@MainActor
+final class AppModel {
+    // MARK: Published state
+    var snapshot: BatterySnapshot?
+    var requested: ControlOutput = .passthrough
+    var notices: [String] = []
+    var controller = ChargeController()
+    var history = BatteryHistory()
+    var tasks: [ScheduledTask] = []
+    var taskLog: [ScheduleLogEntry] = []
+    var probe: HardwareProbe = .none
+    /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
+    var systemLimit: SystemChargeLimit?
+    /// Renderer-only: the macOS limit to pretend with `previewProbe`.
+    var previewMacOSLimit: Int?
+    /// Renderer-only: pretend the policy lets Plateau set macOS's limit and a change is on record.
+    var previewMacOSLimitWritable = false
+    /// The percentage macOS is holding, when it holds one. Never the real Mac's in the simulator.
+    var macOSLimit: Int? {
+        if previewProbe != nil { return previewMacOSLimit }
+        return simulation ? nil : systemLimit?.effectiveLimit
+    }
+    /// macOS's own Charge Limit is the limit on this Mac: Plateau has no charge-inhibit key of its own
+    /// and macOS reports a limit. Plateau then plans around macOS's number; it doesn't change it.
+    var limitHeldByMacOS: Bool { realCapabilities && (previewProbe ?? probe).chargeInhibit == nil && macOSLimit != nil }
+    /// The limit actually in force: macOS's when it holds one, otherwise Plateau's setting.
+    /// Plateau's own saved setting is left untouched either way.
+    var limitInForce: Int {
+        // During Top Up or calibration macOS's limit is lifted to 100%; the limit is still the user's.
+        // If Plateau can't send it back right now (helper gone, setting not allowed), show what macOS
+        // really holds; `macOSLimitPutBackWaiting` explains the difference.
+        if !simulation, let lifted = controller.macOSLimitLiftedFrom, canSetMacOSLimit { return lifted }
+        if let p = pendingMacOSLimit, canSetMacOSLimit { return p.value }
+        if limitHeldByMacOS { return macOSLimit ?? settings.chargeLimit }
+        if canSetMacOSLimit {
+            // macOS's limit is the only one here. None set means it charges to 100%; an unreadable
+            // limit falls back to Plateau's saved one, kept inside what macOS accepts.
+            if systemLimit?.reading == SystemChargeLimit.Reading.none { return 100 }
+            return min(100, max(80, settings.chargeLimit))
+        }
+        return settings.chargeLimit
+    }
+    /// Plateau can change macOS's Charge Limit: no inhibit key of its own, the policy allows it, and the
+    /// helper is connected. Never in the simulator.
+    var canSetMacOSLimit: Bool {
+        if previewProbe != nil { return previewMacOSLimitWritable }
+        return !simulation && probe.chargeInhibit == nil && policy.macOSChargeLimit && helper == .connected
+    }
+    /// Plateau lifted macOS's limit for Top Up or calibration and can't put it back right now.
+    var macOSLimitPutBackWaiting: Int? {
+        guard !simulation, previewProbe == nil, let back = controller.macOSLimitLiftedFrom, !canSetMacOSLimit else { return nil }
+        return back
+    }
+    /// The helper has changed macOS's Charge Limit and not put it back.
+    var macOSLimitChangedByPlateau: Bool { previewProbe != nil ? previewMacOSLimitWritable : link.macOSLimitChanged }
+    /// A limit sent to macOS and not yet seen in `battlimit`, with when it was sent.
+    private(set) var pendingMacOSLimit: (value: Int, sentAt: Date)?
+    /// How long a sent limit is shown before `battlimit` must confirm it.
+    static let pendingMacOSLimitWindow: TimeInterval = 30
+
+    /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
+    func macOSPausesCharging(at percent: Int) -> Bool { limitHeldByMacOS && percent >= limitInForce }
+    /// The conversation with the helper: what was sent, what it confirmed, its policy.
+    private(set) var link = HelperLink()
+    var helper: HelperConnection { link.connection }
+    var policy: WritePolicy { link.policy }
+    var policyNote: String { link.policyNote }
+    var lastActionMessage: String?
+    /// The charger is switched off by Plateau right now: confirmed by the helper's applied state (or the
+    /// simulator's), not merely requested. While true, macOS may report the charger as unplugged.
+    var chargerHeldOff = false
+    /// The charger is connected as far as Plateau can tell: macOS says so, or Plateau has it switched off
+    /// (when macOS may call it unplugged).
+    var effectivelyPluggedIn: Bool { (snapshot?.isPluggedIn ?? false) || chargerHeldOff }
+    /// Keep the Mac awake for a while. Not saved: a hold never outlives this session.
+    var sleepControl = SleepControl() { didSet { if sleepControl != oldValue { updateSleepControlAssertion() } } }
+    /// True when keep-awake really holds a power assertion (normal mode only; pretend in simulation-only mode).
+    var sleepControlIsReal: Bool { launchMode == .normal }
+
+    var settings = ChargeSettings() { didSet { if settings != oldValue { save(); scheduleReevaluate() } } }
+    var catchUpMissed = false { didSet { save() } }
+    var lowPowerRules = LowPowerRules() { didSet { if lowPowerRules != oldValue { save() } } }
+    /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
+    var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
+    var updateInterval: Double = 5 { didSet { save(); restartTimer() } }
+    var menuBarStyle: MenuBarStyle = .iconAndPercent { didSet { if menuBarStyle != oldValue { save() } } }
+    /// Which popover sections show, in what order. The banner, notices and readout always show.
+    var popoverLayout = PopoverLayout() { didSet { if popoverLayout != oldValue { save() } } }
+    /// Use the synthetic battery instead of the real one (always on in simulation-only mode).
+    var simulation = false {
+        didSet {
+            guard simulation != oldValue else { return }
+            save()
+            // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
+            if simulation && launchMode == .normal && helper == .connected {
+                link.handBack()
+                helperSend(HelperRequest(command: .reset)) { _ in }
+            }
+            if !isLoading { tick() }
+        }
+    }
+    var simSpeed: Double = 60 { didSet { save() } }
+    var sim = SimulatedBattery(charge: 64, pluggedIn: true)
+
+    let launchMode: LaunchMode
+    var hardwareAvailable: Bool { launchMode == .normal }
+
+    // MARK: Private
+    private var smc: SMC?
+    private var reader: BatteryReader?
+    private var timer: Timer?
+    private var pendingReevaluate: DispatchWorkItem?
+    private var sleepAssertion: IOPMAssertionID = 0
+    private var lowPowerEngine = LowPowerRuleEngine()
+    private var sleepControlAssertion: IOPMAssertionID = 0
+    private var sleepControlAssertionKind: SleepControl.Assertion = .none
+    private var lastHelperCheck = Date.distantPast
+    var lastSystemLimitRead = Date.distantPast
+    private var lastGoodSystemLimit = Date.distantPast
+    /// When a put-back after Top Up or calibration asked for a fresh reading of macOS's limit.
+    private var putBackReadAfter: Date?
+    private var systemLimitReadInFlight = false
+    private var lastPersist = Date()
+    private let defaults: UserDefaults?
+    private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
+    private let hooks: AppHooks?
+
+    /// `hooks` is for tests only: it replaces IOKit, the helper socket and the clock.
+    init(launchMode: LaunchMode, persist: Bool = true, hooks: AppHooks? = nil) {
+        self.launchMode = launchMode
+        self.hooks = hooks
+        self.defaults = persist ? (launchMode == .simulationOnly ? UserDefaults(suiteName: "com.plateau.app.simulation") : .standard) : nil
+        load()
+        if launchMode == .simulationOnly {
+            simulation = true
+            probe = Self.demoProbe
+        }
+    }
+
+    /// What the simulation pretends this Mac has, so every screen can be exercised safely.
+    static let demoProbe = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie, magsafeLED: true,
+                                         temperatureKeys: ["TB0T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR",
+                                         keyReport: ["CHTE": "simulated", "CHIE": "simulated", "ACLC": "simulated"])
+
+    /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
+    var previewProbe: HardwareProbe?
+
+    var features: [FeatureStatus] {
+        if let previewProbe {
+            return FeatureMatrix.evaluate(probe: previewProbe, helperConnected: previewMacOSLimitWritable,
+                                          policy: previewMacOSLimitWritable ? WritePolicy(macOSChargeLimit: true) : .disabled,
+                                          macOSLimit: previewMacOSLimit)
+        }
+        if simulation {
+            return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
+                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, magsafeLED: true, lowPowerMode: true))
+        }
+        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
+    }
+
+    func feature(_ name: String) -> FeatureStatus? { features.first { $0.name == name } }
+    func isUsable(_ name: String) -> Bool { feature(name)?.state == .works }
+
+    /// True when the UI should reflect this Mac's real capabilities (normal mode, or the renderer's preview).
+    var realCapabilities: Bool { !simulation || previewProbe != nil }
+
+    /// Whether a control for this feature can do anything right now.
+    func canUse(_ name: String) -> Bool {
+        guard realCapabilities, let state = feature(name)?.state else { return true }
+        return state == .works || state == .approximate
+    }
+
+    /// Whether what Plateau wants (`requested`) is actually being carried out by the hardware.
+    /// Plateau itself can pause charging: an inhibit key it may write (or the simulator). Setting
+    /// macOS's limit doesn't count: that only moves where macOS stops, it can't pause below it.
+    var canPauseCharging: Bool {
+        guard realCapabilities else { return true }
+        return (previewProbe ?? probe).chargeInhibit != nil && canUse("Charge limit")
+    }
+
+    var isEnforced: Bool {
+        if !requested.allowCharging && !canPauseCharging
+            && !macOSPausesCharging(at: snapshot?.percent ?? 0) { return false }
+        if !requested.adapterEnabled && !canUse("Discharge / automatic discharge") { return false }
+        return true
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        if launchMode == .normal {
+            if let hooks {
+                probe = hooks.probe
+            } else {
+                smc = try? SMC()
+                probe = HardwareProber.probe(smc: smc)   // read-only
+                reader = BatteryReader(smc: smc, probe: probe)
+                observeSleep()
+            }
+            refreshHelper(force: true)
+        }
+        tick()
+        restartTimer()
+    }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        guard hooks == nil else { return }   // tests drive tick() themselves
+        guard launchMode == .normal || simulation else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: updateInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+    }
+
+    func shutdown() {
+        persist()
+        sleepControl.stop()   // releases any keep-awake assertion
+        guard launchMode == .normal, helper == .connected else { return }
+        // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
+        let final = AppliedState(allowCharging: settings.keepLimitWhenAppClosed ? requested.allowCharging : true,
+                                 adapterEnabled: true, led: .system, holdOnDisconnect: settings.keepLimitWhenAppClosed)
+        let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
+        if hooks != nil { helperSend(request) { _ in }; return }
+        _ = try? HelperClient.send(request)   // synchronous: the app is about to exit
+    }
+
+    // MARK: Helper I/O (the only places that reach the socket)
+
+    private func currentDate() -> Date { hooks?.now() ?? Date() }
+
+    private func helperInstalled() -> Bool { hooks?.helperInstalled() ?? HelperClient.isInstalled() }
+
+    private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
+        if let hooks { hooks.sendToHelper(request, done); return }
+        helperQueue.async {
+            let result = Result { try HelperClient.send(request) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
+        }
+    }
+
+    private func scheduleReevaluate() {
+        pendingReevaluate?.cancel()
+        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tick(advanceSimulation: false) } }
+        pendingReevaluate = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    // MARK: Tick
+
+    func tick(advanceSimulation: Bool = true) {
+        let now = currentDate()
+        sleepControl.expire(now: now)   // before the battery read, which can return early
+        let s: BatterySnapshot
+        if simulation {
+            if advanceSimulation { sim.advance(seconds: updateInterval * simSpeed) }
+            s = sim.snapshot(at: now)
+        } else {
+            guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else { notices = ["Battery status unreadable."]; return }
+            s = r
+            refreshSystemLimit(now: now)
+        }
+        snapshot = s
+        chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
+        if canSwitchLowPowerMode,
+           let want = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode) {
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.setLowPowerMode(want) } }
+        }
+        var inForce = settings
+        inForce.chargeLimit = limitInForce
+        let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff)
+        requested = out
+        if !simulation { manageMacOSLimitLift() }
+
+        if simulation {
+            sim.apply(out)
+            notices = previewProbe.map { explain(out, probe: $0, policy: .disabled, helper: .notInstalled,
+                                                 macOSPauses: macOSPausesCharging(at: s.percent)) } ?? []
+        } else {
+            enforce(out, now: now)
+        }
+        let neededFeature = out.adapterEnabled ? "Charge limit" : "Discharge / automatic discharge"
+        updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && isUsable(neededFeature))
+        if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
+        runSchedule(now: now)
+    }
+
+    /// Re-reads macOS's charge limit at most once a minute. Read-only (`pmset -g battlimit`).
+    /// The real read runs off the main thread (pmset can take a moment); tests read synchronously.
+    private func refreshSystemLimit(now: Date) {
+        // Once a minute normally; every 5 s while a limit Plateau sent is waiting to show up.
+        let interval: TimeInterval = pendingMacOSLimit != nil ? 5 : 60
+        guard !systemLimitReadInFlight, now.timeIntervalSince(lastSystemLimitRead) >= interval else { return }
+        lastSystemLimitRead = now
+        if let hooks {
+            guard let read = hooks.readSystemLimit else { return }
+            absorbSystemLimit(read(), now: now)
+            return
+        }
+        systemLimitReadInFlight = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let reading = SystemChargeLimitReader.read()
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.systemLimitReadInFlight = false
+                    self.absorbSystemLimit(reading, now: self.currentDate())
+                }
+            }
+        }
+    }
+
+    /// How long a good reading of macOS's limit stands in for failed re-reads.
+    static let systemLimitGrace: TimeInterval = 300
+
+    /// Keeps the last good reading through brief failures (a pmset timeout), so one bad read doesn't
+    /// unlock the limit controls or change what the controller plans around.
+    func absorbSystemLimit(_ reading: SystemChargeLimit, now: Date) {
+        if reading.isUnknown, let last = systemLimit, !last.isUnknown,
+           now.timeIntervalSince(lastGoodSystemLimit) < Self.systemLimitGrace {
+            return
+        }
+        systemLimit = reading
+        if !reading.isUnknown { lastGoodSystemLimit = now }
+        // A sent limit stops being "pending" once macOS reports it, or after the window.
+        if let p = pendingMacOSLimit,
+           reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingMacOSLimitWindow {
+            if reading.effectiveLimit != p.value {
+                lastActionMessage = "macOS hasn't shown the \(p.value)% limit yet; it reports \(reading.effectiveLimit.map { "\($0)%" } ?? "no limit")."
+            }
+            pendingMacOSLimit = nil
+        }
+    }
+
+    /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
+    private func enforce(_ out: ControlOutput, now: Date) {
+        notices = explain(out, probe: probe, policy: policy, helper: helper,
+                          macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
+        sendToHelper(out, now: now)
+    }
+
+    /// Plain-words explanation of every part of `out` that this Mac can't carry out.
+    func explain(_ out: ControlOutput, probe: HardwareProbe, policy: WritePolicy, helper: HelperConnection,
+                 macOSPauses: Bool = false) -> [String] {
+        var n: [String] = []
+        if let back = macOSLimitPutBackWaiting {
+            let why = helper != .connected ? "the helper is connected again"
+                : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
+            n.append("macOS's Charge Limit is still lifted from Top Up or calibration. Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
+        }
+        if !out.allowCharging && !macOSPauses {
+            if probe.chargeInhibit == nil && limitHeldByMacOS {
+                n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
+            } else if probe.chargeInhibit == nil {
+                n.append("Plateau wants to pause charging but this Mac has no documented way to do that. Use macOS's Charge Limit in System Settings → Battery.")
+            } else if helper != .connected {
+                n.append("Charging can't be paused: the helper isn't running.")
+            } else if !policy.chargeInhibit {
+                n.append("Pausing charging is disabled until it's verified on this Mac.")
+            }
+        }
+        if !out.adapterEnabled {
+            if probe.adapterControl == nil {
+                n.append("This Mac has no adapter-control key, so it can't discharge while plugged in.")
+            } else if helper != .connected {
+                n.append("Discharge needs the helper, which isn't running.")
+            } else if !policy.adapterControl {
+                n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
+            }
+        }
+        return n
+    }
+
+    private func sendToHelper(_ out: ControlOutput, now: Date) {
+        refreshHelper(force: false)
+        let state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
+                                 led: settings.magsafeIndicatesLimit ? out.led : .system,
+                                 holdOnDisconnect: settings.keepLimitWhenAppClosed)
+        // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
+        guard let send = link.stateToSend(state, now: now) else { return }
+        helperSend(HelperRequest(command: .apply, state: send)) { [weak self] in self?.absorb($0) }
+    }
+
+    func absorb(_ result: Result<HelperResponse, Error>) {
+        switch result {
+        case .success(let r):
+            if let error = link.absorb(r, now: currentDate()) { lastActionMessage = error }
+        case .failure(let e):
+            let notInstalled = (e as? HelperClient.ClientError) == .notInstalled
+            link.absorbFailure((e as? HelperClient.ClientError)?.description ?? "\(e)", notInstalled: notInstalled)
+        }
+    }
+
+    func refreshHelper(force: Bool) {
+        guard launchMode == .normal else { return }
+        let now = currentDate()
+        guard force || now.timeIntervalSince(lastHelperCheck) > 30 else { return }
+        lastHelperCheck = now
+        guard helperInstalled() else { link.markNotInstalled(); return }
+        helperSend(HelperRequest(command: .status)) { [weak self] in self?.absorb($0) }
+    }
+
+    // MARK: Sleep
+
+    private func updateSleepAssertion(_ wanted: Bool) {
+        guard hooks == nil else { return }   // tests never create real power assertions
+        if wanted && sleepAssertion == 0 {
+            IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                                        IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                        "Plateau: charging to the limit" as CFString, &sleepAssertion)
+        } else if !wanted && sleepAssertion != 0 {
+            IOPMAssertionRelease(sleepAssertion)
+            sleepAssertion = 0
+        }
+    }
+
+    /// Holds, swaps or releases the keep-awake power assertion to match `sleepControl`. Normal mode only.
+    private func updateSleepControlAssertion() {
+        guard hooks == nil else { return }   // tests never create real power assertions
+        let wanted = sleepControlIsReal ? sleepControl.assertion : .none
+        guard wanted != sleepControlAssertionKind else { return }
+        if sleepControlAssertion != 0 {
+            IOPMAssertionRelease(sleepControlAssertion)
+            sleepControlAssertion = 0
+        }
+        sleepControlAssertionKind = .none
+        let type: String
+        switch wanted {
+        case .none: return
+        case .system: type = kIOPMAssertionTypePreventUserIdleSystemSleep
+        case .display: type = kIOPMAssertionTypePreventUserIdleDisplaySleep
+        }
+        if IOPMAssertionCreateWithName(type as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                       "Plateau: keep awake" as CFString, &sleepControlAssertion) == kIOReturnSuccess {
+            sleepControlAssertionKind = wanted
+        } else {
+            sleepControlAssertion = 0
+            lastActionMessage = "macOS refused the keep-awake request."
+        }
+    }
+
+    private func observeSleep() {
+        let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemWillSleep() }
+        }
+        nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemDidWake() }
+        }
+    }
+
+    /// Before sleep. Tick first, while the charger still counts as held off: the rules then pause a
+    /// discharge for sleep instead of taking macOS's "unplugged" as a real unplug and cancelling it.
+    /// Only then forget the confirmation (the helper switches the charger on before the Mac sleeps).
+    func systemWillSleep() {
+        controller.sleepPending = true
+        link.forgetLastSent()
+        tick(advanceSimulation: false)
+        link.willSleep()
+    }
+
+    /// After wake: assume nothing about the charger; the helper's next reply says what it holds.
+    func systemDidWake() {
+        controller.sleepPending = false
+        link.didWake()
+        tick(advanceSimulation: false)
+    }
+
+    // MARK: Commands
+
+    func setLimit(_ v: Int) {
+        if canSetMacOSLimit { setMacOSLimit(v); return }
+        if !limitHeldByMacOS { settings.chargeLimit = v }
+    }
+
+    /// Asks the helper to set macOS's Charge Limit (clamped to 80–100%). Shown as pending until
+    /// `battlimit` reports it; Plateau's own setting follows so the two agree.
+    func setMacOSLimit(_ v: Int) {
+        guard canSetMacOSLimit else { return }
+        let value = min(100, max(80, v))
+        guard value != limitInForce else { return }
+        if controller.macOSLimitLiftedFrom != nil {
+            // Lifted for Top Up or calibration: the new limit is the one to put back afterwards.
+            controller.macOSLimitLiftedFrom = value
+            settings.chargeLimit = value
+            return
+        }
+        sendMacOSLimit(value, updateSetting: true)
+    }
+
+    /// Sends one limit to the helper. `updateSetting`: Plateau's own saved limit follows (and is put
+    /// back if the change fails). `completion` gets whether the helper confirmed it.
+    private func sendMacOSLimit(_ value: Int, updateSetting: Bool, completion: ((Bool) -> Void)? = nil) {
+        pendingMacOSLimit = (value, currentDate())
+        let previousSetting = settings.chargeLimit
+        if updateSetting { settings.chargeLimit = value }
+        helperSend(HelperRequest(command: .setMacOSLimit, macOSLimit: value)) { [weak self] r in
+            guard let self else { return }
+            var failure: String?
+            switch r {
+            case .success(let resp): failure = self.link.absorb(resp, now: self.currentDate())
+            case .failure(let e): failure = "\(e)"
+            }
+            if let failure {
+                self.pendingMacOSLimit = nil
+                if updateSetting { self.settings.chargeLimit = previousSetting }      // the change didn't happen
+                self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(failure)"
+            }
+            completion?(failure == nil)
+            self.lastSystemLimitRead = .distantPast       // re-read battlimit on the next tick
+            self.tick(advanceSimulation: false)
+        }
+    }
+
+    /// After a failed lift or put-back, wait this long before trying again.
+    static let liftRetryDelay: TimeInterval = 30
+    private var liftRetryAfter = Date.distantPast
+
+    /// Top Up and calibration need to charge to 100%, which macOS's limit would stop. Where Plateau may
+    /// set that limit, it's lifted to 100% while either runs and put back when neither does, including
+    /// after a relaunch (the old value is saved with the controller).
+    private func manageMacOSLimitLift() {
+        guard canSetMacOSLimit, pendingMacOSLimit == nil, currentDate() >= liftRetryAfter else { return }
+        let needed = controller.topUpActive || controller.calibration != nil
+        if needed, controller.macOSLimitLiftedFrom == nil {
+            let back = limitInForce
+            guard back < 100 else { return }                  // nothing to lift
+            controller.macOSLimitLiftedFrom = back
+            save()
+            sendMacOSLimit(100, updateSetting: false) { [weak self] ok in
+                guard let self, !ok else { return }
+                self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
+                self.controller.macOSLimitLiftedFrom = nil
+                let what = self.controller.calibration != nil ? "Calibration" : "Top Up"
+                self.controller.stopTopUp()
+                self.controller.stopCalibration()
+                self.lastActionMessage = "\(what) stopped: macOS's Charge Limit couldn't be lifted to 100%."
+                self.save()
+            }
+        } else if !needed, let back = controller.macOSLimitLiftedFrom {
+            // Decide on what macOS reports now, not on a reading up to a minute old: ask for a fresh
+            // one and wait for it (synchronous in tests, a moment later in the app).
+            let now = currentDate()
+            if putBackReadAfter == nil {
+                putBackReadAfter = now
+                lastSystemLimitRead = .distantPast
+                refreshSystemLimit(now: now)
+            }
+            guard let after = putBackReadAfter, lastGoodSystemLimit >= after, let reading = systemLimit else { return }
+            putBackReadAfter = nil
+            // Put back only what Plateau lifted. If macOS no longer shows the 100% Plateau set, the limit
+            // was changed elsewhere (System Settings, another app) while it was lifted, and that newer
+            // choice wins, as it does for --reset and Put back original.
+            guard reading.effectiveLimit == 100 else {
+                controller.macOSLimitLiftedFrom = nil
+                save()
+                lastActionMessage = "macOS's Charge Limit was changed to \(reading.effectiveLimit.map { "\($0)%" } ?? "no limit") while Plateau had it lifted, so Plateau left it there instead of putting \(back)% back."
+                return
+            }
+            controller.macOSLimitLiftedFrom = nil
+            save()
+            sendMacOSLimit(back, updateSetting: false) { [weak self] ok in
+                guard let self, !ok else { return }
+                // Try again later, not straight away: the failure itself triggers a tick, and an
+                // immediate retry would loop as fast as the helper can refuse.
+                self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
+                self.controller.macOSLimitLiftedFrom = back
+                self.save()
+            }
+        }
+    }
+
+    /// Asks the helper to put macOS's Charge Limit back as it was before Plateau first changed it.
+    func restoreMacOSLimit() {
+        guard !simulation, helper == .connected else { return }
+        pendingMacOSLimit = nil
+        helperSend(HelperRequest(command: .restoreMacOSLimit)) { [weak self] r in
+            guard let self else { return }
+            if case .success(let resp) = r, let error = self.link.absorb(resp, now: self.currentDate()) {
+                self.lastActionMessage = error
+            } else if case .failure(let e) = r {
+                self.lastActionMessage = "\(e)"
+            } else {
+                self.lastActionMessage = "macOS's Charge Limit is back as it was before Plateau changed it."
+            }
+            self.lastSystemLimitRead = .distantPast
+            self.tick(advanceSimulation: false)
+        }
+    }
+
+    /// Opens System Settings → Battery, where macOS's Charge Limit is changed. Changes nothing itself.
+    func openBatterySettings() {
+        guard hooks == nil, let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func startDischarge(to target: Int) {
+        guard let s = snapshot else { return }
+        do {
+            try controller.startDischarge(to: target, current: s)
+            lastActionMessage = nil
+        } catch { lastActionMessage = "\(error)" }
+        tick(advanceSimulation: false)
+    }
+
+    func stopDischarge() { controller.stopDischarge(); tick(advanceSimulation: false) }
+    func toggleTopUp() { controller.topUpActive ? controller.stopTopUp() : controller.startTopUp(); tick(advanceSimulation: false) }
+    /// Every reason calibration can't start right now, in plain words.
+    var calibrationBlockers: [String] {
+        var reasons: [String] = []
+        if !canUse("Calibration") { reasons.append("Off until the charger control has been checked on this Mac") }
+        if limitHeldByMacOS && !canSetMacOSLimit { reasons.append("macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first") }
+        return reasons
+    }
+    /// The first reason, for places with room for one line.
+    var calibrationBlocker: String? { calibrationBlockers.first }
+
+    func startCalibration() {
+        if limitHeldByMacOS && !canSetMacOSLimit { lastActionMessage = calibrationBlocker; return }
+        controller.startCalibration(now: Date(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
+    }
+    func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
+    func pauseChargingNow() { if let p = snapshot?.percent { settings.chargeLimit = max(ChargeSettings.limitRange.lowerBound, p) } }
+
+    func setLowPowerMode(_ on: Bool) {
+        if simulation { sim.lowPowerMode = on; tick(advanceSimulation: false); return }
+        guard policy.lowPowerMode, helper == .connected else {
+            lastActionMessage = "Low Power Mode changes are disabled (helper policy)."
+            return
+        }
+        helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on)) { [weak self] r in
+            if case .success(let resp) = r, !resp.ok { self?.lastActionMessage = resp.error }
+            self?.tick(advanceSimulation: false)
+        }
+    }
+
+    // MARK: Schedule
+
+    func runSchedule(now: Date) {
+        let scheduler = Scheduler()
+        var changed = false
+        for i in tasks.indices {
+            let (updated, disposition) = scheduler.evaluate(tasks[i], now: now, catchUpMissed: catchUpMissed)
+            guard let disposition else { continue }
+            tasks[i] = updated
+            changed = true
+            switch disposition {
+            case .run(let occ):
+                let outcome = perform(updated.action)
+                log(updated, occurrence: occ, outcome: outcome)
+            case .skip(let occ):
+                log(updated, occurrence: occ, outcome: "Missed (Mac asleep or app not running)")
+            }
+        }
+        if changed { save() }
+    }
+
+    private func log(_ t: ScheduledTask, occurrence: Date, outcome: String) {
+        taskLog.insert(ScheduleLogEntry(taskID: t.id, action: t.action, occurrence: occurrence, ranAt: Date(), outcome: outcome), at: 0)
+        if taskLog.count > 200 { taskLog.removeLast(taskLog.count - 200) }
+    }
+
+    @discardableResult
+    func perform(_ action: ScheduleAction) -> String {
+        if canSetMacOSLimit {
+            switch action {
+            case .setChargeLimit(let v):
+                setMacOSLimit(v)
+                return v < 80 ? "Set macOS's Charge Limit to 80% (its lowest)" : "Done"
+            case .pauseCharging:
+                return "Skipped: only macOS can pause charging on this Mac, at its Charge Limit (\(limitInForce)%)."
+            default: break
+            }
+        } else if limitHeldByMacOS {
+            switch action {
+            case .setChargeLimit, .pauseCharging:
+                return "Skipped: macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac. Change it in System Settings → Battery."
+            default: break
+            }
+        }
+        if case .startCalibration = action, !calibrationBlockers.isEmpty {
+            return "Skipped: \(calibrationBlockers.joined(separator: "; "))"
+        }
+        let needs: String?
+        switch action {
+        case .setChargeLimit(let v): settings.chargeLimit = v; needs = "Charge limit"
+        case .startCalibration: startCalibration(); needs = "Calibration"
+        case .topUp: if !controller.topUpActive { toggleTopUp() }; needs = "Top Up"
+        case .pauseCharging: pauseChargingNow(); needs = "Charge limit"
+        case .dischargeTo(let v):
+            guard let p = snapshot?.percent, v < p else { return "Skipped: already at or below \(v)%" }
+            startDischarge(to: v); needs = "Discharge / automatic discharge"
+        case .lowPowerMode(let on): setLowPowerMode(on); needs = "Low Power Mode toggle"
+        }
+        if let needs, !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
+        return "Done"
+    }
+
+    func addTask(_ t: ScheduledTask) { tasks.append(t); save() }
+    func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id }; save() }
+    func setTask(_ id: UUID, enabled: Bool) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].enabled = enabled
+        save()
+    }
+
+    // MARK: URL scheme (usable from Shortcuts' "Open URL")
+
+    func handle(url: URL) {
+        guard url.scheme == "plateau" else { return }
+        let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
+        let value = parts.count > 1 ? Int(parts[1]) : nil
+        switch parts[0] {
+        case "limit": if let v = value { setLimit(v) }
+        case "discharge": if let v = value { startDischarge(to: v) }
+        case "topup": if !controller.topUpActive { toggleTopUp() }
+        case "calibrate": startCalibration()
+        case "pause": pauseChargingNow()
+        case "stop": stopDischarge(); controller.stopTopUp(); stopCalibration()
+        case "lowpower": setLowPowerMode(value == 1)
+        case "awake":
+            let arg = parts.count > 1 ? parts[1] : ""
+            if arg == "off" { sleepControl.stop() }
+            else if arg == "on" { sleepControl.start(.untilTurnedOff, now: Date()) }
+            else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: Date()) }
+            else { lastActionMessage = "Keep-awake links take 30, 60, 180, on or off: \(url.absoluteString)" }
+        default: lastActionMessage = "Unknown link: \(url.absoluteString)"
+        }
+    }
+
+    // MARK: Persistence
+
+    fileprivate struct Stored: Codable {
+        var settings: ChargeSettings
+        var controller: ChargeController
+        var tasks: [ScheduledTask]
+        var taskLog: [ScheduleLogEntry]
+        var catchUpMissed: Bool
+        var updateInterval: Double
+        /// Kept so an older Plateau can still read the file; `menuBarStyle` supersedes it.
+        var showPercentInMenuBar: Bool
+        var menuBarStyle: MenuBarStyle
+        var popoverLayout: PopoverLayout
+        var simulation: Bool
+        var simSpeed: Double
+        var lowPowerRules: LowPowerRules
+    }
+
+    private var historyURL: URL? {
+        guard defaults != nil, let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let dir = base.appendingPathComponent(launchMode == .simulationOnly ? "Plateau/Simulation" : "Plateau", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("history.json")
+    }
+
+    private var isLoading = false
+
+    private func load() {
+        isLoading = true
+        defer { isLoading = false }
+        if let d = defaults?.data(forKey: "plateau.state"), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+            settings = s.settings
+            controller = s.controller
+            controller.sleepPending = false
+            tasks = s.tasks
+            taskLog = s.taskLog
+            catchUpMissed = s.catchUpMissed
+            updateInterval = s.updateInterval
+            menuBarStyle = s.menuBarStyle
+            popoverLayout = s.popoverLayout
+            simulation = s.simulation
+            simSpeed = s.simSpeed
+            lowPowerRules = s.lowPowerRules
+        }
+        if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
+            history = h
+        }
+    }
+
+    func save() {
+        guard !isLoading, let defaults else { return }
+        let s = Stored(settings: settings, controller: controller, tasks: tasks, taskLog: taskLog, catchUpMissed: catchUpMissed,
+                       updateInterval: updateInterval,
+                       showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,
+                       menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,
+                       lowPowerRules: lowPowerRules)
+        if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
+    }
+
+    func persist() {
+        save()
+        lastPersist = Date()
+        if let url = historyURL, let d = try? JSONEncoder().encode(history) { try? d.write(to: url, options: .atomic) }
+    }
+
+    // MARK: Synthetic data (simulation-only rendering and demos)
+
+    /// Fills history by running the simulator through the past `hours`.
+    func seedSyntheticHistory(hours: Double, now: Date = Date()) {
+        var b = SimulatedBattery(charge: 92, pluggedIn: false)
+        var c = ChargeController()
+        var h = BatteryHistory()
+        var t = now.addingTimeInterval(-hours * 3600)
+        var minute = 0
+        while t <= now {
+            // Unplugged for the first 3 h of each 8 h block, plugged in otherwise.
+            b.pluggedIn = (minute / 60) % 8 >= 3
+            b.systemLoadW = 6 + 6 * abs(sin(Double(minute) / 47))
+            let s = b.snapshot(at: t)
+            b.apply(c.step(s, settings: settings, now: t, chargerHeldOff: b.chargerHeldOff))
+            h.record(s)
+            b.advance(seconds: 60)
+            t += 60
+            minute += 1
+        }
+        history = h
+        sim = b
+    }
+}
+
+/// Field-by-field decoding of the saved state: one field that no longer decodes (an older or newer
+/// version's shape) falls back to its default instead of discarding every saved setting and task.
+extension AppModel.Stored {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func field<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback }
+        settings = field(.settings, ChargeSettings())
+        controller = field(.controller, ChargeController())
+        tasks = field(.tasks, [])
+        taskLog = field(.taskLog, [])
+        catchUpMissed = field(.catchUpMissed, false)
+        updateInterval = field(.updateInterval, 5.0)
+        showPercentInMenuBar = field(.showPercentInMenuBar, true)
+        menuBarStyle = field(.menuBarStyle, MenuBarStyle.migrated(showPercent: showPercentInMenuBar))
+        popoverLayout = field(.popoverLayout, PopoverLayout())
+        simulation = field(.simulation, false)
+        simSpeed = field(.simSpeed, 60.0)
+        lowPowerRules = field(.lowPowerRules, LowPowerRules())
+    }
+}

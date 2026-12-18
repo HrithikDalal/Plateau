@@ -1,0 +1,191 @@
+import AppKit
+import SwiftUI
+
+/// Renders every screen to PNG from synthetic data (launch with --render-snapshots DIR).
+/// Used as a safe visual test: the model is in simulation-only mode, so no hardware is touched.
+@MainActor
+enum SnapshotRenderer {
+    static func renderAll(model: AppModel, to dir: String) {
+        let url = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+
+        var settings = ChargeSettings()
+        settings.chargeLimit = 80
+        settings.sailingEnabled = true
+        settings.sailingRange = 5
+        settings.heatProtectionEnabled = true
+        model.settings = settings
+        model.seedSyntheticHistory(hours: 30)
+        let start = Calendar.current.date(bySettingHour: 1, minute: 0, second: 0, of: Date().addingTimeInterval(86_400))!
+        model.addTask(Scheduler.monthlyCalibrationTemplate(start: start))
+        model.addTask(ScheduledTask(action: .topUp, start: start, rule: .weekly([2, 4, 6])))
+        model.taskLog = [ScheduleLogEntry(taskID: UUID(), action: .setChargeLimit(80), occurrence: Date().addingTimeInterval(-86_400),
+                                          ranAt: Date().addingTimeInterval(-86_390), outcome: "Done")]
+
+        // Popover in several states.
+        model.sim = SimulatedBattery(charge: 80.4, pluggedIn: true, temperatureC: 31)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-holding", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-holding-dark", to: url, dark: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-holding-busy", to: url, busy: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-holding-busy-dark", to: url, dark: true, busy: true)
+
+        // Keep awake on (simulation-only: no power assertion is created).
+        model.sleepControl.start(.hour1, now: Date().addingTimeInterval(-25 * 60))
+        model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-keep-awake", to: url)
+        model.lowPowerRules.enabled = true
+        render(DashboardPageSnapshot(page: .settings), model: model, width: 868, name: "page-settings-keep-awake", to: url)
+        model.lowPowerRules.enabled = false
+        model.sleepControl.stop()
+
+        // Popover layouts and the settings that choose them.
+        model.popoverLayout.apply(.minimalist)
+        render(PopoverView(), model: model, width: 348, name: "popover-layout-minimalist", to: url)
+        model.popoverLayout.apply(.powerUser)
+        render(PopoverView(), model: model, width: 348, name: "popover-layout-power-user", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-layout-power-user-dark", to: url, dark: true)
+        model.popoverLayout.move(.history, by: -3)
+        model.popoverLayout.setVisible(.keepAwake, false)
+        model.menuBarStyle = .iconAndPower
+        render(DashboardPageSnapshot(page: .settings), model: model, width: 868, name: "page-settings-popover-custom", to: url)
+        model.popoverLayout = PopoverLayout()
+        model.menuBarStyle = .iconAndPercent
+
+        model.sim = SimulatedBattery(charge: 52, pluggedIn: true, temperatureC: 33)
+        model.controller = ChargeController()
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-charging", to: url)
+
+        model.sim = SimulatedBattery(charge: 93, pluggedIn: true, temperatureC: 31)
+        model.controller = ChargeController()
+        model.tick(advanceSimulation: false)
+        model.startDischarge(to: 80)
+        // Two ticks: the simulator, like Mac16,7, reports the switched-off charger as unplugged from the second.
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-discharging", to: url)
+        render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-discharging", to: url)
+        model.stopDischarge()
+        model.lastActionMessage = nil
+
+        model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 39.5)
+        model.controller = ChargeController()
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-heat", to: url)
+
+        model.sim = SimulatedBattery(charge: 47, pluggedIn: true, temperatureC: 30)
+        model.controller = ChargeController()
+        model.controller.calibration = CalibrationRun(startedAt: Date().addingTimeInterval(-9000), lowTarget: 10)
+        model.controller.calibration?.phase = .dischargeToLow
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-calibrating", to: url)
+        for page in DashboardPage.allCases {
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(page.rawValue.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "&", with: "and"))", to: url)
+        }
+
+        // The honest matrix for the Mac Plateau was developed on, from its recorded read-only probe
+        // (fixture; no hardware is read here). Default policy, helper not installed.
+        model.previewProbe = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie, magsafeLED: true,
+                                           temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
+        render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-this-mac", to: url)
+        render(SchedulePage(initialRule: 3).padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
+               model: model, width: 868, name: "page-schedule-chosen-days", to: url)
+        // Synthetic battery above the limit: Plateau wants to hold, but this Mac can't pause charging.
+        model.controller = ChargeController()
+        model.sim = SimulatedBattery(charge: 85, pluggedIn: true, temperatureC: 26)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-this-mac", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-this-mac-dark", to: url, dark: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-this-mac-busy", to: url, busy: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-this-mac-busy-dark", to: url, dark: true, busy: true)
+        render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-this-mac", to: url)
+        // The same Mac with macOS's own Charge Limit at 80%, as found on 2026-12-17. Plateau's saved
+        // setting is deliberately different (60%) to show that macOS's number is the one in force.
+        model.previewMacOSLimit = 80
+        model.settings.chargeLimit = 60
+        model.controller = ChargeController()
+        model.sim = SimulatedBattery(charge: 80, pluggedIn: true, temperatureC: 26)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-macos-limit", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-macos-limit-dark", to: url, dark: true)
+        render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-macos-limit", to: url)
+        render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-macos-limit", to: url)
+        render(DashboardPageSnapshot(page: .calibration), model: model, width: 868, name: "page-calibration-macos-limit", to: url)
+        render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-macos-limit", to: url)
+        // The same, once `macOSChargeLimit` is enabled and Plateau has set 85% (pretend: no helper here).
+        model.previewMacOSLimitWritable = true
+        model.previewMacOSLimit = 85
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-macos-limit-settable", to: url)
+        render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-macos-limit-settable", to: url)
+        model.previewMacOSLimitWritable = false
+        model.previewMacOSLimit = nil
+        model.settings.chargeLimit = 80
+        model.previewProbe = nil
+
+        // Full window chrome (sidebar + detail) once.
+        model.controller = ChargeController()
+        model.sim = SimulatedBattery(charge: 78, pluggedIn: true, temperatureC: 31)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window", to: url)
+        print("Rendered snapshots to \(url.path)")
+    }
+
+    private static func render<V: View>(_ view: V, model: AppModel, width: CGFloat, height: CGFloat? = nil,
+                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false) {
+        // `busy` approximates the menu-bar window's translucency over a cluttered desktop: a striped,
+        // colourful backdrop under a regular material. The real window's blur isn't reproduced exactly.
+        let root = view.environment(model).frame(width: width, height: height)
+            .background {
+                if busy {
+                    // Off-screen capture doesn't draw materials, so approximate the menu-bar window:
+                    // the desktop blurred, under the window colour at about 72% opacity.
+                    ZStack { BusyBackdrop().blur(radius: 18); Color(nsColor: .windowBackgroundColor).opacity(0.72) }
+                } else {
+                    Color(nsColor: .windowBackgroundColor)
+                }
+            }
+        let host = NSHostingView(rootView: root)
+        let size = height.map { CGSize(width: width, height: $0) } ?? CGSize(width: width, height: max(100, host.fittingSize.height))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
+        window.orderOut(nil)
+    }
+}
+
+/// A dashboard page without the split-view chrome: the same PageShell the window uses.
+private struct DashboardPageSnapshot: View {
+    let page: DashboardPage
+    var body: some View { PageShell(page: page) }
+}
+
+/// A deliberately cluttered backdrop for contrast checks: saturated stripes and stray text.
+private struct BusyBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let colors: [Color] = [.red, .orange, .yellow, .green, .blue, .purple, .pink, .black, .white]
+            var i = 0
+            var x: CGFloat = -size.height
+            while x < size.width {
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
+                p.addLine(to: CGPoint(x: x + size.height + 26, y: 0)); p.addLine(to: CGPoint(x: x + 26, y: size.height))
+                ctx.fill(p, with: .color(colors[i % colors.count]))
+                x += 26; i += 1
+            }
+            for row in stride(from: 10.0, to: size.height, by: 60) {
+                ctx.draw(Text("Desktop clutter 12:34 Inbox (3)").font(.system(size: 22, weight: .bold)).foregroundStyle(.white),
+                         at: CGPoint(x: size.width / 2, y: row))
+            }
+        }
+    }
+}

@@ -1,0 +1,77 @@
+import Foundation
+import Darwin
+
+/// Small, shared pieces of the app↔helper socket: one newline-terminated JSON message each way.
+/// Used by both ends so they agree on framing, limits and error handling.
+public enum UnixSocket {
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        case pathTooLong(String)
+        case system(String, Int32)
+
+        public var description: String {
+            switch self {
+            case .pathTooLong(let p): return "Socket path too long: \(p)"
+            case .system(let call, let e): return "\(call) failed (\(String(cString: strerror(e))))"
+            }
+        }
+    }
+
+    /// Builds the address, refusing a path that doesn't fit (instead of silently cutting it short,
+    /// which would connect to or bind a different path).
+    public static func address(_ path: String) throws -> sockaddr_un {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        let capacity = MemoryLayout.size(ofValue: addr.sun_path)
+        guard !bytes.isEmpty, bytes.count < capacity else { throw Failure.pathTooLong(path) }
+        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+            for (i, b) in bytes.enumerated() { buf[i] = b }
+            buf[bytes.count] = 0
+        }
+        return addr
+    }
+
+    /// A write to a peer that has gone away returns EPIPE instead of killing the whole process with
+    /// SIGPIPE (which, in the helper, would skip its rollback handler). Returns false if the option
+    /// couldn't be set: macOS refuses it (EINVAL) once the peer has already hung up, so a caller must
+    /// then not write to that socket at all.
+    @discardableResult
+    public static func noSigPipe(_ fd: Int32) -> Bool {
+        var one: Int32 = 1
+        return setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0
+    }
+
+    public static func setTimeouts(_ fd: Int32, seconds: Int) {
+        var tv = timeval(tv_sec: seconds, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    /// Reads until a newline, end of stream, a timeout, or `limit` bytes.
+    public static func readMessage(_ fd: Int32, limit: Int) -> Data {
+        var data = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while data.count < limit {
+            let n = read(fd, &buf, min(buf.count, limit - data.count))
+            if n <= 0 { break }
+            data.append(buf, count: n)
+            if buf[..<n].contains(0x0A) { break }
+        }
+        return data
+    }
+
+    /// Writes all of `data` plus a newline. Returns false if the peer went away or timed out.
+    @discardableResult
+    public static func writeMessage(_ fd: Int32, _ data: Data) -> Bool {
+        var out = data
+        out.append(0x0A)
+        var sent = 0
+        while sent < out.count {
+            let n = out.withUnsafeBytes { write(fd, $0.baseAddress! + sent, out.count - sent) }
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { return false }
+            sent += n
+        }
+        return true
+    }
+}

@@ -1,0 +1,578 @@
+import Foundation
+import Darwin
+import Testing
+
+// App ↔ helper wiring, without hardware, root or the real socket path:
+//  * HelperLink: what the app sends and when, and what replies mean
+//  * HelperService: the daemon's decisions (watchdog, sleep, terminate, Low Power Mode) on a fake SMC
+//  * HelperSocketServer + HelperClient: a real Unix socket in a temp directory
+//  * AppModel driven end to end against HelperService, with a battery that reports "unplugged" while
+//    CHIE holds the charger off, as macOS did during the owner's verification runs.
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+private let dischargeState = AppliedState(allowCharging: true, adapterEnabled: false)
+
+private func reply(adapterEnabled: Bool, policy: WritePolicy = WritePolicy(adapterControl: true)) -> HelperResponse {
+    HelperResponse(ok: true, applied: AppliedState(adapterEnabled: adapterEnabled), policy: policy, policyNote: "test")
+}
+
+private func tempDir() -> String {
+    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-it-\(UUID().uuidString)").path
+    try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+    return d
+}
+
+private func makeController(_ smc: FakeSMC, policy: WritePolicy, level: BatteryLevel, dir: String,
+                            macOSLimit: MacOSLimitAccess? = nil) -> SMCController {
+    SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
+                  store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false),
+                  batteryPercent: { level.percent }, macOSLimit: macOSLimit)
+}
+
+final class BatteryLevel { var percent: Int? = 80 }
+
+// MARK: - HelperLink (pure)
+
+@Suite("Helper link: what the app sends and believes")
+struct HelperLinkTests {
+    @Test func sendsNothingUntilConnected() {
+        var link = HelperLink()
+        #expect(link.stateToSend(dischargeState, now: t0) == nil)
+        link.absorb(reply(adapterEnabled: true), now: t0)
+        #expect(link.connection == .connected)
+        #expect(link.stateToSend(dischargeState, now: t0) == dischargeState)
+    }
+
+    @Test func sendsOnChangeAndEveryThirtySeconds() {
+        var link = HelperLink()
+        link.absorb(reply(adapterEnabled: true), now: t0)
+        #expect(link.stateToSend(.safeDefault, now: t0) != nil)
+        #expect(link.stateToSend(.safeDefault, now: t0 + 10) == nil)
+        #expect(link.stateToSend(.safeDefault, now: t0 + 29.9) == nil)
+        #expect(link.stateToSend(.safeDefault, now: t0 + 30) != nil)   // heartbeat
+        #expect(link.stateToSend(dischargeState, now: t0 + 31) != nil)  // change
+    }
+
+    @Test func heldOffOnlyWhenTheHelperConfirmsIt() {
+        var link = HelperLink()
+        link.absorb(reply(adapterEnabled: true), now: t0)
+        _ = link.stateToSend(dischargeState, now: t0)
+        #expect(!link.chargerHeldOff(now: t0))            // requested is not confirmed
+        link.absorb(reply(adapterEnabled: false), now: t0)
+        #expect(link.chargerHeldOff(now: t0 + 1))
+        link.absorb(reply(adapterEnabled: true), now: t0 + 2)
+        #expect(!link.chargerHeldOff(now: t0 + 2))
+    }
+
+    @Test func oneFailedReplyKeepsTheConfirmationUntilTheWatchdogWindow() {
+        var link = HelperLink()
+        link.absorb(reply(adapterEnabled: false), now: t0)
+        link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.connection == .error("timed out"))
+        #expect(link.policy == .disabled)
+        #expect(link.chargerHeldOff(now: t0 + 60))
+        #expect(!link.chargerHeldOff(now: t0 + HelperIPC.heartbeatTimeout))
+        // Reconnected: the same state is sent again at once, not after the heartbeat interval.
+        link.absorb(reply(adapterEnabled: false), now: t0 + 61)
+        #expect(link.stateToSend(dischargeState, now: t0 + 61) == dischargeState)
+    }
+
+    @Test func sleepWakeAndHandBackForgetTheConfirmation() {
+        for step in [0, 1, 2] {
+            var link = HelperLink()
+            link.absorb(reply(adapterEnabled: false), now: t0)
+            _ = link.stateToSend(dischargeState, now: t0)
+            switch step {
+            case 0: link.willSleep()
+            case 1: link.didWake()
+            default: link.handBack()
+            }
+            #expect(!link.chargerHeldOff(now: t0 + 1))
+            #expect(link.stateToSend(dischargeState, now: t0 + 1) == dischargeState)
+        }
+    }
+
+    @Test func notInstalledResetsEverything() {
+        var link = HelperLink()
+        link.absorb(reply(adapterEnabled: false), now: t0)
+        link.markNotInstalled()
+        #expect(link.connection == .notInstalled && link.policy == .disabled)
+        #expect(link.policyNote == HelperLink.notInstalledNote)
+        #expect(!link.chargerHeldOff(now: t0))
+    }
+}
+
+// MARK: - HelperService (daemon decisions)
+
+@Suite("Helper service: watchdog, sleep and shutdown on a fake SMC")
+struct HelperServiceTests {
+    let dir = tempDir()
+
+    func make(_ smc: FakeSMC, policy: WritePolicy = WritePolicy(adapterControl: true), level: BatteryLevel = BatteryLevel(),
+              pmset: @escaping (Bool) throws -> Int32 = { _ in Issue.record("pmset must not run"); return 1 }) -> HelperService {
+        HelperService(controller: makeController(smc, policy: policy, level: level, dir: dir), now: t0, setLowPowerMode: pmset)
+    }
+
+    @Test func heartbeatLostRestoresTheChargerAfterNinetySeconds() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        let r = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
+        #expect(r.ok && r.applied?.adapterEnabled == false)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+        #expect(s.watchdogTick(now: t0 + 89).isEmpty)
+        #expect(s.watchdogTick(now: t0 + 91) == [.heartbeatLost])
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        #expect(s.watchdogTick(now: t0 + 106).isEmpty)   // acts once
+    }
+
+    @Test func anyRequestCountsAsContact() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        _ = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
+        _ = s.process(HelperRequest(command: .status), now: t0 + 60)
+        #expect(s.watchdogTick(now: t0 + 120).isEmpty)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    @Test func refusedApplyIsForgottenAndWritesNothing() {
+        let smc = FakeSMC.thisMac()
+        let level = BatteryLevel()
+        let s = make(smc, level: level)
+        // A standing request that would survive the app going away ("keep limit when app is closed").
+        let held = AppliedState(allowCharging: false, adapterEnabled: true, led: .system, holdOnDisconnect: true)
+        #expect(s.process(HelperRequest(command: .apply, state: held), now: t0).ok)
+        #expect(s.requested == held)
+        level.percent = 4
+        let r = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
+        #expect(!r.ok)
+        #expect(r.error?.contains("floor") == true)
+        #expect(s.requested == .safeDefault)
+        #expect(smc.writes.filter { $0.key == "CHIE" && $0.bytes != [0x00] }.isEmpty)
+    }
+
+    @Test func policyOffMeansNoWriteAndAnHonestReply() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc, policy: .disabled)
+        let r = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
+        #expect(r.ok && r.applied?.adapterEnabled == true)
+        #expect(r.refused?.isEmpty == false)
+        #expect(smc.writes.isEmpty)
+    }
+
+    @Test func sleepAndTerminateSwitchTheChargerBackOn() {
+        for path in ["sleep", "terminate"] {
+            let smc = FakeSMC.thisMac()
+            let s = make(smc)
+            _ = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
+            if path == "sleep" { s.willSleep() } else { s.terminate(why: "signal 15") }
+            #expect(smc.keys["CHIE"]!.bytes == [0x00], "\(path)")
+        }
+    }
+
+    @Test func lowPowerModeGoesOnlyThroughTheInjectedRunnerAndOnlyWhenAllowed() {
+        var calls: [Bool] = []
+        let off = make(FakeSMC.thisMac(), policy: .disabled, pmset: { calls.append($0); return 0 })
+        #expect(!off.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0).ok)
+        #expect(calls.isEmpty)
+        let on = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { calls.append($0); return 0 })
+        let r = on.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0)
+        #expect(r.ok && r.policy?.lowPowerMode == true)
+        #expect(calls == [true])
+        let failing = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _ in 1 })
+        #expect(failing.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0).error == "pmset exited 1")
+    }
+
+    @Test func secondUserCannotChangeWhatTheFirstUserHolds() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0).ok)
+        #expect(s.holder == 501)
+        // Another logged-in user's Plateau: may read, may not change.
+        let other = s.process(HelperRequest(command: .apply, state: .safeDefault), from: 502, now: t0 + 5)
+        #expect(!other.ok && other.error == HelperService.otherUserInControl)
+        #expect(other.applied?.adapterEnabled == false)
+        #expect(s.process(HelperRequest(command: .status), from: 502, now: t0 + 6).ok)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+        // The holder's own heartbeat keeps control.
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 30).ok)
+    }
+
+    @Test func anUnidentifiedCallerCannotChangeWhatAUserHolds() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        _ = s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0)
+        let r = s.process(HelperRequest(command: .apply, state: .safeDefault), from: nil, now: t0 + 1)
+        #expect(!r.ok && r.error == HelperService.otherUserInControl)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    @Test func otherUsersTrafficDoesNotKeepAVanishedHolderAlive() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        _ = s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0)
+        for t in stride(from: 10.0, through: 90, by: 10) {
+            _ = s.process(HelperRequest(command: .status), from: 502, now: t0 + t)
+        }
+        // 501's app went quiet: the watchdog restores the charger despite 502's requests.
+        #expect(s.watchdogTick(now: t0 + 91) == [.heartbeatLost])
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        #expect(s.holder == nil)
+        // Now the other user may take over.
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 502, now: t0 + 110).ok)
+        #expect(s.holder == 502)
+    }
+
+    @Test func anyUserMayResetAndControlIsReleasedAtDefaults() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        _ = s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0)
+        #expect(s.process(HelperRequest(command: .reset), from: 502, now: t0 + 1).ok)
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && s.holder == nil)
+        // Back at defaults, nobody holds anything: 502 may act.
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 502, now: t0 + 2).ok)
+        #expect(s.process(HelperRequest(command: .apply, state: .safeDefault), from: 502, now: t0 + 3).ok)
+        #expect(s.holder == nil)
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 4).ok)
+    }
+
+    @Test func aLapsedHolderIsUndoneBeforeAnotherUsersRequestIsHandled() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        _ = s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0)
+        smc.writes.removeAll()
+        // Before the watchdog's next run, another user's status arrives: 501's discharge is undone first.
+        let r = s.process(HelperRequest(command: .status), from: 502, now: t0 + 91)
+        #expect(r.applied?.adapterEnabled == true)
+        #expect(smc.writes.map(\.bytes) == [[0x00]])
+        #expect(s.holder == nil)
+        #expect(s.watchdogTick(now: t0 + 95).isEmpty)
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 502, now: t0 + 96).ok)
+        #expect(s.holder == 502)
+    }
+
+    @Test func noSMCMeansEveryRequestFailsSafely() {
+        let s = HelperService(controller: nil, now: t0, setLowPowerMode: { _ in 1 })
+        #expect(!s.process(HelperRequest(command: .apply, state: dischargeState), now: t0).ok)
+        #expect(s.watchdogTick(now: t0 + 500).isEmpty)
+    }
+}
+
+// MARK: - Socket transport
+
+@Suite("Helper socket: a real Unix socket in a temp directory")
+struct HelperSocketTests {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("p\(UUID().uuidString.prefix(8)).sock").path
+
+    func startServer(authorize: @escaping (uid_t?) -> Bool = { _ in true },
+                     handle: @escaping (HelperRequest, uid_t?) -> HelperResponse) throws -> HelperSocketServer {
+        let server = HelperSocketServer(path: path, mode: 0o600, authorize: authorize, handle: handle)
+        try server.bind()
+        Thread { server.serve() }.start()
+        return server
+    }
+
+    @Test func roundTripReachesTheServiceAndTheFakeSMC() throws {
+        let smc = FakeSMC.thisMac()
+        let service = HelperService(controller: makeController(smc, policy: WritePolicy(adapterControl: true), level: BatteryLevel(), dir: tempDir()),
+                                    now: Date(), setLowPowerMode: { _ in 1 })
+        let lock = NSLock()
+        let server = try startServer { req, uid in
+            lock.lock(); defer { lock.unlock() }
+            #expect(uid == getuid())   // the server passes on the caller's real user ID
+            return service.process(req, from: uid, now: Date())
+        }
+        defer { server.stop() }
+        let r = try HelperClient.send(HelperRequest(command: .apply, state: dischargeState), socketPath: path)
+        #expect(r.ok && r.applied?.adapterEnabled == false && r.policy?.adapterControl == true)
+        lock.lock(); #expect(smc.keys["CHIE"]!.bytes == [0x08]); lock.unlock()
+        let back = try HelperClient.send(HelperRequest(command: .reset), socketPath: path)
+        #expect(back.applied?.adapterEnabled == true)
+    }
+
+    @Test func unauthorisedCallerIsRefusedBeforeAnythingIsRead() throws {
+        let calls = NSLock(), counter = Counter()
+        let server = try startServer(authorize: { _ in false }) { _, _ in calls.lock(); counter.n += 1; calls.unlock(); return HelperResponse(ok: true) }
+        defer { server.stop() }
+        let r = try HelperClient.send(HelperRequest(command: .apply, state: dischargeState), socketPath: path)
+        #expect(!r.ok && r.error == HelperError.forbidden.description)
+        calls.lock(); #expect(counter.n == 0); calls.unlock()
+    }
+
+    @Test func aSilentClientDoesNotHoldUpOthers() throws {
+        let server = try startServer { _, _ in HelperResponse(ok: true) }
+        defer { server.stop() }
+        // Connect and say nothing.
+        let silent = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(silent) }
+        var addr = try UnixSocket.address(path)
+        let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(silent, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        #expect(ok == 0)
+        let started = Date()
+        let r = try HelperClient.send(HelperRequest(command: .status), socketPath: path, timeout: 2)
+        #expect(r.ok)
+        #expect(Date().timeIntervalSince(started) < 1.0)
+    }
+
+    @Test func malformedRequestGetsAnErrorReply() throws {
+        let server = try startServer { _, _ in HelperResponse(ok: true) }
+        defer { server.stop() }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        UnixSocket.setTimeouts(fd, seconds: 2)
+        var addr = try UnixSocket.address(path)
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        UnixSocket.writeMessage(fd, Data("{\"command\":\"writeAnyKey\"}".utf8))
+        let resp = try JSONDecoder().decode(HelperResponse.self, from: UnixSocket.readMessage(fd, limit: 65_536))
+        #expect(!resp.ok && resp.error == "Malformed request")
+    }
+
+    @Test func stoppedServerRemovesItsSocket() throws {
+        let server = try startServer { _, _ in HelperResponse(ok: true) }
+        server.stop()
+        // serve() closes and unlinks on its own thread; give it a moment.
+        for _ in 0..<50 where FileManager.default.fileExists(atPath: path) { usleep(10_000) }
+        #expect(!HelperClient.isInstalled(socketPath: path))
+        #expect(throws: HelperClient.ClientError.notInstalled) { try HelperClient.send(HelperRequest(command: .status), socketPath: path) }
+    }
+
+    @Test func writingToAVanishedPeerFailsInsteadOfKillingTheProcess() {
+        var fds: [Int32] = [-1, -1]
+        let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)   // not inside #expect: it would get a copy of fds
+        #expect(made == 0 && fds[0] > 2 && fds[1] > 2)
+        guard made == 0, fds[0] > 2 else { return }
+        // Set before the peer goes: macOS refuses the option afterwards (checked below).
+        #expect(UnixSocket.noSigPipe(fds[0]))
+        close(fds[1])
+        // Without SO_NOSIGPIPE this write would raise SIGPIPE and end the test run.
+        #expect(!UnixSocket.writeMessage(fds[0], Data("x".utf8)))
+        close(fds[0])
+    }
+
+    @Test func protectionCannotBeAddedAfterThePeerHungUp() {
+        var fds: [Int32] = [-1, -1]
+        let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
+        guard made == 0, fds[0] > 2 else { Issue.record("socketpair failed"); return }
+        close(fds[1])
+        // The server relies on this result to drop such a caller without writing to it.
+        #expect(!UnixSocket.noSigPipe(fds[0]))
+        close(fds[0])
+    }
+
+    @Test func noUserIDMeansNoAccess() {
+        #expect(!PeerAuth.isAuthorized(nil))
+        #expect(PeerAuth.isAuthorized(uid_t(0)))
+        #expect(!PeerAuth.isAuthorized(uid: 4_294_967_294))   // nobody (-2)
+    }
+
+    @Test func overlongPathIsRefusedNotTruncated() {
+        #expect(throws: UnixSocket.Failure.self) { try UnixSocket.address("/tmp/" + String(repeating: "a", count: 200)) }
+        #expect(throws: UnixSocket.Failure.self) { try UnixSocket.address("") }
+    }
+}
+
+final class Counter { var n = 0 }
+
+// MARK: - AppModel ↔ helper, end to end
+
+/// A Mac in memory: fake SMC, the helper's real decision code, a clock, and a battery that reports
+/// "unplugged" while CHIE holds the charger off.
+@MainActor
+final class FakeMac {
+    let smc = FakeSMC.thisMac()
+    let level = BatteryLevel()
+    var cablePluggedIn = true
+    var now = t0
+    var installed = true
+    /// While true, every send fails as if the helper weren't answering.
+    var helperDown = false
+    var sent: [HelperRequest.Command] = []
+    var watchdogActions: [HelperService.WatchdogAction] = []
+    let service: HelperService
+    private var lastWatchdog = t0
+
+    init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
+        service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
+                                now: t0, setLowPowerMode: { _ in Issue.record("pmset must not run"); return 1 })
+    }
+
+    var chargerOff: Bool { smc.keys["CHIE"]!.bytes != [0x00] }
+
+    var hooks: AppHooks {
+        AppHooks(probe: HardwareProber.probe(smc: smc),
+                 readBattery: { [unowned self] at in
+                     BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
+                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: false) },
+                 helperInstalled: { [unowned self] in installed },
+                 sendToHelper: { [unowned self] req, done in
+                     sent.append(req.command)
+                     if helperDown { done(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED))); return }
+                     done(.success(service.process(req, now: now)))
+                 },
+                 now: { [unowned self] in now })
+    }
+
+    /// Advances the clock, running the daemon's 15 s watchdog on schedule and the app's tick.
+    func run(_ seconds: TimeInterval, every step: TimeInterval = 5, model: AppModel, check: (() -> Void)? = nil) {
+        let end = now + seconds
+        while now < end {
+            now += step
+            while now.timeIntervalSince(lastWatchdog) >= 15 {
+                lastWatchdog += 15
+                watchdogActions += service.watchdogTick(now: lastWatchdog)
+            }
+            model.tick()
+            check?()
+        }
+    }
+}
+
+@Suite("App ↔ helper wiring, end to end")
+@MainActor
+struct AppHelperWiringTests {
+    func start(_ mac: FakeMac) -> AppModel {
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        return model
+    }
+
+    @Test func macOSsLimitIsReadAtMostOnceAMinuteAndShown() {
+        let mac = FakeMac()
+        var reads = 0
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { reads += 1; return SystemChargeLimit.parse(battlimitTwoEntries) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        #expect(reads == 1)
+        #expect(model.macOSLimit == 80)
+        #expect(model.feature("Charge limit")?.state == .byMacOS)
+        mac.run(55, model: model)
+        #expect(reads == 1, "not re-read within a minute")
+        mac.run(10, model: model)
+        #expect(reads == 2)
+        model.simulation = true
+        #expect(model.macOSLimit == nil, "the simulator never shows the real Mac's limit")
+    }
+
+    @Test func dischargeRunsWhileMacOSSaysUnpluggedThenStopsAtTarget() {
+        let mac = FakeMac()
+        let model = start(mac)
+        #expect(model.helper == .connected && model.policy.adapterControl)
+        model.startDischarge(to: 77)
+        #expect(mac.chargerOff)
+        mac.run(60, model: model) {
+            #expect(model.controller.manualDischargeTarget == 77)
+            #expect(model.chargerHeldOff && model.effectivelyPluggedIn)
+        }
+        #expect(mac.chargerOff)
+        mac.level.percent = 77
+        mac.run(5, model: model)
+        #expect(!mac.chargerOff)
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(mac.watchdogActions.isEmpty)
+    }
+
+    @Test func heartbeatKeepsTheHelperFromStepping_inAtTheSlowestTickRate() {
+        for step in [2.0, 5.0, 20.0] {
+            let mac = FakeMac()
+            let model = start(mac)
+            model.startDischarge(to: 50)
+            mac.run(600, every: step, model: model)
+            #expect(mac.watchdogActions.isEmpty, "tick every \(step) s")
+            #expect(mac.chargerOff, "tick every \(step) s")
+        }
+    }
+
+    @Test func oneDroppedReplyDoesNotCancelTheDischarge() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.run(25, model: model)
+        mac.helperDown = true
+        mac.run(15, model: model)               // the heartbeat and a status check fail
+        #expect(model.helper != .connected)
+        #expect(model.controller.manualDischargeTarget == 77)
+        mac.helperDown = false
+        mac.run(40, model: model)               // next status check reconnects
+        #expect(model.helper == .connected)
+        #expect(model.controller.manualDischargeTarget == 77)
+        #expect(mac.chargerOff && mac.watchdogActions.isEmpty)
+    }
+
+    @Test func helperSilentPastTheWatchdogEndsInTheChargerOn() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.helperDown = true
+        mac.run(120, model: model)
+        #expect(mac.watchdogActions == [.heartbeatLost])
+        #expect(!mac.chargerOff)
+        #expect(!model.chargerHeldOff)
+    }
+
+    @Test func sleepPausesTheDischargeAndWakeResumesIt() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        model.systemWillSleep()
+        mac.service.willSleep()
+        #expect(!mac.chargerOff)
+        #expect(model.controller.manualDischargeTarget == 77)   // paused, not cancelled
+        mac.now += 3600
+        model.systemDidWake()
+        #expect(model.controller.manualDischargeTarget == 77)
+        #expect(mac.chargerOff)                                 // resumed after wake
+    }
+
+    @Test func quittingSwitchesTheChargerBackOn() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        #expect(mac.chargerOff)
+        model.shutdown()
+        #expect(!mac.chargerOff)
+    }
+
+    @Test func switchingToTheSimulatorHandsTheHardwareBack() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        #expect(mac.chargerOff)
+        model.simulation = true
+        #expect(!mac.chargerOff)
+        #expect(mac.sent.last == .reset)
+    }
+
+    @Test func policyOffMeansNothingIsWrittenAndTheUISaysSo() {
+        let mac = FakeMac(policy: .disabled)
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.run(30, model: model)
+        #expect(mac.smc.writes.isEmpty)
+        #expect(!model.chargerHeldOff && !model.isEnforced)
+        #expect(model.notices.contains { $0.contains("disabled until it's verified") })
+    }
+
+    @Test func noHelperMeansNoTrafficAndAPlainNotice() {
+        let mac = FakeMac()
+        mac.installed = false
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.run(60, model: model)
+        #expect(mac.sent.isEmpty && mac.smc.writes.isEmpty)
+        #expect(model.helper == .notInstalled)
+        #expect(model.notices.contains { $0.contains("helper") })
+    }
+
+    @Test func aRealUnplugAfterTheConfirmationExpiresEndsTheDischarge() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.helperDown = true
+        mac.cablePluggedIn = false
+        mac.run(120, model: model)
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(!mac.chargerOff)
+    }
+}
