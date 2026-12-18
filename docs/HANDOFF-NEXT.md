@@ -193,7 +193,7 @@ hardware or any setting.
 
 | Check | Result |
 |---|---|
-| Synthetic tests | 292 pass in 39 suites; 5 more runs of an earlier build (291 tests), all pass |
+| Synthetic tests | 292 pass in 39 suites; 5 more runs of the same binary, all pass |
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
 | Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4 (after adding a hot-battery test); each caught by at least one test |
