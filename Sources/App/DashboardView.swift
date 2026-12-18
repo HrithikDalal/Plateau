@@ -52,7 +52,7 @@ struct PageShell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary)
-            model.modeBanner
+            ModeBannerView()
             NoticeBox(lines: model.notices)
             switch page {
             case .overview: OverviewPage()
@@ -71,11 +71,18 @@ struct PageShell: View {
     }
 }
 
+/// Which dashboard page shows. Shared so the popover and ⌘, can open the window on a given page.
+@Observable
+@MainActor
+final class DashboardNavigation {
+    static let shared = DashboardNavigation()
+    var page: DashboardPage = .overview
+}
+
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
-    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
-    private let _page = State<DashboardPage>(initialValue: .overview)
-    private var page: DashboardPage { get { _page.wrappedValue } nonmutating set { _page.wrappedValue = newValue } }
+    private var nav: DashboardNavigation { DashboardNavigation.shared }
+    private var page: DashboardPage { get { nav.page } nonmutating set { nav.page = newValue } }
 
     var body: some View {
         NavigationSplitView {
@@ -122,7 +129,8 @@ struct OverviewPage: View {
                         }
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      sailingFloor: model.settings.sailingEnabled && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
-                                     color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit) { model.setLimit($0) }
+                                     color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                                     range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
                         Text(model.reasonLine).font(TypeScale.body).foregroundStyle(.secondary)
@@ -133,7 +141,7 @@ struct OverviewPage: View {
                     Surface {
                         PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
                     }
-                    Text("Battery power is voltage times current. The Mac's draw comes from SMC telemetry; a per-component breakdown isn't available.")
+                    Text("Battery power is voltage times current. The Mac's draw comes from a read-only sensor; a breakdown by component isn't available.")
                         .font(TypeScale.footnote).foregroundStyle(.secondary)
                 }
 
@@ -169,6 +177,8 @@ struct OverviewPage: View {
 /// Shared chart styling: one line weight, semantic colour, quiet axes.
 enum ChartStyle {
     static let line = StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+    /// A measurement with no state of its own (temperature, power, capacity): ink, not a status colour.
+    static let neutral = Color.primary.opacity(0.75)
 }
 
 struct LevelChart: View {

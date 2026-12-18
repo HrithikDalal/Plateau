@@ -16,12 +16,14 @@ enum Theme {
     static let meadow = Color(red: 0.306, green: 0.624, blue: 0.353)
     /// Discharging (spending stored energy).                              #C98A2B
     static let ochre = Color(red: 0.788, green: 0.541, blue: 0.169)
-    /// Heat; not supported on this Mac.                                   #C8553D
+    /// Heat (too warm, the heat threshold). Nothing else.                  #C8553D
     static let ember = Color(red: 0.784, green: 0.333, blue: 0.239)
     /// Calibration; simulation.                                           #6B5FD3
     static let dusk = Color(red: 0.420, green: 0.373, blue: 0.827)
     /// On battery; idle; inactive or not enforced.                        #6E7B88
     static let slate = Color(red: 0.431, green: 0.482, blue: 0.533)
+    /// Unavailable: Plateau has no verified way to do it on this Mac.     #8A7968
+    static let stone = Color(red: 0.541, green: 0.475, blue: 0.408)
 
     /// Text and icon version of a palette colour: darker in light mode, lighter in dark mode, so labels
     /// on tinted or translucent backgrounds stay readable (about 4.5:1 or better on white/near-black).
@@ -31,6 +33,13 @@ enum Theme {
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return (dark ? base.blended(withFraction: 0.35, of: .white) : base.blended(withFraction: 0.38, of: .black)) ?? base
         })
+    }
+
+    /// Fill behind white text (primary buttons, the selected segment): the palette colour darkened in
+    /// both appearances, so white text keeps at least 4.5:1 (5.4:1 or better for every token).
+    static func strong(_ c: Color) -> Color {
+        let base = NSColor(c).usingColorSpace(.sRGB) ?? .gray
+        return Color(nsColor: base.blended(withFraction: 0.3, of: .black) ?? base)
     }
 
     /// Fill for instrument surfaces: close to the window colour, so it reads cleanly over the
@@ -67,7 +76,7 @@ enum Theme {
         case .works: return meadow
         case .approximate, .byMacOS: return meadow
         case .needsHelper, .writeDisabled, .notImplemented: return slate
-        case .unsupported: return ember
+        case .unsupported: return stone
         }
     }
 
@@ -77,6 +86,9 @@ enum Theme {
     }
 
     static func title(_ state: FeatureState) -> String { state.displayTitle }
+
+    /// A symbol for states that colour alone shouldn't carry: "no verified way here" gets a no-entry sign.
+    static func symbol(_ state: FeatureState) -> String? { state == .unsupported ? "nosign" : nil }
 
     /// Possible but switched off → drawn dashed.
     static func isDashed(_ state: FeatureState) -> Bool { state == .needsHelper || state == .writeDisabled }
@@ -138,4 +150,9 @@ func formatDuration(_ minutes: Int) -> String {
 func formatWatts(_ w: Double?) -> String {
     guard let w else { return "–" }
     return String(format: abs(w) < 10 ? "%.1f W" : "%.0f W", w)
+}
+
+/// The one way a date and time is written in Plateau's text: "Sat 19 Dec, 01:00" (locale order).
+func formatDateTime(_ d: Date) -> String {
+    d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
 }

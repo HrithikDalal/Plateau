@@ -6,7 +6,7 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
 
 ## The seven rules
 
-1. **One bold element.** The gauge (`PlateauGauge`) is a bar with one labelled target tick at the limit ("Limit 80%"; dashed and "not enforced" when Plateau can't hold it). Sailing is stated in words, not drawn, so the bar carries one mark. It appears in the popover and on the Overview page and nowhere else.
+1. **One bold element.** The gauge (`PlateauGauge`) is a bar with one labelled target tick at the limit ("Limit 80%"; the tick is dashed when Plateau can't hold it, and the notice says why). The tick is always drawn in the primary ink so it stays visible on any fill. Sailing is stated in words, not drawn, so the bar carries one mark. It appears in the popover and on the Overview page and nowhere else. Dragging along it sets the limit; a plain click does nothing (a 4 pt drag threshold). Drag and VoiceOver offer only the limits that can be set in that state: 80–100% in steps of 5 when the limit is macOS's own, otherwise Plateau's range.
 2. **Solid means real, dashed means not happening.** A solid line, fill or label is a fact: power is flowing, the feature works, the task ran. A dashed one is intent that isn't being carried out, or something possible here but switched off: the mesa when the limit isn't enforced, the "Not enforced" chip, a power-flow leg with no current, an unavailable button, a calibration step not reached yet, an "Off until checked" badge.
 3. **Surfaces are for live instruments only.** The readout, gauge, power flow, calibration progress and charts sit on a tinted `Surface`. Settings, values and lists sit flat on the page, separated by `Hairline`s under a `PageSection` heading. There are no cards around settings.
 4. **Colour always means a state.** No colour is used for decoration.
@@ -16,13 +16,16 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
    | `plateau` | #1F8A84 | Holding at the limit, sailing, the app's own controls |
    | `meadow` | #4E9F5A | Charging, a feature that works (fully or approximately), a task that ran |
    | `ochre` | #C98A2B | Discharging, battery power |
-   | `ember` | #C8553D | Heat; a feature Plateau has no documented, verified way to do on this Mac (other software may still manage it) |
+   | `ember` | #C8553D | Heat only: "Too warm", the heat threshold |
    | `dusk` | #6B5FD3 | Calibration, simulation, preview |
    | `slate` | #6E7B88 | On battery, idle, not enforced, switched off (dashed), not built yet (solid), the Mac's own draw |
+   | `stone` | #8A7968 | Unavailable: Plateau has no documented, verified way to do it on this Mac (other software may still manage it). Always with a no-entry sign, so colour isn't the only cue |
+
+   Charts follow the same rule. A measurement with no state of its own (temperature, power, maximum capacity) is drawn in neutral ink (`ChartStyle.neutral`). Status colours appear only where they mean their state: the battery's power is shaded meadow where it charges and ochre where it powers the Mac, the heat threshold is an ember dashed line (only where heat protection can run), and the charge level stays plateau.
 
 5. **Two type voices on one scale.** Numbers use SF Pro Rounded with monospaced digits (`display` 56, `readout` 40, `value` 17, `smallValue` 13). Words use SF Pro Text (`title` 22, `heading` 13, `body` 13, `caption` 12, `footnote` 11, plus `label` 11 and `button` 12 for text on controls). Code and SMC keys use `code`.
-6. **One button style.** `.plateauButton(.primary | .secondary | .quiet, tint:)` covers every button, `ActionTile` and the `Segmented` choice control. The tint follows rule 4: Discharge is ochre, Top Up meadow, Calibrate dusk. One named exception: `KeepAwakeMenu`, a borderless menu whose label *is* the current state ("Off", "Awake, 25 min left"), in the button typeface and the plateau tint. Use it only where the control and its state are the same words.
-7. **Plain words.** Sentence case and no all-caps labels. Each fact gets its own line, with no "A · B · C" strings and no "Label: value" run-ons. Say "charger", never "adapter". A feature keeps one name: the Hardware page uses the section or setting name from Charge Control (Discharge covers both "Automatic discharge" and "Discharge now"). Saved and IPC raw values never change; display names come from `Theme.title(_:)`.
+6. **One button style.** `.plateauButton(.primary | .secondary | .quiet, tint:)` covers every button, `ActionTile` and the `Segmented` choice control (its selected option is `.primary`, so the choice is clear at a glance). A primary button's fill is `Theme.strong(tint)`, the tint darkened 30% in both appearances, so its white text is at least 5.4:1 for every token. The tint follows rule 4: Discharge is ochre, Top up meadow, Calibrate dusk. An unavailable `ActionTile` is dashed and carries a short caption saying why, in the feature badge's words ("Off until checked", "No verified way here") or a plain instruction ("Plug in first"); the full reason is the tooltip and the VoiceOver hint. One named exception: `KeepAwakeMenu`, a borderless menu whose label *is* the current state ("Off", "Awake, 25 min left"), in the button typeface and the plateau tint. Use it only where the control and its state are the same words.
+7. **Plain words.** Sentence case and no all-caps labels; that includes "Top up". An action keeps its name through its flow: Discharge / Stop discharge, Top up / Stop top up, Calibrate / Stop calibration, the same on tiles, page buttons and schedule tasks. Battery values use one name everywhere: Maximum capacity, Cycle count, Temperature, Gauge reading. Dates and times in text use `formatDateTime` ("Sat 19 Dec, 01:00"). Hardware & Safety explains each feature in plain words and puts key names and mechanisms on a second, monospaced line. Each fact gets its own line, with no "A · B · C" strings and no "Label: value" run-ons. Say "charger", never "adapter". A feature keeps one name: the Hardware page uses the section or setting name from Charge Control (Discharge covers both "Automatic discharge" and "Discharge now"). Saved and IPC raw values never change; display names come from `Theme.title(_:)`.
 
 ## Spacing and shape
 
@@ -32,6 +35,10 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
 - Text and icons in a palette colour use `Theme.ink(_:)`, a darker (light mode) or lighter (dark mode) version, for readable contrast on tints and translucent backgrounds. Small text is never tertiary grey: captions are 12 pt and footnotes 11 pt in secondary.
 - Surfaces, notices, banners and unavailable tiles sit on `Theme.surfaceFill`, close to the window colour, so they read cleanly over the translucent menu-bar window.
 - Every page uses the same `PageShell`: title, a one-sentence summary, the mode banner, then any not-enforced notices.
+- **Say a limitation once.** The notice is where "why Plateau can't do this" is explained. The other places stay quiet: the status chip reads "Not enforced", the gauge tick is dashed (its label is just "Limit 80%"), the reason line under the gauge says what the battery is really doing ("Above the 80% limit, not charging"), and unavailable tiles carry a few words. The Monitoring only banner states the mode, not each missing feature.
+- A switch for a feature that can't run here shows **off** (and disabled), whatever is saved; the saved setting is kept for when the feature becomes available.
+- Every control has an accessibility name: switches, steppers and sliders get a real title with `.labelsHidden()` where the row already shows it as text.
+- The popover is at most 640 pt tall. The banner and footer stay put; the middle scrolls, with a faded lower edge and a hairline above the footer when there's more below. The footer has ⌘, (opens Settings) and ⌘Q (quit); the dashboard window has the same two as menu commands.
 
 ## Where each piece is used
 
@@ -53,4 +60,6 @@ The screenshots in `docs/screenshots` come from SwiftUI's off-screen renderer, a
 - Switches show the knob in the right position but without the `plateau` tint.
 - The selected sidebar row comes out as a solid black bar. If the live window does the same, replace the `List` selection with custom rows drawn from these tokens.
 - The live window shows the page name in both the toolbar (`navigationTitle`) and the page header, which may read as doubled.
+- The `*-monitoring-only` images are the state this Mac runs in today (macOS's Charge Limit at 80%, helper not installed). They come from the recorded probe fixture with pretend readings, drawn as normal mode would draw them (a renderer-only switch, `plateauRenderAsNormalMode`); the app itself never draws a preview without its "Preview of this Mac" banner. Every page also has a `-dark` render.
+- The popover renders are capped at 640 pt like the real one, so they show only what's above the fold.
 - Off-screen capture draws neither materials nor blur. The `popover-*-busy` images put a striped backdrop under the window colour at 72% opacity with no blur, which is harsher than the real menu-bar window. Use them as a worst case; the real check is item 5 of `docs/hands-on-check.md`.

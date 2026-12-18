@@ -3,8 +3,10 @@ import SwiftUI
 // MARK: - The plateau gauge (the one bold element)
 
 /// Battery level as a bar with a labelled target tick at the charge limit. When Plateau's intent isn't
-/// enforced, the tick is dashed and the label says so. Drag anywhere to move the limit. Sailing is
-/// stated in words (the reason line), not drawn, to keep the bar to one mark.
+/// enforced, the tick is dashed (the notice says why; the gauge doesn't repeat it). Drag along the bar to
+/// move the limit; a plain click does nothing. Drag and VoiceOver offer only `range`, the limits that can
+/// actually be set in this state, in steps of `step`. Sailing is stated in words (the reason line), not
+/// drawn, to keep the bar to one mark.
 struct PlateauGauge: View {
     let percent: Int
     let limit: Int
@@ -12,10 +14,14 @@ struct PlateauGauge: View {
     let color: Color
     var enforced = true
     var editable = true
+    var range: ClosedRange<Int> = ChargeSettings.limitRange
+    var step = 1
     var onLimitChange: (Int) -> Void = { _ in }
 
-    static let labelHeight: CGFloat = 18
+    static let labelHeight: CGFloat = 20
     static let bandSpace: CGFloat = 4
+    /// Movement needed before a press counts as a drag, so a stray click never sets the limit.
+    static let dragThreshold: CGFloat = 4
 
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
     private let _dragLimit = State<Int?>(initialValue: nil)
@@ -28,22 +34,23 @@ struct PlateauGauge: View {
             let barH = max(8, geo.size.height - Self.labelHeight - Self.bandSpace)
             let shown = dragLimit ?? limit
             let x = { (p: Int) in CGFloat(p) / 100 * w }
-            let tickColor = enforced ? Color.primary : Theme.slate
-            let label = enforced ? "Limit \(shown)%" : "Limit \(shown)%, not enforced"
+            // The tick stays primary in both states, so it never disappears into a slate fill; dashed
+            // says "not enforced". The label uses a darkened slate (7:1) when not enforced.
+            let labelColor: Color = enforced ? .primary : Theme.ink(Theme.slate)
             ZStack(alignment: .topLeading) {
                 // Track and fill.
                 Capsule().fill(Color.primary.opacity(0.08))
                     .frame(width: w, height: barH).offset(y: barTop)
                 Capsule().fill(color)
                     .frame(width: max(barH, x(percent)), height: barH).offset(y: barTop)
-                // Target tick: through the bar, with its label above.
+                // Target tick: through the bar, starting just below its label.
                 TickShape()
-                    .stroke(tickColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: enforced ? [] : [3, 2.5]))
-                    .frame(width: 2, height: barH + 8)
-                    .offset(x: x(shown) - 1, y: barTop - 4)
-                Text(label)
+                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: enforced ? [] : [3, 2.5]))
+                    .frame(width: 2, height: barH + 6)
+                    .offset(x: x(shown) - 1, y: barTop - 3)
+                Text("Limit \(shown)%")
                     .font(TypeScale.label)
-                    .foregroundStyle(tickColor)
+                    .foregroundStyle(labelColor)
                     .fixedSize()
                     .alignmentGuide(.leading) { d in
                         // Centre on the tick, but keep the label inside the gauge.
@@ -53,24 +60,43 @@ struct PlateauGauge: View {
             }
             .frame(width: w, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
-            .gesture(editable ? DragGesture(minimumDistance: 0)
+            .gesture(editable ? DragGesture(minimumDistance: Self.dragThreshold)
                 .onChanged { v in
-                    let p = Int((v.location.x / w * 100).rounded())
-                    dragLimit = min(max(p, ChargeSettings.limitRange.lowerBound), ChargeSettings.limitRange.upperBound)
+                    dragLimit = LimitInput.snap(Double(v.location.x / w * 100), range: range, step: step)
                 }
                 .onEnded { _ in
-                    if let d = dragLimit { onLimitChange(d) }
+                    if let d = dragLimit, d != limit { onLimitChange(d) }
                     dragLimit = nil
                 } : nil)
+            .help(editable ? "Drag along the bar to change the limit (\(range.lowerBound)% to \(range.upperBound)%)" : "")
             .accessibilityElement()
-            .accessibilityLabel("Battery \(percent) percent, limit \(shown) percent\(enforced ? "" : ", not enforced")")
-            .accessibilityAdjustableAction { dir in
+            .accessibilityLabel("Charge limit")
+            .accessibilityValue("Limit \(shown) percent\(enforced ? "" : ", not enforced"). Battery \(percent) percent.")
+            .modifier(AdjustableLimit(enabled: editable, limit: limit, range: range, step: step, onLimitChange: onLimitChange))
+        }
+    }
+}
+
+/// VoiceOver's increment and decrement, only when the limit can be changed, and only within `range`.
+private struct AdjustableLimit: ViewModifier {
+    let enabled: Bool
+    let limit: Int
+    let range: ClosedRange<Int>
+    let step: Int
+    let onLimitChange: (Int) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            let by = max(step, 5)
+            content.accessibilityAdjustableAction { dir in
                 switch dir {
-                case .increment: onLimitChange(min(limit + 5, ChargeSettings.limitRange.upperBound))
-                case .decrement: onLimitChange(max(limit - 5, ChargeSettings.limitRange.lowerBound))
+                case .increment: onLimitChange(LimitInput.snap(Double(limit + by), range: range, step: step))
+                case .decrement: onLimitChange(LimitInput.snap(Double(limit - by), range: range, step: step))
                 @unknown default: break
                 }
             }
+        } else {
+            content
         }
     }
 }
@@ -230,6 +256,16 @@ extension EnvironmentValues {
     }
 }
 
+/// Renderer only: draw a `previewProbe` preview the way normal mode would show it (mode banner, footer,
+/// helper status), to document the state this Mac really runs in. Never set by the app itself.
+private struct RenderAsNormalModeKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var plateauRenderAsNormalMode: Bool {
+        get { self[RenderAsNormalModeKey.self] }
+        set { self[RenderAsNormalModeKey.self] = newValue }
+    }
+}
+
 struct FeatureBadge: View {
     let status: FeatureStatus?
     @Environment(\.plateauSimulated) private var simulated
@@ -238,7 +274,7 @@ struct FeatureBadge: View {
             Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
-            Chip(text: Theme.title(s.state), color: Theme.color(s.state), dashed: Theme.isDashed(s.state))
+            Chip(text: Theme.title(s.state), color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state))
                 .help(s.detail)
         }
     }
@@ -274,7 +310,7 @@ struct PlateauButtonStyle: ButtonStyle {
 
         private var background: Color {
             switch kind {
-            case .primary: return tint
+            case .primary: return Theme.strong(tint)
             case .secondary: return tint.opacity(0.14)
             case .quiet: return Color.primary.opacity(0.06)
             }
@@ -311,7 +347,8 @@ private struct TileButtonStyle: ButtonStyle {
     }
 }
 
-/// Icon-over-label action; same colour rules as the secondary button.
+/// Icon-over-label action; same colour rules as the secondary button. An unavailable tile is dashed and
+/// says why in a short caption (the feature badge's words), with the full reason on hover and to VoiceOver.
 struct ActionTile: View {
     let title: String
     let symbol: String
@@ -319,17 +356,26 @@ struct ActionTile: View {
     var disabled = false
     /// Shown as a tooltip and to VoiceOver when the tile can't be used.
     var disabledReason: String? = nil
+    /// A few words under the title when the tile can't be used ("Off until checked", "Plug in first").
+    var disabledCaption: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: Space.xs) {
+            VStack(spacing: 2) {
                 Image(systemName: symbol).font(.system(size: 16, weight: .medium))
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.6)) : AnyShapeStyle(Theme.ink(tint)))
+                    .padding(.bottom, 2)
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
+                if disabled, let disabledCaption {
+                    Text(disabledCaption).font(TypeScale.footnote).foregroundStyle(.secondary)
+                        .lineLimit(2).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.vertical, Space.s).padding(.horizontal, Space.xs)
+            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: .infinity)
             .background {
                 if disabled {
                     DisabledAwareBackground(enabled: false, fill: .clear)
@@ -343,6 +389,7 @@ struct ActionTile: View {
         .buttonStyle(TileButtonStyle())
         .disabled(disabled)
         .help(disabled ? (disabledReason ?? "Not available right now") : title)
+        .accessibilityLabel(title)
         .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") : "")
     }
 }
@@ -470,7 +517,7 @@ struct Segmented<Value: Hashable>: View {
             ForEach(options.indices, id: \.self) { i in
                 let (title, value) = options[i]
                 Button(title) { selection = value }
-                    .plateauButton(selection == value ? .secondary : .quiet)
+                    .plateauButton(selection == value ? .primary : .quiet)
                     .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }

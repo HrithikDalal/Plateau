@@ -80,7 +80,8 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-calibrating", to: url)
         for page in DashboardPage.allCases {
-            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(page.rawValue.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "&", with: "and"))", to: url)
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))", to: url)
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-dark", to: url, dark: true)
         }
 
         // The honest matrix for the Mac Plateau was developed on, from its recorded read-only probe
@@ -119,6 +120,25 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-macos-limit-settable", to: url)
         render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-macos-limit-settable", to: url)
         model.previewMacOSLimitWritable = false
+
+        // Monitoring only: what this Mac really shows today. macOS's Charge Limit holds 80%, the helper
+        // isn't installed, and the app draws it as normal mode would (banner, footer, helper status).
+        // Same fixture as above; still nothing is read or controlled.
+        model.previewMacOSLimit = 80
+        model.controller = ChargeController()
+        model.sim = SimulatedBattery(charge: 80, pluggedIn: true, temperatureC: 27)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only", to: url, asNormal: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-dark", to: url, dark: true, asNormal: true)
+        for page in [DashboardPage.overview, .control, .calibration, .hardware] {
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
+        }
+        // Above macOS's limit (it was raised for a trip and set back): macOS isn't charging, and the
+        // reason line must say "above the limit", not "at the limit".
+        model.sim = SimulatedBattery(charge: 85, pluggedIn: true, temperatureC: 27)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-above-limit", to: url, asNormal: true)
         model.previewMacOSLimit = nil
         model.settings.chargeLimit = 80
         model.previewProbe = nil
@@ -131,11 +151,16 @@ enum SnapshotRenderer {
         print("Rendered snapshots to \(url.path)")
     }
 
+    private static func slug(_ page: DashboardPage) -> String {
+        page.rawValue.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "&", with: "and")
+    }
+
+    /// - Parameter asNormal: draw a `previewProbe` preview as normal mode would (Monitoring only).
     private static func render<V: View>(_ view: V, model: AppModel, width: CGFloat, height: CGFloat? = nil,
-                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false) {
+                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false) {
         // `busy` approximates the menu-bar window's translucency over a cluttered desktop: a striped,
         // colourful backdrop under a regular material. The real window's blur isn't reproduced exactly.
-        let root = view.environment(model).frame(width: width, height: height)
+        let root = view.environment(model).environment(\.plateauRenderAsNormalMode, asNormal).frame(width: width, height: height)
             .background {
                 if busy {
                     // Off-screen capture doesn't draw materials, so approximate the menu-bar window:
@@ -154,6 +179,16 @@ enum SnapshotRenderer {
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        // Views that size themselves after measuring (the popover's scrolling middle) settle after the
+        // first pass, so fit once more.
+        if height == nil {
+            let settled = CGSize(width: width, height: max(100, host.fittingSize.height))
+            if settled != host.frame.size {
+                host.frame = CGRect(origin: .zero, size: settled)
+                window.setContentSize(settled)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            }
+        }
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)

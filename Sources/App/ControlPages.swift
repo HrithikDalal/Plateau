@@ -25,8 +25,10 @@ struct ChargeControlPage: View {
                                 Button("Put back original") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .help("Sets macOS's Charge Limit back to what it was before Plateau first changed it")
                             }
-                            Slider(value: Binding(get: { Double(model.limitInForce) }, set: { model.setLimit(Int(($0 / 5).rounded()) * 5) }),
-                                   in: 80...100).frame(width: 130)
+                            Slider(value: Binding(get: { Double(model.limitInForce) },
+                                                  set: { model.setLimit(LimitInput.snap($0, range: LimitInput.macOSRange, step: 5)) }),
+                                   in: 80...100) { Text("Charge limit") }
+                                .labelsHidden().frame(width: 130)
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
                     } else if model.limitHeldByMacOS {
@@ -37,7 +39,8 @@ struct ChargeControlPage: View {
                     } else {
                         HStack(spacing: Space.s) {
                             Slider(value: Binding(get: { Double(model.settings.chargeLimit) }, set: { model.setLimit(Int($0.rounded())) }),
-                                   in: Double(ChargeSettings.limitRange.lowerBound)...Double(ChargeSettings.limitRange.upperBound)).frame(width: 170)
+                                   in: Double(ChargeSettings.limitRange.lowerBound)...Double(ChargeSettings.limitRange.upperBound)) { Text("Charge limit") }
+                                .labelsHidden().frame(width: 170)
                                 // No `step`: on macOS a stepped slider draws a row of tick marks under the track.
                             Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
@@ -51,10 +54,13 @@ struct ChargeControlPage: View {
                            : "After reaching the limit, wait for a small drop before charging again, instead of topping up constantly.",
                            feature: f("Sailing mode")) {
                     HStack(spacing: Space.s) {
+                        let sailingOn = model.shownOn(model.settings.sailingEnabled, feature: "Sailing mode")
                         Text("\(model.settings.sailingRange)% band").font(TypeScale.smallValue)
-                        Stepper("", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
-                            .disabled(!model.settings.sailingEnabled)
-                        Toggle("", isOn: $model.settings.sailingEnabled).labelsHidden().toggleStyle(.switch)
+                            .foregroundStyle(sailingOn ? .primary : .secondary)
+                        Stepper("Sailing band", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
+                            .disabled(!sailingOn)
+                        Toggle("Sailing", isOn: Binding(get: { sailingOn }, set: { model.settings.sailingEnabled = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
@@ -62,28 +68,30 @@ struct ChargeControlPage: View {
             PageSection(title: "Discharge") {
                 SettingRow(title: "Automatic discharge", detail: "When the battery is above the limit while plugged in, run from the battery until it reaches the limit.",
                            feature: f("Discharge / automatic discharge")) {
-                    Toggle("", isOn: $model.settings.automaticDischarge).labelsHidden().toggleStyle(.switch)
+                    Toggle("Automatic discharge", isOn: Binding(get: { model.shownOn(model.settings.automaticDischarge, feature: "Discharge / automatic discharge") },
+                                                                set: { model.settings.automaticDischarge = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
                 SettingRow(title: "Discharge now", detail: "Run from the battery while plugged in until it reaches the target, then switch back to the charger.",
                            feature: f("Discharge / automatic discharge")) {
                     HStack(spacing: Space.s) {
                         Text("To \(dischargeTarget)%").font(TypeScale.smallValue)
-                        Stepper("", value: _dischargeTarget.projectedValue, in: ChargeController.minimumDischargeTarget...95, step: 5).labelsHidden()
+                        Stepper("Discharge target", value: _dischargeTarget.projectedValue, in: ChargeController.minimumDischargeTarget...95, step: 5).labelsHidden()
                         if model.controller.manualDischargeTarget != nil {
                             Button("Stop discharge") { model.stopDischarge() }.plateauButton(.secondary, tint: Theme.ochre)
                         } else {
-                            Button("Start discharge") { model.startDischarge(to: dischargeTarget) }
+                            Button("Discharge") { model.startDischarge(to: dischargeTarget) }
                                 .plateauButton(.primary, tint: Theme.ochre)
                                 .disabled((model.snapshot?.percent ?? 0) <= dischargeTarget)
                         }
                     }
                 }
                 Hairline()
-                SettingRow(title: "Top Up", detail: model.canSetMacOSLimit
+                SettingRow(title: "Top up", detail: model.canSetMacOSLimit
                            ? "Charge to 100% once, before a trip for example. Ends when you unplug. Plateau lifts macOS's Charge Limit to 100% for it and puts yours back after; not yet tried on this Mac."
                            : "Charge to 100% once, before a trip for example. Ends when you unplug.", feature: f("Top Up")) {
-                    Button(model.controller.topUpActive ? "End Top Up" : "Top Up") { model.toggleTopUp() }
+                    Button(model.controller.topUpActive ? "Stop top up" : "Top up") { model.toggleTopUp() }
                         .plateauButton(.secondary, tint: Theme.meadow)
                 }
             }
@@ -94,10 +102,13 @@ struct ChargeControlPage: View {
                                + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),
                            feature: f("Heat protection")) {
                     HStack(spacing: Space.s) {
+                        let heatOn = model.shownOn(model.settings.heatProtectionEnabled, feature: "Heat protection")
                         Text(String(format: "%.0f °C", model.settings.maxTemperatureC)).font(TypeScale.smallValue)
-                        Stepper("", value: $model.settings.maxTemperatureC, in: ChargeSettings.temperatureBounds, step: 1).labelsHidden()
-                            .disabled(!model.settings.heatProtectionEnabled)
-                        Toggle("", isOn: $model.settings.heatProtectionEnabled).labelsHidden().toggleStyle(.switch)
+                            .foregroundStyle(heatOn ? .primary : .secondary)
+                        Stepper("Heat threshold", value: $model.settings.maxTemperatureC, in: ChargeSettings.temperatureBounds, step: 1).labelsHidden()
+                            .disabled(!heatOn)
+                        Toggle("Heat protection", isOn: Binding(get: { heatOn }, set: { model.settings.heatProtectionEnabled = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
@@ -105,12 +116,16 @@ struct ChargeControlPage: View {
             PageSection(title: "Sleep and quitting") {
                 SettingRow(title: "Stop charging when sleeping", detail: "Stop charging just before the Mac sleeps, so it doesn't charge to 100% overnight.",
                            feature: f("Stop charging when sleeping")) {
-                    Toggle("", isOn: $model.settings.stopChargingWhenSleeping).labelsHidden().toggleStyle(.switch)
+                    Toggle("Stop charging when sleeping", isOn: Binding(get: { model.shownOn(model.settings.stopChargingWhenSleeping, feature: "Stop charging when sleeping") },
+                                                                        set: { model.settings.stopChargingWhenSleeping = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
                 SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
                            feature: f("Prevent sleep until limit")) {
-                    Toggle("", isOn: $model.settings.preventSleepUntilLimit).labelsHidden().toggleStyle(.switch)
+                    Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
+                                                                       set: { model.settings.preventSleepUntilLimit = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
                 if f("Keep limit when app is closed")?.state == .byMacOS {
@@ -119,7 +134,9 @@ struct ChargeControlPage: View {
                 } else {
                     SettingRow(title: "Keep the limit after quitting", detail: "Charging stays stopped after Plateau quits. The charger is always switched back on, and everything resets when the Mac restarts.",
                                feature: f("Keep limit when app is closed")) {
-                        Toggle("", isOn: $model.settings.keepLimitWhenAppClosed).labelsHidden().toggleStyle(.switch)
+                        Toggle("Keep the limit after quitting", isOn: Binding(get: { model.shownOn(model.settings.keepLimitWhenAppClosed, feature: "Keep limit when app is closed") },
+                                                                              set: { model.settings.keepLimitWhenAppClosed = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
@@ -127,12 +144,14 @@ struct ChargeControlPage: View {
             PageSection(title: "Indicators") {
                 SettingRow(title: "MagSafe light", detail: "Shows the limit: green at the limit, orange while charging or discharging. Off until the light's values are checked on this Mac.",
                            feature: f("MagSafe LED")) {
-                    Toggle("", isOn: $model.settings.magsafeIndicatesLimit).labelsHidden().toggleStyle(.switch)
+                    Toggle("MagSafe light", isOn: Binding(get: { model.shownOn(model.settings.magsafeIndicatesLimit, feature: "MagSafe LED") },
+                                                          set: { model.settings.magsafeIndicatesLimit = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
                 SettingRow(title: "Low Power Mode", detail: "Shows the current state. Changing it from Plateau has to be allowed first.",
                            feature: f("Low Power Mode toggle")) {
-                    Toggle("", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
+                    Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }
             }
@@ -156,7 +175,7 @@ struct CalibrationPage: View {
                     if run != nil {
                         Button("Stop calibration") { model.stopCalibration() }.plateauButton(.secondary, tint: Theme.dusk)
                     } else {
-                        Button("Start calibration") { model.startCalibration() }
+                        Button("Calibrate") { model.startCalibration() }
                             .plateauButton(.primary, tint: Theme.dusk)
                             .disabled(model.calibrationBlocker != nil)
                             .help(model.calibrationBlocker ?? "")
@@ -184,7 +203,7 @@ struct CalibrationPage: View {
                     }
                 } else if let done = model.controller.lastCalibrationCompleted {
                     Label("Last finished \(done.formatted(date: .abbreviated, time: .shortened))", systemImage: "checkmark.circle")
-                        .font(TypeScale.caption).foregroundStyle(Theme.meadow)
+                        .font(TypeScale.caption).foregroundStyle(Theme.ink(Theme.meadow))
                 } else {
                     Text("Keep the Mac plugged in throughout. A full run takes several hours.")
                         .font(TypeScale.caption).foregroundStyle(.secondary)
