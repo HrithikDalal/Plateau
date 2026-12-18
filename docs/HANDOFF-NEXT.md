@@ -119,6 +119,12 @@ sudo defaults read com.apple.smartcharging.topoffprotection mclLimitValue     # 
 Save the output (paste it to me). **Stop if** `--others` finds the other app, the record isn't empty, or the
 two preference values don't read 1 and 80.
 
+**Result, 2026-12-18 15:18 IST: PASS.** At `81d02b7`, clean tree: 318 tests pass, 0 warnings; helper
+SHA-256 `ed89e31c…ae242ba7b0a`, source tree `9d59e145…`, protocol 1; stamp `Mac16,7 macOS 26C62`; no
+other-app process; record: none outstanding, no unrecorded-change warning; `CHIE` `00`, `CHLT` `50 05 05`;
+macOS holding 80% (manual); AC power, 80%, not charging. Root reads (run by the owner):
+`MCLFeatureState` 1, `mclLimitValue` 80.
+
 ### 1. Hands-on check in simulation (15–30 min, no risk)
 `open build/Plateau.app --args --simulation-only`, then `docs/hands-on-check.md`. Look especially at
 the popover's height and scrolling, the gauge (no change on a stray click), and the Simulated labels.
