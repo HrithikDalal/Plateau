@@ -145,6 +145,22 @@ struct MacOSLimitAppTests {
         #expect(!model.notices.contains { $0.contains("pause charging") })
     }
 
+    /// The two sleep settings can't run here either (no pause, so no limit Plateau holds itself).
+    @Test func savedSleepSettingsDoNothingWhereOnlyMacOSPauses() {
+        let mac = FakeMac()
+        mac.level.percent = 60
+        let model = start(mac)
+        model.settings.stopChargingWhenSleeping = true
+        model.settings.preventSleepUntilLimit = true
+        model.controller = ChargeController()
+        model.tick()
+        #expect(!model.requested.preventSleep, "no power assertion for a feature that shows off")
+        model.systemWillSleep()
+        #expect(model.requested.allowCharging, "no pause before sleep that only macOS could make")
+        #expect(!model.notices.contains { $0.contains("pause charging") })
+        model.systemDidWake()
+    }
+
     /// Heat protection on its own: a hot battery below the limit asks for no pause it can't make.
     @Test func savedHeatProtectionDoesNothingOnAHotBatteryWhereOnlyMacOSPauses() {
         let mac = FakeMac()

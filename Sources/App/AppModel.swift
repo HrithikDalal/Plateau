@@ -335,6 +335,8 @@ final class AppModel {
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
         if !canUse("Sailing mode") { inForce.sailingEnabled = false }
         if !canUse("Heat protection") { inForce.heatProtectionEnabled = false }
+        if !canUse("Stop charging when sleeping") { inForce.stopChargingWhenSleeping = false }
+        if !canUse("Prevent sleep until limit") { inForce.preventSleepUntilLimit = false }
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff)
         requested = out
         if !simulation { manageMacOSLimitLift() }
