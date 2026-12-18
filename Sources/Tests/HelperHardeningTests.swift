@@ -63,11 +63,13 @@ struct HelperRecoveryRetryTests {
     }
 
     @Test func sleepRetriesUntilTheChargerIsBackOn() {
-        let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([])
-        let s = service(smc, pauses: pauses)
+        let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([]), logged = Box<[String]>([])
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _ in 1 },
+                              log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         failingSwitchOn(smc, times: 2)
         #expect(s.willSleep())
+        #expect(logged.value == ["before sleep: charger switched back on"])
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
         #expect(pauses.value.count == 2)
     }
@@ -153,6 +155,8 @@ struct HelperReportingTests {
         #expect(HelperExit.reset(outstanding: ["adapter", "led"]) == 1)
         #expect(HelperExit.reset(outstanding: [], unrecorded: true) == 4, "uninstall stops on a key off with no record")
         #expect(HelperExit.reset(outstanding: ["adapter"], unrecorded: true) == 1)
+        #expect(HelperExit.reset(outstanding: ["macoslimit"], unrecorded: true) == 4, "a leftover limit must not hide a charger that reads off")
+        #expect(HelperExit.reset(outstanding: ["led"], unrecorded: true) == 4)
     }
 
     @Test func othersExitCodes() {
@@ -203,6 +207,22 @@ struct HelperReviewFixTests {
         smc.failWrite = { _, _ in false }
         #expect(smc.keys["CHIE"]!.bytes == [0x08] && !daemon.hasOutstandingChanges)
         daemon.rollBack(why: "signal 15")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    /// The same, when the daemon's first restore fails too: it keeps counting the charger as off, so
+    /// shutdown doesn't report success and the next try still switches it on.
+    @Test func aFailedRestoreOfAnUnrecordedSwitchOffIsRetried() throws {
+        let smc = FakeSMC.thisMac()
+        let dir = hardeningDir()
+        let daemon = controller(smc, dir: dir)
+        _ = try daemon.apply(offState)
+        try HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false).save(HelperState())
+        smc.failWrite = { _, _ in true }
+        daemon.rollBack(why: "signal 15")
+        #expect(!daemon.current.adapterEnabled && !daemon.chargingAtDefaults, "not reported as done")
+        smc.failWrite = { _, _ in false }
+        #expect(daemon.prepareForSleep())
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
     }
 

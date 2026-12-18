@@ -35,8 +35,9 @@ enum HelperExit {
     /// - 4: nothing is recorded, but the charger key doesn't read its default (another app, or a record
     ///   removed by hand): uninstall stops until that's understood.
     static func reset(outstanding: [String], unrecorded: Bool = false) -> Int32 {
-        if outstanding.isEmpty { return unrecorded ? 4 : 0 }
-        return Set(outstanding).isSubset(of: ["macoslimit", "led"]) ? 3 : 1
+        if !Set(outstanding).isSubset(of: ["macoslimit", "led"]) { return 1 }
+        if unrecorded { return 4 }          // checked before leftovers: exit 3 must never hide it
+        return outstanding.isEmpty ? 0 : 3
     }
 }
 
@@ -610,7 +611,7 @@ final class SMCController {
     /// limit aside): what SIGTERM and sleep must reach before giving up.
     var chargingAtDefaults: Bool {
         let dirty = store.read().state.dirty
-        return !dirty.contains("adapter") && !dirty.contains("inhibit")
+        return !dirty.contains("adapter") && !dirty.contains("inhibit") && current.adapterEnabled && current.allowCharging
     }
 
     /// Keys that read as changed although the record lists nothing for them: for example a record
@@ -665,13 +666,14 @@ final class SMCController {
             dirty.remove(m)
             restored.append("\(m): no such key on this Mac, record cleared")
         }
+        var stillOff = (adapter: false, inhibit: false)
         if dirty.contains("adapter") {
             do { try writeAdapter(enabled: true); restored.append("adapter re-enabled") }
-            catch { log("adapter NOT re-enabled: \(error)") }
+            catch { log("adapter NOT re-enabled: \(error)"); stillOff.adapter = true }
         }
         if dirty.contains("inhibit") {
             do { try writeInhibit(false); restored.append("charging allowed") }
-            catch { log("charging NOT allowed again: \(error)") }
+            catch { log("charging NOT allowed again: \(error)"); stillOff.inhibit = true }
         }
         if dirty.contains("led") {
             let hadOriginal = state.ledOriginal != nil
@@ -684,6 +686,10 @@ final class SMCController {
         }
         reload()
         current = Self.derive(from: state, previous: current)
+        // A restore that failed keeps counting as "off" here even if the record no longer lists it
+        // (cleared by another process), so every later rollback, floor check and sleep tries again.
+        if stillOff.adapter { current.adapterEnabled = false }
+        if stillOff.inhibit { current.allowCharging = false }
         if !restored.isEmpty { log("rollback (\(why)): \(restored.joined(separator: ", "))") }
         if !state.dirty.isEmpty { log("rollback (\(why)) incomplete: still recorded as changed: \(state.dirty.sorted().joined(separator: ", "))") }
         return restored

@@ -79,16 +79,15 @@ struct HelperMain {
                 let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
                 // The record on disk is the truth: anything still listed was not restored.
                 let still = ctl.outstandingChanges
-                if !still.isEmpty {
-                    if !restored.isEmpty { print("Restored: \(restored.joined(separator: ", ")).") }
-                    fputs("Reset incomplete: still recorded as changed: \(still.joined(separator: ", ")). See docs/SAFETY.md §5.\n", stderr)
-                    exit(HelperExit.reset(outstanding: still))
-                }
                 let unrecorded = ctl.unrecordedChanges()
                 for line in unrecorded { fputs("WARNING: \(line)\n", stderr) }
-                if !unrecorded.isEmpty {
-                    print(restored.isEmpty ? "Nothing recorded to roll back." : "Rolled back: \(restored.joined(separator: ", ")).")
-                    exit(HelperExit.reset(outstanding: [], unrecorded: true))
+                let code = HelperExit.reset(outstanding: still, unrecorded: !unrecorded.isEmpty)
+                if code != 0 {
+                    if !restored.isEmpty { print("Restored: \(restored.joined(separator: ", ")).") }
+                    if !still.isEmpty {
+                        fputs("Reset incomplete: still recorded as changed: \(still.joined(separator: ", ")). See docs/SAFETY.md §5.\n", stderr)
+                    }
+                    exit(code)
                 }
                 print(restored.isEmpty ? "Nothing to roll back: Plateau has no outstanding hardware changes."
                                        : "Rolled back: \(restored.joined(separator: ", ")).")

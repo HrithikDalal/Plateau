@@ -76,7 +76,7 @@ app's Hardware & Safety page), so an installed helper can be traced to the revie
 on the sources only: committing docs doesn't change the helper's checksum. Version control is a local
 git repository; nothing is pushed anywhere.
 
-The helper is installed only by `sudo scripts/install-helper.sh` and removed by
+The helper is installed only by `sudo scripts/install-helper.sh <checksum of your build>` and removed by
 `sudo scripts/uninstall-helper.sh` (see SAFETY §5).
 
 ## Layout

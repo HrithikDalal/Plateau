@@ -93,7 +93,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 | Event | What happens |
 |---|---|
 | Before any non-default write | The mechanism is recorded as "dirty" in `helper-state.json`, so a crash still leaves a rollback record. **If that record can't be saved, the write isn't made.** |
-| System about to sleep | The daemon (IOKit system-power notification) re-enables the adapter before allowing sleep, retrying for about 2 s if it doesn't read back, and logs an error if it still doesn't; the app also requests adapter-on and pauses discharge and calibration until wake. Idle sleep, which asks first, is refused while the charger can't be confirmed on. If the daemon couldn't register for sleep notifications at start-up, it refuses to switch the charger off at all. |
+| System about to sleep | The daemon (IOKit system-power notification) re-enables the adapter before allowing sleep, retrying for about 2 s if it doesn't read back; it logs "before sleep: charger switched back on" when it did, and an error if it couldn't. Sleep that can't be refused (lid closed, Apple menu) then goes ahead regardless; the app also requests adapter-on and pauses discharge and calibration until wake. Idle sleep, which asks first, is refused while the charger can't be confirmed on. If the daemon couldn't register for sleep notifications at start-up, it refuses to switch the charger off at all. |
 | State file not root-owned, group/world-writable or corrupt | Treated as untrusted: rollback still restores adapter and charging defaults, but never writes an LED byte taken from it. |
 | Helper starts (boot, launchd restart after a crash) | Rolls back every dirty mechanism first. If the SMC can't be opened, it retries every 30 s before serving anything. A record entry is cleared as "no such key on this Mac" only when the SMC itself says the key is missing, so a passing error during the probe can't erase a real record. |
 | Helper receives SIGTERM, SIGINT or SIGHUP (e.g. uninstall) | Rolls back, retrying for about 5 s until the charger reads back on (launchd allows 30 s, `ExitTimeOut`), removes the socket and exits 0; if the charger still isn't confirmed on it logs what's left and exits 3, and the next start-up or `--reset` retries. |
@@ -398,5 +398,11 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 - **Read-only recording:** a physical unplug and replug, sampled once a second as a normal user (§1).
 - **Not run:** `install-helper.sh`, `uninstall-helper.sh`, the daemon, `--reset`, `--verify-led`,
   `--verify-macos-limit`, any write to macOS's charge-limit preferences, or any other SMC write.
+  So these have never executed, only been read and reviewed: the daemon's exit when a check holds its
+  lock, its SMC retry loop, its exit status 3 after an incomplete SIGTERM rollback, the idle-sleep
+  refusal, the refusal to switch off without sleep notifications, giving the socket to `root:admin`,
+  `--reset` asking a running service to reset, and both scripts end to end (including the launchd file
+  the installer writes from its own copy). Their decisions that live in testable code (exit codes,
+  retries, refusals, file checks, the socket's cap and deadline) are covered by the synthetic tests.
   `--macos-limit` and `--read-keys` (both read-only, no root) were run. The scripts were reviewed and syntax-checked only (`zsh -n`, `plutil -lint`). The new reader was checked read-only against
   `ioreg` on this Mac (same current and refresh time).

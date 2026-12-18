@@ -37,6 +37,10 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
   policy and record opened without following links, and scripts that check the checksum, write their
   own launchd file and stop uninstalling when the charger key reads "off" with nothing recorded.
   SAFETY §2, §3 and §5 have the details; the recovery card below has what to do.
+  **Decisions for you to review:** the helper now refuses *idle* sleep while the charger can't be
+  confirmed on (a stuck charger keeps the Mac awake rather than draining asleep); it never switches on
+  a charger key its record doesn't list (it reports it instead, and uninstall stops on it unless you
+  pass `--accept-charger-warning`); and changes are refused while the other app runs.
 
 - **Version control.** A local git repository with a baseline commit of last night's state, then one
   commit per group. The build compiles the git tree hash of `Sources/` into the app and the helper
@@ -199,16 +203,21 @@ sudo launchctl kickstart -k system/com.plateau.helper
 charger to come back at 77%. **Stop rule:** **Stop discharge** at any time; if the charger doesn't come
 back within 30 s, follow the recovery card.
 
-**6b. The safeguards, one at a time (25 min).** Start a 3% discharge before each; after each, `CHIE`
-reads `00` and `--record` says none:
-1. Quit Plateau: the charger comes back within about 90 s (heartbeat).
-2. Close the lid for a minute: on wake the charger is on (sleep hook; the log shows no ERROR).
-3. `sudo launchctl kickstart -k system/com.plateau.helper` (SIGTERM): the charger is on within a few
-   seconds and the log shows "rollback (signal 15)".
-4. `sudo launchctl kill SIGKILL system/com.plateau.helper` (a crash: no rollback of its own): launchd
-   restarts it within about 10 s and its start-up rollback switches the charger on.
-**Stop rule:** if any of these leaves the charger off for more than 2 minutes, follow the recovery card
-and don't go on.
+**6b. The safeguards, one at a time (25 min).** Start a 3% discharge before each. Keep a second
+Terminal window watching the charger key: `while true; do date +%T; /Library/PrivilegedHelperTools/com.plateau.helper --read-keys CHIE; sleep 2; done`
+(read-only). Plateau re-sends its state when it reconnects and on wake, so in steps 2–4 **the
+discharge resumes by itself** within about 30 s; that's expected. What matters is the moment in
+between.
+1. Quit Plateau: `CHIE` goes to `00` within about 90 s and stays there (nothing re-sends).
+2. Close the lid for a minute and open it: the log shows "before sleep: charger switched back on" and no
+   ERROR; after wake the discharge resumes.
+3. `sudo launchctl kickstart -k system/com.plateau.helper` (SIGTERM): `CHIE` reads `00` within a few
+   seconds, the log shows "rollback (signal 15)", then the discharge resumes once Plateau reconnects.
+4. `sudo launchctl kill SIGKILL system/com.plateau.helper` (a crash: no rollback of its own): within
+   about 10 s launchd restarts it, its start-up rollback sets `CHIE` to `00`, then the discharge resumes.
+After each: press **Stop discharge**; `CHIE` reads `00` and `--record` says none.
+**Stop rule:** if `CHIE` doesn't read `00` at the moment described, or stays `08` for more than 2
+minutes after **Stop discharge**, follow the recovery card and don't go on.
 
 **6c. `macOSChargeLimit` (only if step 3 passed), then set 85% from Plateau and back to 80% (10 min).**
 Add `"macOSChargeLimit": true` and its `verifiedOn` entry (the stamp step 3 printed) to the policy,
@@ -234,19 +243,23 @@ hardware or any setting.
 
 | Check | Result |
 |---|---|
-| Synthetic tests | 317 pass in 45 suites; 5 more runs of the same binary, all pass |
+| Synthetic tests | 318 pass in 45 suites; 5 more runs of the same binary, all pass |
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
-| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read) |
+| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read), final fixes 4/4 |
 | Helper build ID | source tree `8af0a7a0724696f21401d11d6a9de54a77d892b7`, protocol 1 (unchanged: no wire format change) |
 | Helper SHA-256 | `450b75dd43367cf27fc1c0b63e85e8967de5e7114593f38c4f296d184651c437` |
-| Independent review | a separate reviewer read the hardening diff; its 9 findings and 8 nits were checked against the code and fixed, except the residual risks listed in SAFETY §2 and below |
+| Independent review | a separate reviewer read the hardening diff; its findings were checked against the code. Fixed: all but three. Not fixed, on purpose: an SMC that can't be opened still makes `--reset` exit 1 with no override (nothing can be checked then); sleep that can't be refused (lid, menu) still goes ahead if the charger isn't confirmed on (only idle sleep can be refused); uninstall's evidence line reads only `CHIE` (the key this Mac uses) |
 | This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
-| Renders | the 60 in `docs/screenshots/` are regenerated from this build; I looked at the monitoring-only popover, Charge Control and Hardware & Safety (from the build just before the last wording fix) |
+| Renders | the 60 in `docs/screenshots/` are regenerated from this build (only the build ID changes) |
+| Helper runs during this work | `build/com.plateau.helper --version` only (read-only, no root), to print the build ID |
 
 Not tested at all: the helper as a real service (launchd, socket, real user check, sleep hook), the
 install and uninstall scripts, writing macOS's limit, any discharge, keep awake, and the screens by
-hand. Visual points to check in step 1: the popover's scrolling edge (in a render the power-flow card
+hand. Of the hardening, these have never executed (SAFETY §6): the daemon's exit while a check holds
+its lock, its SMC retry loop, exit status 3 after an incomplete SIGTERM rollback, the idle-sleep
+refusal, the refusal to switch off without sleep notifications, the `root:admin` socket, `--reset`
+asking a running service, and both scripts end to end. Visual points to check in step 1: the popover's scrolling edge (in a render the power-flow card
 is simply cut off under the footer), whether the popover opens short and then grows, the "Top up" tile
 caption wrapping, and faint chart fills in dark mode.
 

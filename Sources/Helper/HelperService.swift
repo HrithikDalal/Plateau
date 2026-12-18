@@ -230,8 +230,12 @@ final class HelperService {
     @discardableResult
     func willSleep() -> Bool {
         guard let controller else { return true }
+        let wasOff = !controller.current.adapterEnabled
         for attempt in 1...Self.sleepRetries {
-            if controller.prepareForSleep() { return true }
+            if controller.prepareForSleep() {
+                if wasOff { log("before sleep: charger switched back on") }
+                return true
+            }
             if attempt < Self.sleepRetries { pause(Self.sleepRetryDelay) }
         }
         log("ERROR: the charger could not be confirmed on before sleep (\(Self.sleepRetries) tries)")
