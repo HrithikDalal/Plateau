@@ -10,10 +10,12 @@ import Darwin
 //   com.plateau.helper --policy             show the write policy the daemon would load
 //   com.plateau.helper --record             show the rollback record (what Plateau has changed)
 //   com.plateau.helper --version            the source tree this binary was built from, and this Mac's stamp
-//   com.plateau.helper --others             whether the other app (app or background helper) is running
+//   com.plateau.helper --others             whether the other app is running (exit 0 none, 3 its app, 4 only a background process)
 //
 // Root:
-//   sudo com.plateau.helper --reset         roll back every key Plateau changed (tracked on disk)
+//   sudo com.plateau.helper --reset         roll back every key Plateau changed (tracked on disk);
+//                                           exit 0 done, 1 charger/charging left, 3 only macOS's limit/LED left,
+//                                           4 charger key off with nothing recorded
 //   sudo com.plateau.helper --verify-adapter --i-understand   supervised charger off/on test, 1–5 min (see docs/SAFETY.md)
 //   sudo com.plateau.helper --verify-led --i-understand       supervised LED test, needs your eyes
 //   com.plateau.helper --daemon             (launchd only) serve the app over a Unix socket
@@ -52,19 +54,41 @@ struct HelperMain {
             print("this Mac: \(MachineIdentity.current.stamp)   (what a policy's \"verifiedOn\" entries must name)")
         case "--others":
             // Read-only: whether the other app is running (only process paths containing "otherapp" are looked at).
-            print(OtherBatteryApps.scan().summary ?? "No other-app process found.")
+            let others = OtherBatteryApps.scan()
+            print(others.summary ?? "No other-app process found.")
+            exit(others.exitCode)
         case "--record":
             printRecord()
         case "--reset":
             requireRoot()
+            // With the service running, ask it first: it resets on its own queue, so it can't be
+            // between recording a change and making it. Then roll back here too (macOS's limit included).
+            var lockFD: Int32?
+            switch ServiceLock.attempt() {
+            case .held(let fd): lockFD = fd   // kept until exit, so the service can't start mid-reset
+            case .busy:
+                print("The helper service is running: asking it to reset first (quit Plateau, or it will re-apply its state).")
+                if let r = try? HelperClient.send(HelperRequest(command: .reset)) {
+                    print(r.ok ? "Service reset: done." : "Service reset: \(r.error ?? "failed").")
+                } else { print("Service reset: no answer; continuing here.") }
+            case .unavailable: break
+            }
+            _ = lockFD
             do {
                 let ctl = try SMCController.live()
                 let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
                 // The record on disk is the truth: anything still listed was not restored.
-                if ctl.hasOutstandingChanges {
+                let still = ctl.outstandingChanges
+                if !still.isEmpty {
                     if !restored.isEmpty { print("Restored: \(restored.joined(separator: ", ")).") }
-                    fputs("Reset incomplete: still recorded as changed: \(ctl.outstandingChanges.joined(separator: ", ")). Nothing was removed; see docs/SAFETY.md §4.\n", stderr)
-                    exit(1)
+                    fputs("Reset incomplete: still recorded as changed: \(still.joined(separator: ", ")). See docs/SAFETY.md §5.\n", stderr)
+                    exit(HelperExit.reset(outstanding: still))
+                }
+                let unrecorded = ctl.unrecordedChanges()
+                for line in unrecorded { fputs("WARNING: \(line)\n", stderr) }
+                if !unrecorded.isEmpty {
+                    print(restored.isEmpty ? "Nothing recorded to roll back." : "Rolled back: \(restored.joined(separator: ", ")).")
+                    exit(HelperExit.reset(outstanding: [], unrecorded: true))
                 }
                 print(restored.isEmpty ? "Nothing to roll back: Plateau has no outstanding hardware changes."
                                        : "Rolled back: \(restored.joined(separator: ", ")).")
@@ -117,6 +141,9 @@ struct HelperMain {
         print("record: \(store.path)")
         guard FileManager.default.fileExists(atPath: store.path) else {
             print("no record: Plateau has never changed anything here (or the record was removed)")
+            if let ctl = try? SMCController.live() {
+                for line in ctl.unrecordedChanges() { print("WARNING: \(line)") }
+            }
             return
         }
         let r = store.read()
@@ -130,6 +157,9 @@ struct HelperMain {
             print("macOS's Charge Limit as Plateau last set it: state \(w.featureState.map(String.init) ?? "absent"), limit \(w.limit.map(String.init) ?? "absent")")
         }
         if let led = r.state.ledOriginal { print("MagSafe light byte before Plateau changed it: \(String(format: "%02x", led))") }
+        if let ctl = try? SMCController.live() {
+            for line in ctl.unrecordedChanges() { print("WARNING: \(line)") }
+        }
     }
 
     static func printJSON<T: Encodable>(_ value: T) {

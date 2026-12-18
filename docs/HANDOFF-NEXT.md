@@ -133,20 +133,45 @@ Expected: macOS reports 90% within 30 s, a fresh reading shows charging (about +
 `sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`, then check System Settings → Battery.
 Afterwards: `--macos-limit` says 80%, `--record` says none.
 
-### 4. Install the helper, every switch off (15–30 min, root)
-`sudo scripts/install-helper.sh` (it prints the checksum; it must match step 3's). Then:
-- `/Library/PrivilegedHelperTools/com.plateau.helper --policy` → "No policy file: all hardware writes disabled."
-- Open Plateau: "Helper connected", the same build on the Hardware & Safety page, nothing changes.
-- `sudo scripts/uninstall-helper.sh` → it stops the daemon, `--reset` says nothing to roll back, files
-  removed. Then reinstall.
+### Recovery card (any stage from here on)
+| If… | Do this |
+|---|---|
+| The charger should be on but isn't (macOS shows it disconnected, no discharge running) | **Stop discharge** in Plateau. Then quit Plateau: the helper switches the charger on within 90 s. Then `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset` (exit 0 = done). |
+| `--reset` exits 1 ("Reset incomplete") | Run it again. If it still fails: `sudo launchctl bootout system/com.plateau.helper`, then `--reset` again, then restart the Mac. Keep the log. |
+| `--reset` exits 3 | Only macOS's Charge Limit or the MagSafe light is left: set the limit in System Settings → Battery. |
+| `--reset` exits 4 | Nothing is recorded but the charger key reads "off": see the next row. |
+| `--record` prints a WARNING about `CHIE` | A key is off with nothing recorded. Quit every other battery app, run `--record` again, restart the Mac if it persists (SAFETY §5). |
+| Anything unexpected | `sudo scripts/uninstall-helper.sh` (it stops without removing anything if the charger isn't confirmed on). Keep `/var/log/com.plateau.helper.log`. |
 
-**Stop if** the app shows a version mismatch, the socket doesn't appear, or the log
-(`/var/log/com.plateau.helper.log`) shows anything but start-up lines.
+Every stage: the other app stays quit, the charger plugged in, the lid open unless the step says otherwise.
+After each stage, `/Library/PrivilegedHelperTools/com.plateau.helper --record` should say "outstanding
+changes: none" with no WARNING, and the log should show nothing you can't explain.
+
+### 4. Install the helper, every switch off (15–30 min, root)
+```sh
+git status --short                                  # must print nothing: you're installing what you reviewed
+make helper
+shasum -a 256 build/com.plateau.helper              # as yourself; compare with the value below
+sudo scripts/install-helper.sh <that checksum>      # refuses on mismatch or while the other app runs
+```
+Check:
+- `ls -l /var/run/com.plateau.helper.sock` → `srw-rw----  root  admin`.
+- `/Library/PrivilegedHelperTools/com.plateau.helper --policy` → "No policy file: all hardware writes disabled."
+- The log's start-up lines: "started; …", and **no** "could not register for sleep notifications" and
+  no WARNING line.
+- Open Plateau: "Helper connected", the same build on the Hardware & Safety page, nothing changes.
+- `sudo launchctl kickstart -k system/com.plateau.helper` (a stop and restart): the log shows the
+  restart, `--record` says none, Plateau reconnects within a minute.
+- `sudo scripts/uninstall-helper.sh` → daemon stopped, `--reset` exit 0, `--record` none, `CHIE` 00,
+  files removed, log kept. Then install again (same command).
+
+**Stop if** the checksum doesn't match, the socket's owner or mode differ, the app shows a version
+mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
 
 ### 5. Let it run for a few days with every switch off (no time from you)
-Use the Mac normally. Then check the log for errors, `--record` for none, and that the battery behaved
-exactly as before. This is the first time the daemon runs for real: its sleep handling, watchdog and
-socket have only run against fakes.
+Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
+`--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
+runs for real: its sleep handling, watchdog and socket have only run against fakes.
 
 ### 6. Turn on one switch at a time (root), each with its own supervised test
 
@@ -161,13 +186,21 @@ sudo chown root:wheel "/Library/Application Support/Plateau/helper-policy.json"
 sudo chmod 644 "/Library/Application Support/Plateau/helper-policy.json"
 sudo launchctl kickstart -k system/com.plateau.helper
 ```
-Then in Plateau: discharge from 80% to 77%. Expect macOS to show the charger as disconnected (normal
-here), the battery to drop, and the charger to come back at 77%. **Stop rule:** **Stop discharge** at
-any time; if the charger doesn't come back within 30 s, quit Plateau (the helper restores within 90 s),
-then `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`.
+`--policy` must say "Policy loaded." with `adapterControl: true`. Then in Plateau: discharge from 80% to
+77%. Expect macOS to show the charger as disconnected (normal here), the battery to drop, and the
+charger to come back at 77%. **Stop rule:** **Stop discharge** at any time; if the charger doesn't come
+back within 30 s, follow the recovery card.
 
-**6b. Quit and sleep tests (15 min).** Start a discharge, quit Plateau: the charger comes back within
-90 s. Start one again, close the lid: on wake, `--read-keys CHIE` reads `00` and `--record` says none.
+**6b. The safeguards, one at a time (25 min).** Start a 3% discharge before each; after each, `CHIE`
+reads `00` and `--record` says none:
+1. Quit Plateau: the charger comes back within about 90 s (heartbeat).
+2. Close the lid for a minute: on wake the charger is on (sleep hook; the log shows no ERROR).
+3. `sudo launchctl kickstart -k system/com.plateau.helper` (SIGTERM): the charger is on within a few
+   seconds and the log shows "rollback (signal 15)".
+4. `sudo launchctl kill SIGKILL system/com.plateau.helper` (a crash: no rollback of its own): launchd
+   restarts it within about 10 s and its start-up rollback switches the charger on.
+**Stop rule:** if any of these leaves the charger off for more than 2 minutes, follow the recovery card
+and don't go on.
 
 **6c. `macOSChargeLimit` (only if step 3 passed), then set 85% from Plateau and back to 80% (10 min).**
 Add `"macOSChargeLimit": true` and its `verifiedOn` entry (the stamp step 3 printed) to the policy,

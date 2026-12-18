@@ -6,6 +6,9 @@ import Foundation
 public enum HelperIPC {
     public static let label = "com.plateau.helper"
     public static let socketPath = "/var/run/com.plateau.helper.sock"
+    /// The socket file's group (admin, gid 80). With mode 0660 the kernel refuses anyone else before
+    /// the helper's own per-connection check even runs.
+    public static let adminGroup: UInt32 = 80
     public static let installedBinary = "/Library/PrivilegedHelperTools/com.plateau.helper"
     public static let launchDaemonPlist = "/Library/LaunchDaemons/com.plateau.helper.plist"
     /// If the app goes quiet for this long, the helper restores safe defaults.

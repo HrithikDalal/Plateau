@@ -26,11 +26,13 @@ enum PeerAuth {
 /// The caller is checked before anything is read, and every connection is served on its own, so a
 /// client that connects and then says nothing can't hold up anyone else (it times out on its own).
 /// Path, authorisation and request handling are injected so tests can run it in a temp directory.
-/// Sendable by hand: `stopping` is guarded by `stateLock`, `listenFD` is set by `bind()` before
+/// Sendable by hand: `stopping` and `active` are guarded by `stateLock`, `listenFD` is set by `bind()` before
 /// `serve()` starts and is then used only by the thread running `serve()`, and the rest is immutable.
 final class HelperSocketServer: @unchecked Sendable {
     static let requestLimit = 65_536
     static let readTimeoutSeconds = 2
+    /// Connections served at once. More are closed unanswered, so a flood can't pile up threads.
+    static let maxConcurrent = 8
 
     let path: String
     /// Decides from the caller's user ID (nil if the system couldn't say).
@@ -38,21 +40,24 @@ final class HelperSocketServer: @unchecked Sendable {
     /// Handles one request; also given the caller's user ID (from the socket), if known.
     private let handle: (HelperRequest, uid_t?) -> HelperResponse
     private let mode: mode_t
+    private let group: UInt32?
     private var listenFD: Int32 = -1
     private let stateLock = NSLock()
     private var stopping = false
+    private var active = 0
     private let connections = DispatchQueue(label: "com.plateau.helper.connections", attributes: .concurrent)
 
-    init(path: String, mode: mode_t = 0o666, authorize: @escaping (uid_t?) -> Bool,
+    init(path: String, mode: mode_t = 0o666, group: UInt32? = nil, authorize: @escaping (uid_t?) -> Bool,
          handle: @escaping (HelperRequest, uid_t?) -> HelperResponse) {
         self.path = path
         self.mode = mode
+        self.group = group
         self.authorize = authorize
         self.handle = handle
     }
 
-    /// Creates the socket file and starts listening. Access is enforced per connection, not by the
-    /// file mode, because the app runs as the user.
+    /// Creates the socket file and starts listening. With `group`, the file is root:group and the
+    /// kernel lets only that group connect; every connection is still checked on its own.
     func bind() throws {
         var addr = try UnixSocket.address(path)
         unlink(path)
@@ -61,7 +66,10 @@ final class HelperSocketServer: @unchecked Sendable {
         let len = socklen_t(MemoryLayout<sockaddr_un>.size)
         let bound = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, len) } }
         guard bound == 0 else { let e = errno; close(fd); throw UnixSocket.Failure.system("bind()", e) }
-        chmod(path, mode)
+        if let group {
+            guard chown(path, 0, gid_t(group)) == 0 else { let e = errno; close(fd); unlink(path); throw UnixSocket.Failure.system("chown()", e) }
+        }
+        guard chmod(path, mode) == 0 else { let e = errno; close(fd); unlink(path); throw UnixSocket.Failure.system("chmod()", e) }
         guard listen(fd, 16) == 0 else { let e = errno; close(fd); throw UnixSocket.Failure.system("listen()", e) }
         listenFD = fd
     }
@@ -82,14 +90,25 @@ final class HelperSocketServer: @unchecked Sendable {
             if client < 0 { continue }
             // A caller that already hung up can't be protected from SIGPIPE; it gets no reply.
             guard UnixSocket.noSigPipe(client) else { close(client); continue }
+            guard takeSlot() else { close(client); continue }
             connections.async { [self] in
                 serveOne(client)
                 close(client)
+                releaseSlot()
             }
         }
     }
 
     private var isStopping: Bool { stateLock.lock(); defer { stateLock.unlock() }; return stopping }
+
+    private func takeSlot() -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard active < Self.maxConcurrent else { return false }
+        active += 1
+        return true
+    }
+
+    private func releaseSlot() { stateLock.lock(); active -= 1; stateLock.unlock() }
 
     /// Stops accepting: sets the flag, then connects once so a blocked `accept` returns and sees it.
     /// Connections already being served finish.
@@ -112,7 +131,7 @@ final class HelperSocketServer: @unchecked Sendable {
             response = HelperResponse(ok: false, error: HelperError.forbidden.description)
         } else {
             UnixSocket.setTimeouts(fd, seconds: Self.readTimeoutSeconds)
-            let data = UnixSocket.readMessage(fd, limit: Self.requestLimit)
+            let data = UnixSocket.readMessage(fd, limit: Self.requestLimit, within: Double(Self.readTimeoutSeconds))
             // The version first: a request from another version may not decode at all.
             if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
                env.protocolVersion != HelperIPC.protocolVersion {

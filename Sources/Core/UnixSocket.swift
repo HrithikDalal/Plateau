@@ -47,11 +47,21 @@ public enum UnixSocket {
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
     }
 
-    /// Reads until a newline, end of stream, a timeout, or `limit` bytes.
-    public static func readMessage(_ fd: Int32, limit: Int) -> Data {
+    /// Reads until a newline, end of stream, a timeout, or `limit` bytes. With `within`, the whole read
+    /// must finish in that many seconds (a caller trickling one byte at a time can't keep it going).
+    public static func readMessage(_ fd: Int32, limit: Int, within: Double? = nil) -> Data {
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
+        let end = within.map { DispatchTime.now().uptimeNanoseconds + UInt64($0 * 1e9) }
         while data.count < limit {
+            if let end {
+                let now = DispatchTime.now().uptimeNanoseconds
+                guard now < end else { break }
+                let left = end - now
+                var tv = timeval(tv_sec: Int(left / 1_000_000_000), tv_usec: Int32((left % 1_000_000_000) / 1_000))
+                if tv.tv_sec == 0 && tv.tv_usec == 0 { tv.tv_usec = 1 }
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            }
             let n = read(fd, &buf, min(buf.count, limit - data.count))
             if n <= 0 { break }
             data.append(buf, count: n)

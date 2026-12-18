@@ -6,7 +6,11 @@ final class HelperService {
     let controller: SMCController?
     /// What the app last asked for (before the policy). The watchdog falls back from this.
     private(set) var requested = AppliedState.safeDefault
-    /// Contact from the app in control (or from any app while none is). Feeds the watchdog.
+    /// The last successful `apply` from the app in control (or from any app while none is). Only that
+    /// feeds the watchdog: a status poll, a refused request or another command (from a script, or a
+    /// second copy of Plateau that isn't re-sending a state) doesn't keep a discharge alive after the
+    /// controlling app dies. A second copy that does send `apply` as the same user is, to the helper,
+    /// the same app.
     private(set) var lastContact: Date
     /// The user whose app holds a non-default state in force. With fast user switching, another
     /// user's copy of Plateau may read status or reset to defaults, but not change the hardware,
@@ -15,20 +19,37 @@ final class HelperService {
     /// Runs `pmset -a lowpowermode <0|1>` and returns its exit status. Injected: tests never reach pmset.
     private let setLowPowerMode: (Bool) throws -> Int32
     private let log: (String) -> Void
+    /// Names another program that may be controlling charging (the other app's app), or nil. While it names
+    /// one, the helper changes nothing but defaults: two controllers would fight over the same keys.
+    private let otherController: () -> String?
+    /// Waits between recovery attempts (the daemon sleeps; tests don't).
+    private let pause: (TimeInterval) -> Void
+    /// False when the daemon couldn't register for sleep notifications. Then nothing would switch the
+    /// charger back on before the Mac sleeps, so switching it off is refused.
+    var sleepGuardAvailable = true
+
+    /// Recovery that must not give up after one try: before sleep, and on SIGTERM.
+    static let sleepRetries = 5, sleepRetryDelay: TimeInterval = 0.4        // about 2 s of a ~30 s window
+    static let terminateRetries = 10, terminateRetryDelay: TimeInterval = 0.5 // about 5 s of launchd's 30 s
 
     init(controller: SMCController?, now: Date,
          setLowPowerMode: @escaping (Bool) throws -> Int32,
-         log: @escaping (String) -> Void = { _ in }) {
+         log: @escaping (String) -> Void = { _ in },
+         otherController: @escaping () -> String? = { nil },
+         pause: @escaping (TimeInterval) -> Void = { _ in }) {
         self.controller = controller
         self.lastContact = now
         self.setLowPowerMode = setLowPowerMode
         self.log = log
+        self.otherController = otherController
+        self.pause = pause
     }
 
     /// At start-up: never inherit a changed state across a crash, restart or reboot.
     func start() {
         guard let controller else { log("SMC unavailable"); return }
         controller.rollBack(why: "startup")
+        for line in controller.unrecordedChanges() { log("WARNING: \(line)") }
         log("started; \(controller.policyNote) probe: inhibit=\(controller.probe.chargeInhibit?.rawValue ?? "none") adapter=\(controller.probe.adapterControl?.rawValue ?? "none") led=\(controller.probe.magsafeLED)")
     }
 
@@ -53,7 +74,6 @@ final class HelperService {
         if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
         // While someone holds control, a caller who isn't them (or can't be identified) is "another user".
         let isOtherUser = holder != nil && holder != uid
-        if !isOtherUser { lastContact = now }
         guard let controller else { return HelperResponse(ok: false, error: "SMC unavailable") }
         func reply(ok: Bool = true, error: String? = nil, refused: [String]? = nil) -> HelperResponse {
             HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
@@ -72,13 +92,24 @@ final class HelperService {
             let still = controller.outstandingChanges.filter { $0 != "macoslimit" }
             return still.isEmpty ? reply() : reply(ok: false, error: Self.resetIncomplete(still))
         case .apply:
-            guard let state = req.state else { return reply(ok: false, error: "Missing state") }
+            guard var state = req.state else { return reply(ok: false, error: "Missing state") }
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
+            var held: [String] = []
+            if state != .safeDefault, let other = otherController() {
+                // Only defaults while another controller runs; what's already changed is undone.
+                state = .safeDefault
+                held.append("every change (\(other))")
+            }
+            if !state.adapterEnabled && !sleepGuardAvailable {
+                state.adapterEnabled = true
+                held.append("disable adapter (no sleep notifications, so nothing could switch the charger back on before sleep)")
+            }
             do {
                 let refused = try controller.apply(state)
                 requested = state
                 holder = controller.current == .safeDefault ? nil : uid
-                return reply(refused: refused)
+                lastContact = now
+                return reply(refused: held + refused)
             } catch {
                 // Back to defaults, and forget the request so the watchdog doesn't re-apply it.
                 requested = .safeDefault
@@ -96,6 +127,7 @@ final class HelperService {
         case .setMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
+            if let other = otherController() { return reply(ok: false, error: "Not changed while \(other)") }
             do {
                 try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
                 log("macOS charge limit set to \(percent)%")
@@ -136,7 +168,6 @@ final class HelperService {
     func lowPowerModeGate(_ req: HelperRequest, uid: UInt32?, now: Date) -> LowPowerModeGate {
         if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
         let isOtherUser = holder != nil && holder != uid
-        if !isOtherUser { lastContact = now }
         return lowPowerModeGate(req, isOtherUser: isOtherUser)
     }
 
@@ -194,13 +225,32 @@ final class HelperService {
 
     // MARK: Sleep and shutdown
 
-    /// Before system sleep: nothing can supervise a discharge while the Mac is asleep.
-    func willSleep() { controller?.prepareForSleep() }
+    /// Before system sleep: nothing can supervise a discharge while the Mac is asleep. Retried for about
+    /// 2 s; returns whether the charger is confirmed on (the daemon lets the Mac sleep either way).
+    @discardableResult
+    func willSleep() -> Bool {
+        guard let controller else { return true }
+        for attempt in 1...Self.sleepRetries {
+            if controller.prepareForSleep() { return true }
+            if attempt < Self.sleepRetries { pause(Self.sleepRetryDelay) }
+        }
+        log("ERROR: the charger could not be confirmed on before sleep (\(Self.sleepRetries) tries)")
+        return false
+    }
 
-    /// SIGTERM/SIGINT/SIGHUP (launchd stop, uninstall): restore every default before exiting.
-    func terminate(why: String) {
+    /// SIGTERM/SIGINT/SIGHUP (launchd stop, uninstall): restore every default before exiting, retried
+    /// for about 5 s. Returns whether charging is back to the Mac's defaults (the daemon's exit status).
+    @discardableResult
+    func terminate(why: String) -> Bool {
         requested = .safeDefault
         holder = nil
-        restore(.safeDefault, why: why)
+        guard let controller else { return true }
+        for attempt in 1...Self.terminateRetries {
+            restore(.safeDefault, why: attempt == 1 ? why : "\(why), try \(attempt)")
+            if controller.chargingAtDefaults { return true }
+            if attempt < Self.terminateRetries { pause(Self.terminateRetryDelay) }
+        }
+        log("ERROR: still recorded as changed after \(Self.terminateRetries) tries: \(controller.outstandingChanges.joined(separator: ", ")). Run: sudo \(HelperIPC.installedBinary) --reset")
+        return false
     }
 }

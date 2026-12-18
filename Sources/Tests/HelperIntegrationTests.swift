@@ -125,12 +125,26 @@ struct HelperServiceTests {
         #expect(s.watchdogTick(now: t0 + 106).isEmpty)   // acts once
     }
 
-    @Test func anyRequestCountsAsContact() {
+    /// Only the controlling app's successful `apply` (its 30 s re-send) keeps a change alive. A status
+    /// poll, a refused request or another command from the same user (a second copy, a script) doesn't.
+    @Test func onlyASuccessfulApplyCountsAsContact() {
         let smc = FakeSMC.thisMac()
         let s = make(smc)
         _ = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
         _ = s.process(HelperRequest(command: .status), now: t0 + 60)
-        #expect(s.watchdogTick(now: t0 + 120).isEmpty)
+        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0 + 70)
+        _ = s.process(HelperRequest(command: .apply), now: t0 + 80)     // no state: refused
+        #expect(s.watchdogTick(now: t0 + 95) == [.heartbeatLost])
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    @Test func theAppsResendKeepsADischargeGoing() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        for t in stride(from: 0.0, through: 300, by: 30) {
+            _ = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0 + t)
+            #expect(s.watchdogTick(now: t0 + t + 15).isEmpty)
+        }
         #expect(smc.keys["CHIE"]!.bytes == [0x08])
     }
 

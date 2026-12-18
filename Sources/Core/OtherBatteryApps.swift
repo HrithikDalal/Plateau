@@ -43,6 +43,10 @@ public struct OtherBatteryApps: Equatable, Sendable {
         return classify(paths: matches)
     }
 
+    /// `--others` exit status, for the install script: 0 nothing found, 3 the other app is running
+    /// (install refuses), 4 only a background process (install warns and asks).
+    public var exitCode: Int32 { otherAppRunning ? 3 : otherBackgroundRunning ? 4 : 0 }
+
     /// One line for logs and the app; nil when nothing was found.
     public var summary: String? {
         switch (otherAppRunning, otherBackgroundRunning) {

@@ -1,5 +1,8 @@
-#!/bin/zsh
+#!/bin/zsh -f
 # Installs Plateau's root helper as a launchd daemon.
+#
+#   make helper && shasum -a 256 build/com.plateau.helper     # as yourself: note the checksum
+#   sudo scripts/install-helper.sh <that checksum>
 #
 # Installing the helper does NOT enable any hardware write: with no policy file it refuses every
 # write. Enabling a mechanism is a separate, deliberate step (docs/SAFETY.md).
@@ -8,7 +11,7 @@
 #   /Library/PrivilegedHelperTools/com.plateau.helper   (root:wheel 755)
 #   /Library/LaunchDaemons/com.plateau.helper.plist     (root:wheel 644)
 #   /Library/Application Support/Plateau/               (root:wheel 755; state file written on first change)
-#   /var/run/com.plateau.helper.sock                     (created by the daemon)
+#   /var/run/com.plateau.helper.sock                     (created by the daemon, root:admin 660)
 #   /var/log/com.plateau.helper.log
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,21 +20,78 @@ LABEL=com.plateau.helper
 BIN=build/com.plateau.helper
 DEST=/Library/PrivilegedHelperTools/com.plateau.helper
 PLIST=/Library/LaunchDaemons/com.plateau.helper.plist
+SUPPORT="/Library/Application Support/Plateau"
 SOCK=/var/run/com.plateau.helper.sock
-POLICY="/Library/Application Support/Plateau/helper-policy.json"
+POLICY="$SUPPORT/helper-policy.json"
 
+[[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo scripts/install-helper.sh <checksum>"; exit 1; }
+EXPECT=${1:-}
+[[ $EXPECT =~ ^[0-9a-f]{64}$ ]] || {
+  echo "Give the SHA-256 of the helper you built and reviewed:"
+  echo "  shasum -a 256 build/com.plateau.helper      (as yourself, not with sudo)"
+  echo "  sudo scripts/install-helper.sh <that checksum>"
+  exit 1
+}
 [[ -x $BIN ]] || { echo "Build first: make helper"; exit 1; }
-[[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo scripts/install-helper.sh"; exit 1; }
 
-# Copy the build to a private place first, so the file checked is the file installed.
+# Copy the build and the launchd file to a private place first, so what's checked is what's installed.
 STAGE=$(mktemp -d /var/tmp/plateau-install.XXXXXX)
 trap 'rm -rf "$STAGE"' EXIT
 install -o root -g wheel -m 755 "$BIN" "$STAGE/com.plateau.helper"
+# The launchd file is written from this script (the copy in scripts/ must say exactly the same), so
+# no key can be added that changes what runs as root (Program, EnvironmentVariables, ...).
+cat > "$STAGE/plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.plateau.helper</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/PrivilegedHelperTools/com.plateau.helper</string>
+        <string>--daemon</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <!-- Time between SIGTERM and SIGKILL. The helper's rollback retries for about 5 s. -->
+    <key>ExitTimeOut</key>
+    <integer>30</integer>
+    <key>StandardErrorPath</key>
+    <string>/var/log/com.plateau.helper.log</string>
+</dict>
+</plist>
+PLIST
+chown root:wheel "$STAGE/plist"; chmod 644 "$STAGE/plist"
 SUM=$(shasum -a 256 "$STAGE/com.plateau.helper" | awk '{print $1}')
+if [[ $SUM != "$EXPECT" ]]; then
+  echo "Checksum mismatch: build/com.plateau.helper is $SUM, not $EXPECT. Nothing was installed."
+  exit 1
+fi
+
+if ! cmp -s "$STAGE/plist" scripts/com.plateau.helper.plist; then
+  echo "scripts/com.plateau.helper.plist differs from the copy in this script. Nothing was installed."
+  exit 1
+fi
+plutil -lint -s "$STAGE/plist" || { echo "The launchd file isn't a valid property list. Nothing was installed."; exit 1; }
+
+# Two programs switching the same charger would fight.
+set +e
+OTHERS=$("$STAGE/com.plateau.helper" --others); OTHERS_STATUS=$?
+set -e
+case $OTHERS_STATUS in
+  0) ;;
+  3) echo "$OTHERS"; echo "Nothing was installed."; exit 1 ;;
+  4) echo "$OTHERS" ;;
+  *) echo "Couldn't check for the other app (status $OTHERS_STATUS). Nothing was installed."; exit 1 ;;
+esac
 
 echo "This installs a root launchd daemon. Hardware writes stay disabled until you create a policy file."
-echo "Helper SHA-256: $SUM"
-echo "Compare it with the checksum from your own 'make helper' (shasum -a 256 build/com.plateau.helper)."
+echo "Helper: $("$STAGE/com.plateau.helper" --version | head -1)"
+echo "SHA-256 $SUM (matches the one you gave)"
+echo "launchd file:"; cat "$STAGE/plist"
 if [[ -e $POLICY ]]; then
   echo "NOTE: a policy file already exists and will be used:"
   cat "$POLICY"
@@ -43,7 +103,7 @@ read "reply?Continue? [y/N] "
 # so the binary is never replaced under a running daemon and bootstrap doesn't race bootout.
 if launchctl print system/$LABEL >/dev/null 2>&1; then
   launchctl bootout system/$LABEL || true
-  for _ in {1..20}; do launchctl print system/$LABEL >/dev/null 2>&1 || break; sleep 0.5; done
+  for _ in {1..70}; do launchctl print system/$LABEL >/dev/null 2>&1 || break; sleep 0.5; done   # launchd allows 30 s
   if launchctl print system/$LABEL >/dev/null 2>&1; then
     echo "The running helper did not stop; nothing was changed. Check: sudo launchctl print system/$LABEL"
     exit 1
@@ -52,8 +112,15 @@ fi
 
 install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
 install -o root -g wheel -m 755 "$STAGE/com.plateau.helper" "$DEST"
-install -o root -g wheel -m 644 scripts/com.plateau.helper.plist "$PLIST"
-install -d -o root -g wheel -m 755 "/Library/Application Support/Plateau"
+install -o root -g wheel -m 644 "$STAGE/plist" "$PLIST"
+install -d -o root -g wheel -m 755 "$SUPPORT"
+chown root:wheel "$SUPPORT"; chmod 755 "$SUPPORT"   # also when it already existed (e.g. from a check)
+
+# What's installed is what was checked.
+if [[ $(shasum -a 256 "$DEST" | awk '{print $1}') != "$SUM" ]] || ! cmp -s "$STAGE/plist" "$PLIST"; then
+  echo "The installed files don't match what was checked. Not started. Remove them: sudo scripts/uninstall-helper.sh"
+  exit 1
+fi
 
 if ! launchctl bootstrap system "$PLIST"; then
   echo "launchd didn't start the helper. Its files are installed; nothing was written to the hardware."

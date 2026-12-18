@@ -25,23 +25,73 @@ enum HelperError: Error, CustomStringConvertible, Equatable {
     }
 }
 
+/// Exit statuses the scripts rely on. Kept here, not in the CLI, so the tests cover them.
+enum HelperExit {
+    /// `--reset`:
+    /// - 0: nothing outstanding;
+    /// - 1: the charger or charging is still recorded as changed (uninstall must stop);
+    /// - 3: only macOS's Charge Limit and/or the MagSafe light couldn't be put back; the charger and
+    ///   charging are at their defaults (uninstall may go on with `--accept-leftovers`);
+    /// - 4: nothing is recorded, but the charger key doesn't read its default (another app, or a record
+    ///   removed by hand): uninstall stops until that's understood.
+    static func reset(outstanding: [String], unrecorded: Bool = false) -> Int32 {
+        if outstanding.isEmpty { return unrecorded ? 4 : 0 }
+        return Set(outstanding).isSubset(of: ["macoslimit", "led"]) ? 3 : 1
+    }
+}
+
 /// Checks that a file is root-owned and not writable by group/others (when we're root).
 enum FileTrust {
     static func isTrusted(_ path: String, requireRoot: Bool) -> Bool {
         guard requireRoot else { return true }
         var st = stat()
-        guard stat(path, &st) == 0 else { return false }
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return false }
+        return st.st_uid == 0 && (st.st_mode & 0o022) == 0 && folderIsTrusted(path)
+    }
+
+    /// The folder holding `path` is a real folder, root-owned and not writable by group or others, so
+    /// nobody but root can swap the file inside it.
+    static func folderIsTrusted(_ path: String) -> Bool {
+        var st = stat()
+        let dir = (path as NSString).deletingLastPathComponent
+        guard lstat(dir, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return false }
         return st.st_uid == 0 && (st.st_mode & 0o022) == 0
+    }
+
+    enum Opened { case missing, notAFile(String), file(data: Data, ownerUID: uid_t, mode: UInt16) }
+
+    /// Opens without following a symbolic link and reads the file that was opened, so the owner and
+    /// mode checked are those of the bytes read (not of whatever the path pointed at a moment before).
+    static func read(_ path: String) -> Opened {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else {
+            let e = errno
+            // ENOTDIR: part of the folder path isn't a folder, so no file can be there.
+            return e == ENOENT || e == ENOTDIR ? .missing : .notAFile(e == ELOOP ? "a symbolic link" : String(cString: strerror(e)))
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return .notAFile("not a regular file") }
+        guard let data = try? handle.readToEnd() else { return .notAFile("unreadable") }
+        return .file(data: data, ownerUID: st.st_uid, mode: UInt16(st.st_mode & 0o7777))
     }
 }
 
 /// Loads the root-owned write policy. Anything suspicious means "no writes".
 enum PolicyLoader {
-    static func load(path: String = WritePolicy.path) -> (WritePolicy, String) {
-        var st = stat()
-        guard stat(path, &st) == 0 else { return WritePolicy.load(data: nil, ownerUID: nil, mode: nil, identity: .current) }
-        let data = FileManager.default.contents(atPath: path)
-        return WritePolicy.load(data: data, ownerUID: st.st_uid, mode: UInt16(st.st_mode & 0o7777), identity: .current)
+    static func load(path: String = WritePolicy.path, folderMustBeRoot: Bool = true,
+                     identity: MachineIdentity = .current) -> (WritePolicy, String) {
+        switch FileTrust.read(path) {
+        case .missing:
+            return WritePolicy.load(data: nil, ownerUID: nil, mode: nil, identity: identity)
+        case .notAFile(let why):
+            return (.disabled, "Policy file is \(why): ignored, writes disabled.")
+        case .file(let data, let uid, let mode):
+            if folderMustBeRoot && !FileTrust.folderIsTrusted(path) {
+                return (.disabled, "Policy folder isn't root-owned, or others can write to it: ignored, writes disabled.")
+            }
+            return WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
+        }
     }
 }
 
@@ -117,13 +167,18 @@ struct HelperStateStore {
     /// Reads the record without locking (the atomic rename means a reader always sees a whole file).
     /// Values that would be written back are dropped unless the file is trusted and of a known schema.
     func read() -> Loaded {
-        guard let d = FileManager.default.contents(atPath: path) else {
-            return Loaded(state: HelperState(), trusted: true, unreadable: false)
+        let d: Data, owner: uid_t, mode: UInt16
+        switch FileTrust.read(path) {
+        case .missing: return Loaded(state: HelperState(), trusted: true, unreadable: false)
+        case .notAFile: return Loaded(state: .assumedFromUnreadable, trusted: false, unreadable: true)
+        case .file(let data, let uid, let m): (d, owner, mode) = (data, uid, m)
         }
         guard var s = try? JSONDecoder().decode(HelperState.self, from: d) else {
             return Loaded(state: .assumedFromUnreadable, trusted: false, unreadable: true)
         }
-        let trusted = FileTrust.isTrusted(path, requireRoot: requireRootOwner) && s.schema <= HelperState.currentSchema
+        // Owner and mode of the file actually read (not a second look at the path).
+        let fileTrusted = !requireRootOwner || (owner == 0 && mode & 0o022 == 0 && FileTrust.folderIsTrusted(path))
+        let trusted = fileTrusted && s.schema <= HelperState.currentSchema
         if !trusted {
             s.ledOriginal = nil
             s.macOSLimitOriginal = nil
@@ -150,15 +205,33 @@ struct HelperStateStore {
         var s = loaded.state
         s.schema = HelperState.currentSchema
         try change(&s)
+        // A new change is recorded only where nobody but root could alter or remove the record, or a
+        // rollback might not know what to restore. Clearing is always allowed, so reset can finish.
+        if requireRootOwner, !s.dirty.isSubset(of: loaded.state.dirty), !FileTrust.folderIsTrusted(path) {
+            throw HelperError.stateNotRecorded("\((path as NSString).deletingLastPathComponent) isn't root-owned, or others can write to it")
+        }
         try save(s)
         return s
     }
 
+    /// Writes a private temporary file (created new, never through a symbolic link, mode set on the
+    /// open file) and renames it over the record, so nothing in the folder can redirect the write.
     func save(_ s: HelperState) throws {
         try ensureDirectory()
         let data = try JSONEncoder().encode(s)
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
-        chmod(path, 0o644)
+        let tmp = path + ".tmp-\(getpid())"
+        unlink(tmp)
+        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw HelperError.stateNotRecorded("can't create \(tmp): \(String(cString: strerror(errno)))") }
+        fchmod(fd, 0o644)
+        let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        let synced = fsync(fd) == 0
+        close(fd)
+        guard written == data.count, synced, rename(tmp, path) == 0 else {
+            let e = errno
+            unlink(tmp)
+            throw HelperError.stateNotRecorded("can't save \(path): \(String(cString: strerror(e)))")
+        }
     }
 
     private func ensureDirectory() throws {
@@ -169,7 +242,7 @@ struct HelperStateStore {
 
     private func lock() throws -> Int32 {
         do { try ensureDirectory() } catch { throw HelperError.stateNotRecorded("\(error)") }
-        let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
         guard fd >= 0 else { throw HelperError.stateNotRecorded("can't open \(lockPath): \(String(cString: strerror(errno)))") }
         let deadline = Date().addingTimeInterval(lockTimeout)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
@@ -194,13 +267,31 @@ enum ServiceLock {
         let dir = (path as NSString).deletingLastPathComponent
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o755])
-        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
         guard fd >= 0 else { return nil }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }
         return fd
     }
 
     static func release(_ fd: Int32) { flock(fd, LOCK_UN); close(fd) }
+
+    enum Attempt: Equatable { case held(Int32), busy, unavailable(String) }
+
+    /// Like `tryHold`, but tells "another process holds it" from "it couldn't be opened at all". The
+    /// daemon stays off only in the first case; a broken lock file must not stop its start-up rollback.
+    static func attempt(path: String = ServiceLock.path) -> Attempt {
+        let dir = (path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o755])
+        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else { return .unavailable(String(cString: strerror(errno))) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            let e = errno
+            close(fd)
+            return e == EWOULDBLOCK ? .busy : .unavailable(String(cString: strerror(e)))
+        }
+        return .held(fd)
+    }
 }
 
 /// What putting macOS's Charge Limit back did.
@@ -297,10 +388,23 @@ final class SMCController {
     }
 
     /// Writes a key and reads it back. Throws unless it reads back exactly as written.
+    /// Writes and reads back. A write that reports an error but reads back as wanted counts as done
+    /// (for example a switch-on when the key already reads "on"), so such a record can still clear.
     private func writeConfirmed(_ key: String, _ bytes: [UInt8]) throws {
-        try smc.write(key, bytes: bytes)
+        var failure: Error?
+        do { try smc.write(key, bytes: bytes) } catch { failure = error }
         let got = try? smc.read(key).bytes
-        guard got == bytes else { throw HelperError.notConfirmed(key, got) }
+        if got == bytes { return }
+        throw failure ?? HelperError.notConfirmed(key, got)
+    }
+
+    /// True only if every listed key is reported missing by the SMC itself (not some other error).
+    private func definitelyAbsent(_ keys: [String]) -> Bool {
+        keys.allSatisfy { key in
+            do { _ = try smc.keyInfo(key); return false }
+            catch SMC.SMCError.keyNotFound { return true }
+            catch { return false }
+        }
     }
 
     private func writeAdapter(enabled: Bool) throws {
@@ -491,11 +595,37 @@ final class SMCController {
     }
 
     /// Before system sleep: never leave the Mac draining on its charger while nothing can supervise it.
-    func prepareForSleep() {
+    /// Returns whether the charger is confirmed on afterwards (or had nothing to restore).
+    @discardableResult
+    func prepareForSleep() -> Bool {
         reload()
         if !current.adapterEnabled || state.dirty.contains("adapter") {
-            if (try? writeAdapter(enabled: true)) != nil { current.adapterEnabled = true }
+            guard (try? writeAdapter(enabled: true)) != nil else { return false }
+            current.adapterEnabled = true
         }
+        return true
+    }
+
+    /// True when the record lists no change to the charger or to charging (the LED and macOS's
+    /// limit aside): what SIGTERM and sleep must reach before giving up.
+    var chargingAtDefaults: Bool {
+        let dirty = store.read().state.dirty
+        return !dirty.contains("adapter") && !dirty.contains("inhibit")
+    }
+
+    /// Keys that read as changed although the record lists nothing for them: for example a record
+    /// deleted by hand while the charger was off. Reported only; nothing here writes without a record.
+    func unrecordedChanges() -> [String] {
+        var found: [String] = []
+        let dirty = store.read().state.dirty
+        if let m = probe.adapterControl, !dirty.contains("adapter") {
+            let key = m == .chie ? SMCKeys.chie : SMCKeys.ch0i
+            let on = SMCKeys.adapterBytes(enabled: true, method: m)
+            if let got = try? smc.read(key).bytes, got != on {
+                found.append("\(key) reads \(got.map { String(format: "%02x", $0) }.joined(separator: " ")), not its default \(on.map { String(format: "%02x", $0) }.joined(separator: " ")), and the rollback record lists no change: Plateau won't touch it on its own. Check that no other battery app is running; to restore it see docs/SAFETY.md §5.")
+            }
+        }
+        return found
     }
 
     /// Restores every mechanism recorded as changed. Always permitted, whatever the policy says,
@@ -509,15 +639,28 @@ final class SMCController {
     @discardableResult
     func rollBack(why: String, includingMacOSLimit: Bool = false) -> [String] {
         var restored: [String] = []
+        // What this process itself switched, whatever the record says now: another process (--reset)
+        // may have cleared the record between this one's recording a change and making it.
+        let heldOff = (adapter: !current.adapterEnabled, inhibit: !current.allowCharging)
         reload()   // another process (e.g. --verify-*) may have recorded changes
         if recordWasUnreadable {
             restored.append("rollback record unreadable (a copy is kept at \(store.corruptCopyPath)): charger defaults restored; if Plateau had changed macOS's Charge Limit, check it in System Settings")
         }
         var dirty = state.dirty
+        if heldOff.adapter && probe.adapterControl != nil { dirty.insert("adapter") }
+        if heldOff.inhibit && probe.chargeInhibit != nil { dirty.insert("inhibit") }
         // A mechanism listed for a key this Mac doesn't have can't have been written (e.g. a corrupt
         // record, which is read as "everything may be dirty"). Clear it, or --reset could never succeed.
-        for (m, present) in [("adapter", probe.adapterControl != nil), ("inhibit", probe.chargeInhibit != nil),
-                             ("led", probe.magsafeLED)] where dirty.contains(m) && !present {
+        // Only when the SMC itself says every candidate key is missing: a passing error during the probe
+        // must not erase a real record.
+        for (m, present, keys) in [("adapter", probe.adapterControl != nil, [SMCKeys.chie, SMCKeys.ch0i]),
+                                   ("inhibit", probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]),
+                                   ("led", probe.magsafeLED, [SMCKeys.aclc])] where dirty.contains(m) && !present {
+            guard definitelyAbsent(keys) else {
+                log("\(m) is recorded as changed but its key couldn't be read just now: left on record for the next try")
+                dirty.remove(m)
+                continue
+            }
             try? record(m, dirty: false)
             dirty.remove(m)
             restored.append("\(m): no such key on this Mac, record cleared")

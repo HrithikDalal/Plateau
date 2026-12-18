@@ -13,6 +13,9 @@
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <!-- Time between SIGTERM and SIGKILL. The helper's rollback retries for about 5 s. -->
+    <key>ExitTimeOut</key>
+    <integer>30</integer>
     <key>StandardErrorPath</key>
     <string>/var/log/com.plateau.helper.log</string>
 </dict>

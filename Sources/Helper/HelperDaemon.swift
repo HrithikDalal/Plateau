@@ -19,24 +19,43 @@ final class HelperDaemon {
         // A reply to an app that already gave up must fail with EPIPE, not kill the daemon
         // before its rollback handler runs.
         signal(SIGPIPE, SIG_IGN)
-        let controller: SMCController?
-        do { controller = try SMCController.live() } catch {
-            log("SMC unavailable: \(error)")
-            controller = nil
+        // Held for the daemon's lifetime, so a supervised --verify-* check can't run beside it. If a
+        // check holds it, don't start at all: start-up's rollback would switch the charger mid-check.
+        // launchd starts the daemon again about 10 s later (KeepAlive). A lock file that can't be
+        // opened at all doesn't stop the start-up rollback.
+        switch ServiceLock.attempt() {
+        case .held(let fd): serviceLock = fd
+        case .busy:
+            log("\(ServiceLock.path) is held (a supervised check is running): not starting; launchd will retry")
+            exit(1)
+        case .unavailable(let why):
+            log("couldn't open \(ServiceLock.path) (\(why)): starting without it")
         }
-        // Held for the daemon's lifetime, so a supervised --verify-* check can't run beside it.
-        serviceLock = ServiceLock.tryHold()
-        if serviceLock == nil { log("couldn't take \(ServiceLock.path): a supervised check may be running") }
+        // Without the SMC nothing can be rolled back: keep trying (a change may be outstanding) rather
+        // than serve requests that would all fail.
+        var controller: SMCController?
+        var tries = 0
+        while controller == nil {
+            do { controller = try SMCController.live() } catch {
+                if tries % 20 == 0 { log("SMC unavailable (\(error)): retrying every 30 s") }
+                tries += 1
+                Thread.sleep(forTimeInterval: 30)
+            }
+        }
         service = HelperService(controller: controller, now: MonotonicClock.now(),
-                                setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) })
+                                setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) },
+                                otherController: { OtherBatteryApps.scan().otherAppRunning ? "the other app is running" : nil },
+                                pause: { Thread.sleep(forTimeInterval: $0) })
         queue.sync { service.start() }
         installSignalHandlers()
-        registerForSleep()
+        let sleepGuard = registerForSleep()
+        queue.sync { service.sleepGuardAvailable = sleepGuard }
         startWatchdog()
 
         let service = self.service!
         let queue = self.queue
-        let server = HelperSocketServer(path: HelperIPC.socketPath, authorize: { PeerAuth.isAuthorized($0) },
+        let server = HelperSocketServer(path: HelperIPC.socketPath, mode: 0o660, group: HelperIPC.adminGroup,
+                                        authorize: { PeerAuth.isAuthorized($0) },
                                         handle: { req, uid in Self.handle(req, uid: uid, service: service, queue: queue) })
         do { try server.bind() } catch { log("\(error)"); exit(1) }
         self.server = server
@@ -71,9 +90,11 @@ final class HelperDaemon {
             signal(sig, SIG_IGN)
             let src = DispatchSource.makeSignalSource(signal: sig, queue: queue)
             src.setEventHandler { [weak self] in
-                self?.service.terminate(why: "signal \(sig)")
+                // Retried for about 5 s; a non-zero status marks a rollback that didn't finish (the
+                // log says what's left, and the next start-up or --reset retries it).
+                let clean = self?.service.terminate(why: "signal \(sig)") ?? true
                 unlink(HelperIPC.socketPath)
-                exit(0)
+                exit(clean ? 0 : 3)
             }
             src.resume()
             signalSources.append(src)
@@ -95,22 +116,32 @@ final class HelperDaemon {
     private var rootPort: io_connect_t = 0
 
     /// Before the Mac sleeps, re-enable the adapter (nothing can supervise a discharge while asleep).
-    private func registerForSleep() {
+    /// Returns false if the registration failed; the service then refuses to switch the charger off.
+    private func registerForSleep() -> Bool {
         let ctx = Unmanaged.passUnretained(self).toOpaque()
         rootPort = IORegisterForSystemPower(ctx, &powerPort, { refcon, _, messageType, argument in
             guard let refcon else { return }
             let daemon = Unmanaged<HelperDaemon>.fromOpaque(refcon).takeUnretainedValue()
             daemon.handlePower(messageType: messageType, argument: argument)
         }, &powerNotifier)
-        if let powerPort { IONotificationPortSetDispatchQueue(powerPort, queue) }
-        if rootPort == 0 { log("could not register for sleep notifications") }
+        guard rootPort != 0, let powerPort else {
+            log("could not register for sleep notifications: switching the charger off is refused")
+            return false
+        }
+        IONotificationPortSetDispatchQueue(powerPort, queue)
+        return true
     }
 
     /// Runs on `queue` (the notification port is attached to it), so it is serialised with requests.
     private func handlePower(messageType: UInt32, argument: UnsafeMutableRawPointer?) {
         // kIOMessageSystemWillSleep = 0xE0000280, kIOMessageCanSystemSleep = 0xE0000270
         switch messageType {
-        case 0xE000_0280, 0xE000_0270:
+        case 0xE000_0270:
+            // Idle sleep asks first: refuse it while the charger can't be confirmed on.
+            if service.willSleep() { IOAllowPowerChange(rootPort, Int(bitPattern: argument)) }
+            else { IOCancelPowerChange(rootPort, Int(bitPattern: argument)) }
+        case 0xE000_0280:
+            // Sleep that can't be refused (lid closed, menu): try, then let it go.
             service.willSleep()
             IOAllowPowerChange(rootPort, Int(bitPattern: argument))
         default:
