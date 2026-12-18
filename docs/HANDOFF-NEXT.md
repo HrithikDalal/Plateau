@@ -129,9 +129,20 @@ macOS holding 80% (manual); AC power, 80%, not charging. Root reads (run by the 
 `open build/Plateau.app --args --simulation-only`, then `docs/hands-on-check.md`. Look especially at
 the popover's height and scrolling, the gauge (no change on a stray click), and the Simulated labels.
 
+**Result, 2026-12-18 ~15:45 IST: PASS.** The user went through `docs/hands-on-check.md` and reported
+every item passed. Note: the simulation copy was still running afterwards (the dashboard window had
+been closed rather than the app quit); I stopped it by its PID before step 2.
+
 ### 2. Plateau on the real battery, read-only (5 min)
 `open build/Plateau.app` with no helper installed (checklist step 23). Expect "Held by macOS 80%",
 "Helper not installed", and nothing changes. Quit it afterwards.
+
+**Result, 2026-12-18 15:58–16:13 IST: PASS.** The user checked checklist item 23 and reported every
+item passed. Read-only snapshots before (15:58:55) and after (16:13:23) were identical: `CHIE` `00`,
+`CHLT` `50 05 05`, rollback record empty, macOS holding 80%, 80% on AC not charging, 0 Plateau power
+assertions, no helper binary, socket or LaunchDaemon. A second press of the popover's **Quit** button
+ended the process (the first "quit" had closed the dashboard window, which leaves the menu-bar app
+running, as designed); no power assertion was left behind.
 
 ### 3. `--verify-macos-limit` (5–10 min, root, first write of macOS's preferences)
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
