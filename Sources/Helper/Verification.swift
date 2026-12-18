@@ -42,7 +42,7 @@ enum Verification {
             fputs("Refusing to run: \(others.summary!)\n", stderr)
             exit(1)
         }
-        if let note = others.summary { fputs("Note: \(note) It was also running during the earlier checks.\n", stderr) }
+        if let note = others.summary { fputs("Note: \(note) Consider removing it (the other app's own uninstaller) before relying on a result.\n", stderr) }
         return fd
     }
 

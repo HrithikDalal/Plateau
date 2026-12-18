@@ -24,12 +24,15 @@ No root was used and no key was written.
 | Battery state | 80%, plugged in, 0 mA. It stayed at 80% and not charging even with the other app quit, including after replugging. **Explained on 2026-12-17 (read-only):** macOS itself holds the limit. `pmset -g battlimit` lists `chargeSocLimitSoc = 80`, `chargeSocLimitReason = manualChargeLimit`, owned by Apple's `PowerUIAgent`, and the SMC key `CHLT` reads `50 05 05` (0x50 = 80). Who set it isn't recorded; public sources say the other app 1.39+ uses this same macOS limit (see §1a), so the other app most likely set it. **Quit the other app before any verification run**, or two controllers will fight. |
 
 **Consequence for this Mac:** there's no SMC key Plateau can use to pause charging. The charge limit
-itself is **held by macOS** (§1a): Plateau reads it, shows it as "Held by macOS" and plans around it.
-Sailing, Top Up, heat protection, stop-charging-on-sleep and keep-limit-on-quit need a pause below or
-around that limit, which Plateau has no verified way to do; the app says so on screen. Discharge,
-automatic discharge and calibration's discharge phases work through `CHIE` (verified 2026-12-17,
-third run) but stay **off** until `adapterControl` is enabled in the policy. Calibration is also
-refused while macOS's limit holds, because the charge to 100% would stop at the limit.
+itself is **held by macOS** (§1a): Plateau reads it, shows it as "Held by macOS" and plans around it,
+and since macOS's limit outlives Plateau, "keep the limit after quitting" is held by macOS too.
+Sailing, heat protection and stop-charging-on-sleep need a pause *below* that limit, which Plateau has
+no verified way to do; the app says so on screen. Top Up and calibration's charge steps work by
+**lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
+`--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
+because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
+discharge phases work through `CHIE` (verified 2026-12-17, third run) but stay **off** until
+`adapterControl` is enabled in the policy.
 
 ### 1a. How charging is paused on macOS 27 (research, 2026-12-17)
 
@@ -98,7 +101,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 | A charger write doesn't take | Every charger (and charge-inhibit) write is read back. A switch-off that doesn't read back fails the request, which rolls back. A switch-on (rollback, `--reset`, battery floor, sleep, heartbeat) counts only once `CHIE` reads `00`: until then the record keeps it listed, the helper treats the charger as still off, and the next rollback, request, floor check (every 15 s), sleep or `--reset` tries again. The app's reset and `--reset` say "Reset incomplete" instead of reporting success. |
 | Two Plateau processes change the record at once | The daemon, `--verify-*` and `--reset` all change `helper-state.json` through one lock (`helper-state.json.lock`), re-reading the file before every change, so none saves over another's entry. The lock is never held across a hardware write; a restore that can't take the lock still switches the charger on and leaves the record listing it (the safe direction). |
 | A supervised check while the helper service runs | Refused: the daemon holds `helper-running.lock` for as long as it runs, and `--verify-*` must take it first (this works even if the daemon has stopped answering). Stop the service first with `sudo launchctl bootout system/com.plateau.helper`. |
-| The other app running during a check | Refused while the other app runs. An other-app background process (its helper, which can outlive the app) is reported in the output and the log but doesn't stop the check: it was also running during the three charger checks. Only process paths containing "otherapp" are looked at, and only that is kept. |
+| The other app running during a check | Refused while the other app runs. An other-app background process (its helper, which can outlive the app) is reported in the output and the log but doesn't stop the check. On 2026-12-18 none was running (`build/com.plateau.helper --others`, read-only). Only process paths containing "otherapp" are looked at, and only that is kept. |
 | `pmset` hangs | Low Power Mode's `pmset` call runs off the daemon's queue, with a 1.5 s limit (under the app's 2 s socket timeout), then is stopped. The watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it. Checked by reading; the daemon itself only runs once installed. |
 | App and helper from different builds | Both send their protocol version and check the other's before reading anything else. A mismatch shows in the app as "reinstall the helper", with every write disabled; the helper handles nothing from a mismatched app. `--version` and the app's Hardware & Safety page show the source tree each was built from. |
 | macOS update after a check passed | Each mechanism in the policy file names the Mac model and macOS build it was checked on (`verifiedOn`). One checked on another model or build, or with no stamp, loads as disabled, and the policy note names it, until its check passes again. |

@@ -9,7 +9,8 @@ import Darwin
 //   com.plateau.helper --list-keys [P...]   names/types of SMC keys with the given prefixes
 //   com.plateau.helper --policy             show the write policy the daemon would load
 //   com.plateau.helper --record             show the rollback record (what Plateau has changed)
-//   com.plateau.helper --version            the source tree this binary was built from
+//   com.plateau.helper --version            the source tree this binary was built from, and this Mac's stamp
+//   com.plateau.helper --others             whether the other app (app or background helper) is running
 //
 // Root:
 //   sudo com.plateau.helper --reset         roll back every key Plateau changed (tracked on disk)
@@ -48,6 +49,10 @@ struct HelperMain {
             printJSON(p)
         case "--version":
             print("Plateau helper, source tree \(BuildInfo.sourceTree), protocol \(HelperIPC.protocolVersion)")
+            print("this Mac: \(MachineIdentity.current.stamp)   (what a policy's \"verifiedOn\" entries must name)")
+        case "--others":
+            // Read-only: whether the other app is running (only process paths containing "otherapp" are looked at).
+            print(OtherBatteryApps.scan().summary ?? "No other-app process found.")
         case "--record":
             printRecord()
         case "--reset":
@@ -80,7 +85,7 @@ struct HelperMain {
             requireRoot()
             HelperDaemon().run()
         default:
-            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --daemon]\n", stderr)
+            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --others | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --daemon]\n", stderr)
             exit(2)
         }
     }

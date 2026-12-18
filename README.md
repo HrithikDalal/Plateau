@@ -8,6 +8,16 @@ network access.
 **Read [docs/SAFETY.md](docs/SAFETY.md) before installing the helper.** Hardware writes are off by
 default and need per-Mac verification.
 
+## Bottom line on this Mac (Mac16,7, macOS 27.3)
+
+- **Works today, no helper:** monitoring, health, temperature, history, the dashboard and popover,
+  schedules, and showing macOS's own 80% Charge Limit (which holds the limit, also with Plateau quit).
+- **Works after your approval** (helper installed, then a policy switch per mechanism, each after its
+  supervised check): discharge and automatic discharge (`CHIE`, check passed), setting macOS's limit
+  from Plateau (80–100%), Top Up and calibration (check not yet run), Low Power Mode rules.
+- **Not possible here:** sailing, heat protection, stop-charging-on-sleep and limits below 80%. They
+  need a way to pause charging below macOS's limit, and this Mac has no verified one.
+
 ## Status on the development Mac (macOS 27.3, Apple silicon)
 
 | Feature | Status | Why |
@@ -48,7 +58,7 @@ SwiftPM is broken in this machine's Command Line Tools (manifest link error), so
 `swiftc` directly.
 
 ```sh
-make test       # 239 tests on synthetic data and a fake SMC: rules, scheduler, policy, simulated scenarios,
+make test       # all tests on synthetic data and a fake SMC: rules, scheduler, policy, simulated scenarios,
                 #   helper fail-safes, the charger-off test's faults and interruptions, and the app ↔ helper
                 #   wiring over a real socket in a temp folder. None touch the installed helper or hardware.
 make app        # build/Plateau.app (ad-hoc signed)
@@ -57,7 +67,14 @@ open build/Plateau.app                            # real battery, read-only unle
 build/Plateau.app/Contents/MacOS/Plateau --render-snapshots /tmp/plateau-shots   # PNGs of every screen, synthetic data
 make helper     # build/com.plateau.helper (not installed)
 build/com.plateau.helper --probe                  # read-only key probe of your Mac
+build/com.plateau.helper --record                 # read-only: what Plateau has changed and not undone
+build/com.plateau.helper --version                # the source tree it was built from
 ```
+
+The build compiles the git tree hash of `Sources/` into the app and the helper (`--version`, and the
+app's Hardware & Safety page), so an installed helper can be traced to the reviewed source. It depends
+on the sources only: committing docs doesn't change the helper's checksum. Version control is a local
+git repository; nothing is pushed anywhere.
 
 The helper is installed only by `sudo scripts/install-helper.sh` and removed by
 `sudo scripts/uninstall-helper.sh` (see SAFETY §5).
@@ -84,4 +101,7 @@ not happening, colour always means a state, one type scale, one button style) ar
 ## URL actions (for Shortcuts)
 
 `plateau://limit/80`, `plateau://discharge/50`, `plateau://topup`, `plateau://calibrate`,
-`plateau://pause`, `plateau://stop`, `plateau://lowpower/1`
+`plateau://pause`, `plateau://stop`, `plateau://lowpower/1`, `plateau://awake/60`
+
+Any app or web page can open these, so the ones that change charging (limit, discharge, top up,
+calibrate, pause, Low Power Mode) show an Allow/Cancel alert first. `stop` and `awake` run directly.
