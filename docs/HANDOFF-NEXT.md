@@ -148,12 +148,12 @@ running, as designed); no power assertion was left behind.
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-build/com.plateau.helper --version            # source tree 9d59e145… (git rev-parse HEAD:Sources)
-shasum -a 256 build/com.plateau.helper        # expect ed89e31c…ae242ba7b0a (full value below)
-sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-4
-sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-4/
-shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the line above
-sudo /var/tmp/plateau-verify-4/com.plateau.helper --verify-macos-limit --i-understand
+build/com.plateau.helper --version            # source tree 26cdd09e… (git rev-parse HEAD:Sources)
+shasum -a 256 build/com.plateau.helper        # expect a950ed3b…2b68ce7e (full value below)
+sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-5
+sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-5/
+shasum -a 256 /var/tmp/plateau-verify-5/com.plateau.helper   # must match the line above
+sudo /var/tmp/plateau-verify-5/com.plateau.helper --verify-macos-limit --i-understand
 ```
 Expected: macOS reports 90% within 30 s, a fresh reading shows charging (about +1500 mA) within about
 4 minutes, the values are restored, macOS reports 80% again at the battery's next percent (about
@@ -280,20 +280,20 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-All from `make all` at commit `3549210` (later commits change docs and screenshots only); nothing here touched root, the
-hardware or any setting.
+All from `make all` at commit `16464bd` (the macOS-limit restore-wait fix; earlier rows' mutation
+counts are from `3549210`); nothing here touched root, the hardware or any setting.
 
 | Check | Result |
 |---|---|
-| Synthetic tests | 318 pass in 45 suites; 5 more runs of the same binary, all pass |
+| Synthetic tests | 329 pass in 45 suites (318 before the restore-wait fix, 11 added) |
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
-| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read), final fixes 4/4 |
-| Helper build ID | source tree `9d59e1453bb41f46c8e0a3e11edb71e1fa3eefa4`, protocol 1 (unchanged: no wire format change) |
-| Helper SHA-256 | `ed89e31cb4991a386338d687bda954c3f0a5f702921f9b9e7e919ae242ba7b0a` |
+| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read), final fixes 4/4; restore-wait fix 12/12 (two survived at first; their tests were tightened) |
+| Helper build ID | source tree `26cdd09e0b5aba85d0e12e006e439d78c4937c09`, protocol 1 (unchanged: no wire format change) |
+| Helper SHA-256 | `a950ed3b821390568852b4a52e4beb584d89ba3a5eae1fa680a8489b2b68ce7e` (two builds from the clean commit, identical) |
 | Independent review | a separate reviewer read the hardening diff; its findings were checked against the code. Fixed: all but three. Not fixed, on purpose: an SMC that can't be opened still makes `--reset` exit 1 with no override (nothing can be checked then); sleep that can't be refused (lid, menu) still goes ahead if the charger isn't confirmed on (only idle sleep can be refused); uninstall's evidence line reads only `CHIE` (the key this Mac uses) |
 | This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
-| Renders | the 60 in `docs/screenshots/` are regenerated from this build (only the build ID changes) |
+| Renders | the 60 in `docs/screenshots/` are from the `9d59e145…` build; not regenerated for `26cdd09e…` (it adds one notice, shown only while a limit waits mid-charge) |
 | Helper runs during this work | `build/com.plateau.helper --version` once (read-only, no root), to print the build ID; the final build ID was read from `build/BuildInfo.swift` instead |
 
 Not tested at all: the helper as a real service (launchd, socket, real user check, sleep hook), the
