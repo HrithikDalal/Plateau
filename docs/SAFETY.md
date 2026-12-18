@@ -326,10 +326,13 @@ to start and then stop again. Then:
 2. It waits up to 4 minutes for the battery to start charging, judged only on a fresh gauge refresh read
    twice, the same rule as the charger check.
 3. It restores the recorded values exactly, reads them back, and watches for macOS to report the original
-   limit again.
+   limit again. While the battery charges, macOS takes a lower limit only at the battery's next percent
+   change or once charging stops (seen on this Mac on 2026-12-18: about 4 minutes; `batt` describes the
+   same). So the watch lasts until one of those happens plus 60 s, capped at 10 minutes, and logs only
+   when something changes.
 4. It waits up to 4 minutes for the charging to stop.
 
-Usually about 3 minutes, at most about 9. The charger stays on throughout; the battery gains a point or
+Usually about 6–8 minutes, at most about 19. The charger stays on throughout; the battery gains a point or
 two. Idle sleep is blocked while it runs; a forced sleep (lid) stops the check, which restores the values
 first.
 
@@ -354,12 +357,24 @@ sudo /var/tmp/plateau-verify-4/com.plateau.helper --verify-macos-limit --i-under
 build/com.plateau.helper --macos-limit                       # read-only: the original limit again
 ```
 
-Exit codes: 0 PASS, 1 not run, 2 INCONCLUSIVE (macOS didn't take the new limit, or the battery didn't respond; values restored),
-3 RESTORE FAILED, 130 stopped (values restored). The log lists every `battlimit` entry at each poll and
-`CHLT` before, at the target and after, and every battery reading of both charging waits. After a 3, follow what it prints: if the preferences didn't
-restore, run `sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`; if they did but macOS shows
-another limit, set it in System Settings → Battery. A limit that snaps back to 80% may be the other app's
-background helper, which can outlive the app.
+Exit codes:
+- 0 PASS.
+- 1 not run.
+- 2 INCONCLUSIVE (macOS didn't take the new limit, or the battery didn't respond; values restored).
+- 3 RESTORE FAILED: the preferences didn't read back as recorded. Run
+  `sudo /var/tmp/plateau-verify-N/com.plateau.helper --reset`.
+- 4 RESTORE NOT TAKEN: the preferences hold the original, but macOS still showed the raised limit 60 s
+  after the battery's percent changed or charging stopped. Set it in System Settings → Battery;
+  `--reset` can't help (its record is already cleared).
+- 5 RESTORE NOT YET CONFIRMED: the preferences hold the original, but the watch ended (10-minute cap
+  with no percent change, or the charger unplugged) before macOS showed it. It should follow at the next
+  percent change: check `--macos-limit` later, and use System Settings if it doesn't.
+- 130 stopped (values restored; if the stop came during the restore watch, macOS may take them only at
+  the next percent change).
+
+The log lists every `battlimit` entry and `CHLT` before, at the target and after, every battery reading
+of both charging waits, and each change during the restore watch. A limit that snaps back to 80% may be
+the other app's background helper, which can outlive the app.
 
 **Interruptions.** Ctrl-C, `kill` or closing Terminal stop the watch and go straight to the restore.
 A crash or power loss mid-test leaves the higher limit in place with the original on record;

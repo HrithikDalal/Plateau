@@ -16,6 +16,17 @@ final class FakeMacOSLimit: MacOSLimitAccess {
     var reported: Int?
     var powerAgentFollows = true
     var beforeWrite: (() -> Void)?
+    /// What this Mac did on 2026-12-18: a target posted while this returns true (the battery charging)
+    /// waits until `registerPending()`, called at the battery's next percent change or when charging stops.
+    var defersWhile: (() -> Bool)?
+    /// The waiting target is never taken (a macOS that ignores it).
+    var dropsPending = false
+    private(set) var pendingReport: Int??
+    func registerPending() {
+        guard let p = pendingReport else { return }
+        pendingReport = nil
+        if !dropsPending { reported = p }
+    }
 
     init(state: Int? = 1, limit: Int? = 80) {
         values = MCLValues(featureState: state, limit: limit)
@@ -33,7 +44,9 @@ final class FakeMacOSLimit: MacOSLimitAccess {
     }
     func notifyChanged() {
         notifications += 1
-        if powerAgentFollows { reported = values.featureState == 1 ? values.limit : nil }
+        guard powerAgentFollows else { return }
+        let v = values.featureState == 1 ? values.limit : nil
+        if let d = defersWhile, d() { pendingReport = .some(v) } else { reported = v; pendingReport = nil }
     }
 
     var limitReading: SystemChargeLimit {
@@ -273,6 +286,9 @@ final class FakeLimitBattery {
     var gaugeReportsTime = true
     var charging = false
     var gaugeTime: TimeInterval
+    /// Seconds of charging per percent point; nil: the percent never changes.
+    var secondsPerPercent: TimeInterval?
+    private var chargedFor: TimeInterval = 0
     private var gaugeAmp = 0
 
     init(_ prefs: FakeMacOSLimit) {
@@ -281,9 +297,24 @@ final class FakeLimitBattery {
     }
 
     func refresh() {
+        let wasCharging = charging
+        if charging, plugged, let step = secondsPerPercent {
+            chargedFor += period
+            if chargedFor >= step { chargedFor = 0; percent += 1; prefs.registerPending() }
+        }
         let limit = prefs.reported ?? 100
         if respondsToLimit, plugged, percent <= limit - resumeBelow { charging = true }
         if !keepsCharging, percent >= limit { charging = false }
+        if wasCharging, !charging { prefs.registerPending() }
+    }
+
+    /// The battery and power agent as seen on this Mac: a lower limit posted while charging is taken
+    /// at the next percent, about 4 minutes in.
+    static func likeThisMac(_ prefs: FakeMacOSLimit, secondsPerPercent: TimeInterval? = 240) -> FakeLimitBattery {
+        let b = FakeLimitBattery(prefs)
+        b.secondsPerPercent = secondsPerPercent
+        prefs.defersWhile = { [weak b] in b?.charging ?? false }
+        return b
     }
 
     func reading() -> BatterySnapshot {
@@ -513,7 +544,7 @@ struct MacOSLimitVerificationTests {
         #expect(lines.contains("nothing was written, so there is nothing to restore"))
     }
 
-    @Test func aRestoreThatDoesntTakeIsReportedAsFailed() {
+    @Test func aRestoreThatDoesntTakeIsReportedAsNotTaken() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         var calls = 0
         // macOS reports the target, then never goes back to 80%.
@@ -522,8 +553,70 @@ struct MacOSLimitVerificationTests {
             return calls == 1 ? prefs.limitReading
                 : SystemChargeLimit(.limits([.init(soc: 90, reason: "manualChargeLimit", terminated: false, drain: true)]))
         })
-        #expect(r.outcome == .restoreFailed("macOS didn't return to the original limit") && r.exitCode == 3)
-        #expect(!lines.contains { $0.contains("Run --reset") }, "the record is cleared, so --reset isn't the advice")
+        guard case .restoreNotApplied(let why) = r.outcome else { Issue.record("got \(r.outcome)"); return }
+        #expect(why.hasPrefix("macOS still reports 90% after charging stopped"))
+        #expect(r.exitCode == 4)
+        #expect(!lines.contains { $0.contains("run --reset") || $0.contains("Run --reset") },
+                "the record is cleared, so --reset isn't the advice")
+        #expect(lines.contains { $0.contains("System Settings → Battery") })
+    }
+
+    // What happened on this Mac on 2026-12-18: the raise was taken at once (not charging); the
+    // restore, written while charging, only when the battery reached 81%, about 4 minutes later.
+
+    @Test func aRestoreTakenAtTheNextPercentPasses() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs)
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(r.outcome == .pass && r.exitCode == 0)
+        #expect(prefs.reported == 80 && bat.percent == 81 && !bat.charging && !ctl.hasOutstandingChanges)
+        #expect(lines.contains { $0.hasPrefix("macOS reports 80% again (after about") && $0.hasSuffix("; the battery went from 80% to 81%)") })
+        #expect(lines.contains("not charging: 0 mA on a fresh gauge reading"))
+        // Logged on change only, not every 2 s for four minutes.
+        #expect(lines.filter { $0.contains("battery 80% 1500 mA") }.count <= 6)
+    }
+
+    @Test func aRestoreStillNotTakenAMinuteAfterTheNextPercentIsNotTaken() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        prefs.dropsPending = true
+        let bat = FakeLimitBattery.likeThisMac(prefs)
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(r.outcome == .restoreNotApplied("macOS still reports 90% after the battery went from 80% to 81%") && r.exitCode == 4)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+        #expect(lines.contains { $0.contains("--reset won't help") })
+    }
+
+    @Test func noPercentChangeWithinTheCapIsUnconfirmedNotAFailure() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs, secondsPerPercent: nil)
+        var restoredAt: TimeInterval?
+        prefs.beforeWrite = { if prefs.writes.count == 1 { restoredAt = bat.clock } }
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(bat.clock - (restoredAt ?? 0) <= MacOSLimitVerification.restoreCapSeconds + 2, "the cap really ends the wait")
+        #expect(r.outcome == .restoreUnconfirmed("600 s passed without the battery's percent changing; macOS still reported 90%"))
+        #expect(r.exitCode == 5)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+        #expect(lines.contains { $0.contains("Check with --macos-limit") })
+    }
+
+    @Test func aStopWhileWaitingForTheRestoreEndsPromptly() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs)
+        var restoredAt: TimeInterval?
+        prefs.beforeWrite = { if prefs.writes.count == 1 { restoredAt = bat.clock } }
+        let (r, lines, ctl) = run(prefs, stopAfterWrites: 2, battery: bat)
+        #expect(r.outcome == .interrupted("signal 2") && r.exitCode == 130)
+        #expect(bat.clock - (restoredAt ?? 0) <= 4, "one poll, not the ten-minute cap")
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+        #expect(lines.contains { $0.hasPrefix("Stopped while waiting: the preferences hold 80% again") })
+    }
+
+    @Test func anUnplugWhileWaitingForTheRestoreIsUnconfirmed() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs, secondsPerPercent: nil)
+        let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count >= 2 { b.plugged = false } })
+        #expect(r.outcome == .restoreUnconfirmed("the charger was unplugged; macOS still reported 90%") && r.exitCode == 5)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
     }
 }
 
@@ -623,6 +716,81 @@ struct MacOSLimitAppWiringTests {
         #expect(model.settings.sailingEnabled, "the saved choice is kept for a Mac where it can run")
     }
 
+    // macOS takes a new limit mid-charge only at the battery's next percent (this Mac, 2026-12-18).
+
+    @Test func aLimitSentWhileChargingWaitsForTheNextPercentWithoutAnError() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        prefs.powerAgentFollows = false
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        model.tick()
+        model.setLimit(80)
+        #expect(prefs.values.limit == 80 && model.limitInForce == 80)
+        mac.run(40, model: model)
+        #expect(model.pendingMacOSLimit == nil)
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 80)
+        #expect(model.lastActionMessage == nil, "waiting for the next percent isn't a failure")
+        #expect(model.limitInForce == 90, "what macOS really holds until it switches")
+        #expect(model.notices.contains { $0.hasPrefix("macOS switches to the 80% Charge Limit when the battery's percentage next changes") })
+        mac.level.percent = 81
+        prefs.reported = 80
+        mac.run(20, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent == nil && model.limitInForce == 80)
+        #expect(model.lastActionMessage == nil)
+        #expect(!model.notices.contains { $0.contains("percentage next changes") })
+        #expect(prefs.writes.count == 1, "nothing re-sent")
+    }
+
+    @Test func aLimitStillNotTakenAfterTheNextPercentIsReported() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        prefs.powerAgentFollows = false
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        model.tick()
+        model.setLimit(80)
+        mac.run(60, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent != nil)
+        mac.level.percent = 81
+        mac.run(60, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent != nil, "still inside the grace")
+        mac.run(90, model: model)                     // reads every 15 s: the grace ends by +120 s
+        #expect(model.macOSLimitAwaitingNextPercent == nil)
+        #expect(model.lastActionMessage == "macOS hasn't taken the 80% Charge Limit; it still reports 90%. Set it in System Settings → Battery.")
+        #expect(prefs.writes.count == 1)
+    }
+
+    @Test func aNewLimitReplacesOneStillWaiting() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        prefs.powerAgentFollows = false
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        model.tick()
+        model.setLimit(80)
+        mac.run(40, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 80)
+        prefs.powerAgentFollows = true
+        model.setLimit(85)                            // macOS takes this one at once
+        #expect(model.macOSLimitAwaitingNextPercent == nil, "the 80% it was waiting for is no longer wanted")
+        mac.level.percent = 81
+        mac.run(300, model: model)
+        #expect(model.lastActionMessage == nil, "no stale complaint about 80%")
+        #expect(model.limitInForce == 85)
+    }
+
+    @Test func aLimitWaitingForAPercentThatNeverChangesGivesUpAtTheCap() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        prefs.powerAgentFollows = false
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        model.tick()
+        model.setLimit(80)
+        mac.run(800, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent != nil)
+        mac.run(200, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent == nil)
+        #expect(model.lastActionMessage?.hasPrefix("macOS hasn't taken the 80% Charge Limit") == true)
+    }
+
     @Test func aFailedChangeLeavesPlateausSavedLimitAsItWas() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
@@ -700,6 +868,48 @@ struct MacOSLimitLiftTests {
         mac.run(10, model: model)
         #expect(!model.controller.topUpActive)
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    @Test func aPutBackWhileChargingWaitsForTheNextPercentAndIsntRetried() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        model.toggleTopUp()
+        #expect(prefs.reported == 100)
+        mac.charging = true
+        mac.level.percent = 85
+        mac.run(10, model: model)
+        prefs.powerAgentFollows = false               // mid-charge: macOS waits for the next percent
+        model.toggleTopUp()
+        mac.run(10, model: model)
+        #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+        mac.run(40, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 80)
+        #expect(model.lastActionMessage == nil)
+        let writes = prefs.writes.count
+        mac.run(120, model: model)
+        #expect(prefs.writes.count == writes, "no retry while macOS waits")
+        mac.level.percent = 86
+        prefs.reported = 80
+        mac.run(20, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent == nil && model.lastActionMessage == nil)
+    }
+
+    @Test func aLiftMacOSHasntTakenYetIsStillPutBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        mac.level.percent = 75
+        model.tick()
+        prefs.powerAgentFollows = false               // the lift to 100% waits for the next percent
+        model.toggleTopUp()
+        #expect(prefs.values.limit == 100)
+        mac.run(40, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 100)
+        model.toggleTopUp()
+        mac.run(10, model: model)
+        #expect(prefs.values.limit == 80, "the preferences go back even though macOS never showed 100%")
+        #expect(model.controller.macOSLimitLiftedFrom == nil)
+        #expect(model.lastActionMessage == nil || !(model.lastActionMessage ?? "").contains("was changed to"))
     }
 
     @Test func endingTopUpByHandPutsItBackToo() {

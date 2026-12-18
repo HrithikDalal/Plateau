@@ -156,10 +156,12 @@ shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the li
 sudo /var/tmp/plateau-verify-4/com.plateau.helper --verify-macos-limit --i-understand
 ```
 Expected: macOS reports 90% within 30 s, a fresh reading shows charging (about +1500 mA) within about
-4 minutes, the values are restored, macOS reports 80% again, and charging stops. Exit 0 = PASS.
+4 minutes, the values are restored, macOS reports 80% again at the battery's next percent (about
+4 minutes), and charging stops. Exit 0 = PASS. About 6–8 minutes, at most about 19.
 **Stop rule:** keep the charger plugged in and the lid open; Ctrl-C at any time restores. Exit 2 means
 "couldn't confirm" (leave the switch off); exit 3: run
-`sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`, then check System Settings → Battery.
+`sudo /var/tmp/plateau-verify-N/com.plateau.helper --reset`; exit 4: set the limit in System Settings →
+Battery (`--reset` can't help); exit 5: check `--macos-limit` after the next percent change.
 Afterwards: `--macos-limit` says 80%, `--record` says none.
 
 **Result, 2026-12-18 16:18–16:24 IST: not a pass (reported RESTORE FAILED); limit back at 80% by itself
@@ -175,9 +177,15 @@ at 16:23:57.** Run from `/var/tmp/plateau-verify-4`, checksum `ed89e31c…`, the
   `CHLT` `50 05 03` (third byte differs from the `05` before; meaning unknown).
 - This matches `batt`'s own note (pkg/powerui): "While the battery charges, the agent registers a
   reloaded target only once the battery level changes or charging stops."
-- Conclusion: raising works immediately; a lower limit written while charging takes effect only at
-  the next percent change (here about 4 minutes). The check's 30 s window was too short. Setting
-  macOS's limit stays off in the policy until the check is changed and passes on a rerun.
+- Conclusion: a limit written while the battery wasn't charging (the raise) took effect at once; one
+  written while it was charging (the restore) took effect only at the next percent change, here about
+  4 minutes. A raise written mid-charge is untested. The check's 30 s window was too short. Setting
+  macOS's limit stays off in the policy until the changed check passes on a rerun.
+- Fixed in code afterwards (tested with fakes only): the check now waits for the next percent change
+  or charging stopping, plus 60 s, capped at 10 minutes, with exits 3/4/5 telling "run --reset",
+  "use System Settings" and "not yet confirmed" apart; the app treats a limit sent mid-charge as waiting
+  for the next percent (a notice, no error, no retry, given up after 90 s past the change or 15 min),
+  and still puts back a Top up lift macOS hadn't taken yet.
 
 ### Recovery card (any stage from here on)
 | If… | Do this |

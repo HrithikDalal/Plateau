@@ -92,6 +92,20 @@ final class AppModel {
     private(set) var pendingMacOSLimit: (value: Int, sentAt: Date)?
     /// How long a sent limit is shown before `battlimit` must confirm it.
     static let pendingMacOSLimitWindow: TimeInterval = 30
+    /// A limit sent while the battery was charging that macOS hasn't taken yet. macOS takes a new limit
+    /// mid-charge only at the battery's next percent change or once charging stops (seen on this Mac on
+    /// 2026-12-18, about 4 minutes; also described by `batt`). Not a failure while that's still to come.
+    struct MacOSLimitAwaiting: Equatable {
+        var value: Int
+        var fromPercent: Int
+        var sentAt: Date
+        /// When the percent changed or charging stopped; macOS then gets `awaitingGrace`.
+        var triggeredAt: Date?
+    }
+    private(set) var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting?
+    static let awaitingGrace: TimeInterval = 90
+    /// The longest Plateau waits with neither happening.
+    static let awaitingCap: TimeInterval = 900
 
     /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
     func macOSPausesCharging(at percent: Int) -> Bool { limitHeldByMacOS && percent >= limitInForce }
@@ -358,7 +372,7 @@ final class AppModel {
     /// The real read runs off the main thread (pmset can take a moment); tests read synchronously.
     private func refreshSystemLimit(now: Date) {
         // Once a minute normally; every 5 s while a limit Plateau sent is waiting to show up.
-        let interval: TimeInterval = pendingMacOSLimit != nil ? 5 : 60
+        let interval: TimeInterval = pendingMacOSLimit != nil ? 5 : macOSLimitAwaitingNextPercent != nil ? 15 : 60
         guard !systemLimitReadInFlight, now.timeIntervalSince(lastSystemLimitRead) >= interval else { return }
         lastSystemLimitRead = now
         if let hooks {
@@ -391,15 +405,38 @@ final class AppModel {
         }
         systemLimit = reading
         if !reading.isUnknown { lastGoodSystemLimit = now }
-        // A sent limit stops being "pending" once macOS reports it, or after the window.
+        // A sent limit stops being "pending" once macOS reports it, or after the window. Not shown
+        // while charging means it's waiting for the next percent, not that it failed.
         if let p = pendingMacOSLimit,
            reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingMacOSLimitWindow {
             if reading.effectiveLimit != p.value {
-                lastActionMessage = "macOS hasn't shown the \(p.value)% limit yet; it reports \(reading.effectiveLimit.map { "\($0)%" } ?? "no limit")."
+                if let s = snapshot, s.isPluggedIn, s.isCharging {
+                    macOSLimitAwaitingNextPercent = MacOSLimitAwaiting(value: p.value, fromPercent: s.percent, sentAt: p.sentAt)
+                } else {
+                    lastActionMessage = "macOS hasn't shown the \(p.value)% limit yet; it reports \(Self.shown(reading.effectiveLimit))."
+                }
             }
             pendingMacOSLimit = nil
         }
+        if var a = macOSLimitAwaitingNextPercent, !reading.isUnknown {
+            if reading.effectiveLimit == a.value {
+                macOSLimitAwaitingNextPercent = nil
+                return
+            }
+            if a.triggeredAt == nil, let s = snapshot, s.percent != a.fromPercent || !s.isCharging || !s.isPluggedIn {
+                a.triggeredAt = now
+            }
+            let overdue = a.triggeredAt.map { now.timeIntervalSince($0) > Self.awaitingGrace } ?? false
+            if overdue || now.timeIntervalSince(a.sentAt) > Self.awaitingCap {
+                lastActionMessage = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). Set it in System Settings → Battery."
+                macOSLimitAwaitingNextPercent = nil
+            } else {
+                macOSLimitAwaitingNextPercent = a
+            }
+        }
     }
+
+    static func shown(_ limit: Int?) -> String { limit.map { "\($0)%" } ?? "no limit" }
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
@@ -416,6 +453,9 @@ final class AppModel {
     func explain(_ out: ControlOutput, probe: HardwareProbe, policy: WritePolicy, helper: HelperConnection,
                  macOSPauses: Bool = false) -> [String] {
         var n: [String] = []
+        if let a = macOSLimitAwaitingNextPercent {
+            n.append("macOS switches to the \(a.value)% Charge Limit when the battery's percentage next changes: it doesn't change the limit mid-charge. Until then it keeps \(Self.shown(macOSLimit)).")
+        }
         if let back = macOSLimitPutBackWaiting {
             let why = helper != .connected ? "the helper is connected again"
                 : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
@@ -583,6 +623,7 @@ final class AppModel {
             return
         }
         pendingMacOSLimit = (value, currentDate())
+        macOSLimitAwaitingNextPercent = nil
         let previousSetting = settings.chargeLimit
         if updateSetting { settings.chargeLimit = value }
         let request = HelperRequest(command: .setMacOSLimit, macOSLimit: value, onlyIfUnchanged: onlyIfUnchanged ? true : nil)
@@ -648,7 +689,8 @@ final class AppModel {
             // does for --reset and Put back original. "No limit" and 100% both read as "still lifted"
             // (which one macOS reports after a 100% write isn't known yet); the helper then writes only
             // if the preferences still hold the 100% Plateau set, so a limit switched off elsewhere stays off.
-            guard reading.chargesToFull == true else {
+            // A lift macOS hasn't taken yet (sent mid-charge) is still Plateau's to put back.
+            guard reading.chargesToFull == true || macOSLimitAwaitingNextPercent?.value == 100 else {
                 controller.macOSLimitLiftedFrom = nil
                 save()
                 lastActionMessage = Self.changedWhileLiftedMessage(reading.effectiveLimit, back: back)
@@ -683,6 +725,7 @@ final class AppModel {
     func restoreMacOSLimit() {
         guard !simulation, helper == .connected else { return }
         pendingMacOSLimit = nil
+        macOSLimitAwaitingNextPercent = nil
         helperSend(HelperRequest(command: .restoreMacOSLimit)) { [weak self] r in
             guard let self else { return }
             if case .success(let resp) = r, let error = self.link.absorb(resp, now: self.currentDate()) {

@@ -438,6 +438,8 @@ final class FakeMac {
     let smc = FakeSMC.thisMac()
     let level = BatteryLevel()
     var cablePluggedIn = true
+    /// Whether the battery reports charging (only while the charger is connected and on).
+    var charging = false
     var temperatureC: Double? = nil
     var now = t0
     var installed = true
@@ -459,7 +461,7 @@ final class FakeMac {
         AppHooks(probe: HardwareProber.probe(smc: smc),
                  readBattery: { [unowned self] at in
                      BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
-                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: false,
+                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
                                      temperatureC: temperatureC) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in

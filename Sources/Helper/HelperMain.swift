@@ -17,6 +17,9 @@ import Darwin
 //                                           exit 0 done, 1 charger/charging left, 3 only macOS's limit/LED left,
 //                                           4 charger key off with nothing recorded
 //   sudo com.plateau.helper --verify-adapter --i-understand   supervised charger off/on test, 1–5 min (see docs/SAFETY.md)
+//   sudo com.plateau.helper --verify-macos-limit --i-understand   supervised macOS Charge Limit test, 3–15 min;
+//                                           exit 0 PASS, 2 inconclusive, 3 not restored (run --reset),
+//                                           4 restored but not taken (System Settings), 5 restored, not yet confirmed
 //   sudo com.plateau.helper --verify-led --i-understand       supervised LED test, needs your eyes
 //   com.plateau.helper --daemon             (launchd only) serve the app over a Unix socket
 //

@@ -212,8 +212,16 @@ enum Verification {
         case .inconclusive(let why):
             env.log("Result: INCONCLUSIVE (\(why)). Leave macOSChargeLimit off. The original values were restored.")
             env.log("This means the check couldn't confirm it, not that it doesn't work.")
-        case .interrupted(let why): env.log("Stopped early (\(why)). The original values were restored.")
-        case .restoreFailed(let why): env.log("Result: RESTORE FAILED (\(why)). Run --reset, then check System Settings → Battery.")
+        case .interrupted(let why): env.log("Stopped early (\(why)). The original values were restored; check --macos-limit.")
+        case .restoreFailed(let why):
+            env.log("Result: RESTORE FAILED (\(why)). The preferences weren't put back: run --reset, then check System Settings → Battery.")
+        case .restoreNotApplied(let why):
+            env.log("Result: RESTORE NOT TAKEN (\(why)). The preferences hold the original, but macOS didn't take it.")
+            env.log("Set the limit in System Settings → Battery. --reset won't help. Leave macOSChargeLimit off.")
+        case .restoreUnconfirmed(let why):
+            env.log("Result: RESTORE NOT YET CONFIRMED (\(why)). The preferences hold the original; macOS should take it")
+            env.log("at the battery's next percent change. Check --macos-limit later; if it hasn't, set it in System Settings → Battery.")
+            env.log("Leave macOSChargeLimit off.")
         }
         env.log(logFile != nil ? "Log: \(path)" : "No log file was written; this terminal output is the only record.")
         if let logFile { fclose(logFile) }
