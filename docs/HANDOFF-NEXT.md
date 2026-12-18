@@ -238,6 +238,28 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
 - Not seen directly: the uninstall script's own output (judged from the state it left), and whether
   Plateau reconnected to the reinstalled helper.
 
+### Built during the trial (app only, 2026-12-18; tested with fakes, not yet tried by hand)
+- **macOS's own full charge.** When macOS charges past its limit for a minute (its periodic full
+  charge, or Charge to Full Now) with nothing of Plateau's explaining it, Plateau says so and its
+  automatic discharge waits while macOS is charging. Once the battery is full and no longer charging,
+  automatic discharge (if on) goes ahead as before. Detected by behaviour only: the cause isn't readable
+  without root.
+- **Right-click (or Control-click) menu on the menu-bar icon:** the charge and status, the popover's
+  battery actions with the same availability rules, Open Dashboard, Settings…, Quit. SwiftUI's menu-bar
+  item has none, so a local event monitor catches clicks on the status item's window: check by hand that
+  a left click still opens the popover and a right click opens the menu.
+- **Open at login** switch in Settings → Startup (`SMAppService.mainApp`). Never flipped by Plateau; off
+  in simulation-only mode. Flipping it adds Plateau to System Settings → General → Login Items, so move
+  the app to Applications first (the Settings text says so while it runs from `build/`).
+- **Not built: High Power Mode rules.** This Mac already sets Energy Mode per power source (`pmset -g
+  custom`: battery `powermode 0`, AC `powermode 2`, i.e. High Power on the adapter), so System Settings
+  covers it. Found on the way: the helper's Low Power switch runs `pmset -a lowpowermode`, which applies to
+  every power source and may overwrite that per-source setting. Untested; the `lowPowerMode` policy
+  switch stays off until the helper sets only the battery's `powermode` (a helper change, after the trial).
+- Open item: `writingToAVanishedPeerFailsInsteadOfKillingTheProcess` (socket test) failed once in nine
+  runs; unexplained.
+- Repo: pushed to the private GitHub repo `HrithikDalal/Plateau` on 2026-12-18 at the user's request.
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
