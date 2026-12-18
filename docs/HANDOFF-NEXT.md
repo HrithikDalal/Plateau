@@ -162,6 +162,23 @@ Expected: macOS reports 90% within 30 s, a fresh reading shows charging (about +
 `sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`, then check System Settings → Battery.
 Afterwards: `--macos-limit` says 80%, `--record` says none.
 
+**Result, 2026-12-18 16:18–16:24 IST: not a pass (reported RESTORE FAILED); limit back at 80% by itself
+at 16:23:57.** Run from `/var/tmp/plateau-verify-4`, checksum `ed89e31c…`, the other app off.
+- Raise worked at once: preferences 1/90 read back, macOS reported 90% within 0 s, `CHLT` went
+  `50 05 05` → `5a 05 00`, and a fresh gauge reading showed +4860 mA charging.
+- Restore: preferences 1/80 written, notification posted, and read back, but macOS kept reporting 90%
+  for the whole 30 s watch, so the check exited RESTORE FAILED. System Settings showed 80% (it reads
+  the preference) while the header said "Charging".
+- An independent read-only recorder (10 s samples, 16:22:57–16:37:58) then saw macOS switch to 80% at
+  16:23:57, the moment the battery reached 81%; charging had stopped by 16:24:58 and stayed stopped.
+  Afterwards: macOS holding 80% (manual), 81% on AC not charging, `CHIE` `00`, record empty,
+  `CHLT` `50 05 03` (third byte differs from the `05` before; meaning unknown).
+- This matches `batt`'s own note (pkg/powerui): "While the battery charges, the agent registers a
+  reloaded target only once the battery level changes or charging stops."
+- Conclusion: raising works immediately; a lower limit written while charging takes effect only at
+  the next percent change (here about 4 minutes). The check's 30 s window was too short. Setting
+  macOS's limit stays off in the policy until the check is changed and passes on a rerun.
+
 ### Recovery card (any stage from here on)
 | If… | Do this |
 |---|---|
