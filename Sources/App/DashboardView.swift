@@ -32,7 +32,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
         case .schedule: return "What runs next, and actions at set times while the Mac is awake."
         case .hardware: return "What this Mac allows, what's switched off, and why."
-        case .settings: return "Reading the battery, the menu bar, keeping the Mac awake, Low Power Mode and the simulator."
+        case .settings: return "Opening at login, reading the battery, the menu bar, keeping the Mac awake, Low Power Mode and the simulator."
         }
     }
 

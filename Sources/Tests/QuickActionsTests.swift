@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+
+/// The actions the popover's buttons and the menu-bar icon's right-click menu both offer.
+@Suite("Quick actions: popover buttons and the right-click menu")
+@MainActor
+struct QuickActionsTests {
+    func start(policy: WritePolicy, percent: Int = 85) -> (FakeMac, AppModel) {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: policy, macOSLimit: prefs)
+        mac.level.percent = percent
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return (mac, model)
+    }
+
+    @Test func withEverySwitchOffEachSaysWhyAndRunningItDoesNothing() {
+        let (mac, model) = start(policy: WritePolicy())
+        let items = model.quickItems
+        #expect(items.map(\.action) == [.discharge, .topUp, .calibrate])
+        #expect(items.allSatisfy { $0.disabledReason != nil })
+        #expect(items[0].disabledReason == "Off until the charger control has been checked on this Mac")
+        model.run(.discharge)
+        model.run(.topUp)
+        #expect(model.controller.manualDischargeTarget == nil && !model.controller.topUpActive)
+        #expect(!mac.chargerOff)
+    }
+
+    @Test func dischargeStartsAndBecomesStop() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true))
+        #expect(model.quickItems.first == AppModel.QuickItem(title: "Discharge to 80%", action: .discharge))
+        model.run(.discharge)
+        #expect(model.controller.manualDischargeTarget == 80)
+        #expect(model.quickItems.first == AppModel.QuickItem(title: "Stop discharge", action: .stopDischarge))
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        model.run(.stopDischarge)
+        mac.run(10, model: model)
+        #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
+    }
+
+    @Test func atTheLimitDischargeIsOfferedButNotRunnable() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 80)
+        #expect(model.quickItems.first?.disabledReason == "Already at or below the 80% limit")
+        model.run(.discharge)
+        #expect(model.controller.manualDischargeTarget == nil)
+        withExtendedLifetime(mac) {}
+    }
+
+    @Test func withAutomaticDischargeOnThereIsNoDischargeItem() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true))
+        model.settings.automaticDischarge = true
+        #expect(!model.quickItems.contains { $0.action == .discharge })
+        withExtendedLifetime(mac) {}
+    }
+
+    @Test func topUpWhereMacOSsLimitCanBeLiftedStartsAndStops() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true))
+        #expect(model.quickItems.contains(AppModel.QuickItem(title: "Top up to 100%", action: .topUp)))
+        model.run(.topUp)
+        #expect(model.controller.topUpActive)
+        #expect(model.quickItems.contains(AppModel.QuickItem(title: "Stop top up", action: .stopTopUp)))
+        model.run(.stopTopUp)
+        #expect(!model.controller.topUpActive)
+        withExtendedLifetime(mac) {}
+    }
+}

@@ -42,6 +42,7 @@ struct PlateauCommands: Commands {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     private let renderDirectory: String?
+    private var menuBarMenu: MenuBarMenu?
 
     override init() {
         let args = CommandLine.arguments
@@ -64,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.start()
+        let menu = MenuBarMenu(model: model)
+        menu.install()
+        menuBarMenu = menu
     }
 
     func applicationWillTerminate(_ notification: Notification) {

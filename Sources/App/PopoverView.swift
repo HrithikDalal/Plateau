@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         let text = model.menuBarStyle.text(for: model.snapshot)
         HStack(spacing: 3) {
@@ -11,6 +12,8 @@ struct MenuBarLabel: View {
             }
             if let text { Text(text).monospacedDigit() }
         }
+        // The right-click menu (AppKit) opens the dashboard through this.
+        .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
     }
 }
 
@@ -64,7 +67,6 @@ extension AppModel {
     var limitInputStep: Int { LimitInput.step(macOSLimit: canSetMacOSLimit) }
 
     /// The feature badge's words for a feature, for short "why not" captions.
-    func stateTitle(_ name: String) -> String? { feature(name).map { Theme.title($0.state) } }
 
     /// The switch shows a feature's setting only while the feature can run here; otherwise it shows off.
     /// Display only: the saved setting is kept for when the feature becomes available.
@@ -265,14 +267,8 @@ struct PopoverView: View {
 
     private func actions(_ s: BatterySnapshot) -> some View {
         let c = model.controller
-        let discharge = "Discharge / automatic discharge"
-        let dischargeWhy: (full: String, short: String)? =
-            !model.canUse(discharge) ? ("Off until the charger control has been checked on this Mac", model.stateTitle(discharge) ?? "Unavailable")
-            : !model.effectivelyPluggedIn ? ("Plug in the charger to run from the battery while plugged in", "Plug in first")
-            : s.percent <= model.limitInForce ? ("Already at or below the \(model.limitInForce)% limit", "At the limit") : nil
-        let topUpWhy: (full: String, short: String)? =
-            !model.canUse("Top Up") ? ("Plateau has no verified way to pause charging here, so there's nothing to lift", model.stateTitle("Top Up") ?? "Unavailable")
-            : !model.effectivelyPluggedIn ? ("Plug in the charger first", "Plug in first") : nil
+        let dischargeWhy = model.dischargeBlocker
+        let topUpWhy = model.topUpBlocker
         let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
             (full, !model.canUse("Calibration") ? (model.stateTitle("Calibration") ?? "Unavailable") : "macOS's limit is on")
         }

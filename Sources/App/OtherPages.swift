@@ -417,9 +417,34 @@ struct SettingsPage: View {
         return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
     }
 
+    private var loginDetail: String {
+        switch model.loginItemState {
+        case .needsApproval:
+            return "macOS is waiting for you to allow it in System Settings → General → Login Items."
+        case .unavailable(let why):
+            return why
+        case .on, .off:
+            let base = "Opens Plateau in the menu bar when you log in. It's listed in System Settings → General → Login Items."
+            return model.runsFromBuildFolder
+                ? base + " Plateau is running from its build folder: move it to Applications first, or the login item stops working when the build moves."
+                : base
+        }
+    }
+
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Startup") {
+                SettingRow(title: "Open at login", detail: loginDetail) {
+                    Toggle("Open Plateau at login",
+                           isOn: Binding(get: { model.loginItemState == .on || model.loginItemState == .needsApproval },
+                                         set: { model.setOpenAtLogin($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled({ if case .unavailable = model.loginItemState { return true }; return false }())
+                }
+            }
+            .onAppear { model.refreshLoginItem() }
+
             PageSection(title: "Reading the battery") {
                 SettingRow(title: "Update interval", detail: "How often Plateau reads the battery. Every 5 to 10 seconds is plenty.") {
                     HStack(spacing: Space.s) {

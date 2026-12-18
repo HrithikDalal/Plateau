@@ -85,11 +85,13 @@ public struct ChargeController: Codable, Equatable, Sendable {
     ///   a discharge would cancel itself on the next reading, or switch the charger off and on every tick.
     ///   The cost: a real unplug during a discharge isn't noticed; the discharge carries on from the
     ///   battery to its target (never below the floor), then the charger is switched back on.
+    /// - Parameter macOSChargingToFull: macOS is charging past its own limit on purpose
+    ///   (`MacOSFullChargeWatch`). Automatic discharge waits instead of undoing it, and the reason says so.
     public mutating func step(_ reading: BatterySnapshot, settings: ChargeSettings, now: Date,
-                              chargerHeldOff: Bool = false) -> ControlOutput {
+                              chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false) -> ControlOutput {
         var s = reading
         if chargerHeldOff && !s.isPluggedIn { s.isPluggedIn = true }
-        var out = decide(s, settings: settings, now: now)
+        var out = decide(s, settings: settings, now: now, macOSChargingToFull: macOSChargingToFull)
         // Never request running from battery on the charger while asleep (nothing can supervise it)
         // or at/below the discharge floor. Discharge and calibration resume on wake.
         if !out.adapterEnabled && (sleepPending || s.percent <= Self.minimumDischargeTarget - 1) {
@@ -100,7 +102,8 @@ public struct ChargeController: Codable, Equatable, Sendable {
         return out
     }
 
-    private mutating func decide(_ s: BatterySnapshot, settings: ChargeSettings, now: Date) -> ControlOutput {
+    private mutating func decide(_ s: BatterySnapshot, settings: ChargeSettings, now: Date,
+                                 macOSChargingToFull: Bool = false) -> ControlOutput {
         // 1. Calibration overrides everything else (heat protection and sailing are paused).
         if var run = calibration {
             let out = run.step(s, limit: settings.chargeLimit, now: now)
@@ -130,7 +133,8 @@ public struct ChargeController: Codable, Equatable, Sendable {
                 }
                 manualDischargeTarget = nil
             }
-            if settings.automaticDischarge && !topUpActive && s.percent > max(limit, Self.minimumDischargeTarget) {
+            if settings.automaticDischarge && !topUpActive && !macOSChargingToFull
+                && s.percent > max(limit, Self.minimumDischargeTarget) {
                 return dischargeOutput(target: limit, settings: settings, manual: false)
             }
         }
@@ -177,6 +181,14 @@ public struct ChargeController: Codable, Equatable, Sendable {
             mode = .heatPaused
             let t = s.temperatureC.map { String(format: "%.1f", $0) } ?? "?"
             reason = "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C"
+        }
+
+        if macOSChargingToFull && s.isPluggedIn && limit < 100 {
+            // Only on Macs where macOS's limit is the limit: Plateau has nothing to pause, so it says
+            // what macOS is doing rather than claiming "holding".
+            allow = true
+            mode = s.isFull ? .full : .charging
+            reason = "macOS is charging past its \(limit)% limit to 100%"
         }
 
         if !s.isPluggedIn {

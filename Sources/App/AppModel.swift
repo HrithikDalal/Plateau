@@ -16,6 +16,8 @@ struct AppHooks {
     var readSystemLimit: (() -> SystemChargeLimit)? = nil
     /// Replaces the other-app scan. Nil: nothing found.
     var scanOtherApps: (() -> OtherBatteryApps)? = nil
+    /// Replaces macOS's login items. Nil: launch at login is unavailable in this test.
+    var loginItem: LoginItemControl? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -103,6 +105,8 @@ final class AppModel {
         var triggeredAt: Date?
     }
     private(set) var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting?
+    /// macOS charging past its own limit on purpose (a periodic full charge or Charge to Full Now).
+    private(set) var macOSFullCharge = MacOSFullChargeWatch()
     static let awaitingGrace: TimeInterval = 90
     /// The longest Plateau waits with neither happening.
     static let awaitingCap: TimeInterval = 900
@@ -276,6 +280,7 @@ final class AppModel {
             }
             refreshHelper(force: true)
         }
+        refreshLoginItem()
         tick()
         restartTimer()
     }
@@ -351,7 +356,14 @@ final class AppModel {
         if !canUse("Heat protection") { inForce.heatProtectionEnabled = false }
         if !canUse("Stop charging when sleeping") { inForce.stopChargingWhenSleeping = false }
         if !canUse("Prevent sleep until limit") { inForce.preventSleepUntilLimit = false }
-        let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff)
+        let charging = s.isCharging || s.amperageMA > 50
+        let plateauExplains = controller.topUpActive || controller.calibration != nil
+            || controller.macOSLimitLiftedFrom != nil || pendingMacOSLimit != nil
+            || macOSLimitAwaitingNextPercent != nil || chargerHeldOff
+        macOSFullCharge.update(macOSLimit: limitHeldByMacOS ? macOSLimit : nil, percent: s.percent,
+                               pluggedIn: s.isPluggedIn, charging: charging, plateauExplains: plateauExplains, now: now)
+        let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff,
+                                  macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging)
         requested = out
         if !simulation { manageMacOSLimitLift() }
 
@@ -453,6 +465,9 @@ final class AppModel {
     func explain(_ out: ControlOutput, probe: HardwareProbe, policy: WritePolicy, helper: HelperConnection,
                  macOSPauses: Bool = false) -> [String] {
         var n: [String] = []
+        if macOSFullCharge.active, let limit = macOSLimit {
+            n.append(MacOSFullChargeWatch.notice(limit: limit, charging: snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false))
+        }
         if let a = macOSLimitAwaitingNextPercent {
             n.append("macOS switches to the \(a.value)% Charge Limit when the battery's percentage next changes: it doesn't change the limit mid-charge. Until then it keeps \(Self.shown(macOSLimit)).")
         }
@@ -766,6 +781,96 @@ final class AppModel {
     }
     /// The first reason, for places with room for one line.
     var calibrationBlocker: String? { calibrationBlockers.first }
+
+    // MARK: Opening at login
+
+    /// macOS's login items in the app; never in simulation-only mode, which must not change anything real.
+    @ObservationIgnored private var loginItemCache: LoginItemControl??
+    private var loginItem: LoginItemControl? {
+        if let cached = loginItemCache { return cached }
+        let made: LoginItemControl? = hooks.map { $0.loginItem } ?? (launchMode == .normal ? SystemLoginItem() : nil)
+        loginItemCache = .some(made)
+        return made
+    }
+    /// Read on start, after each change and when Settings opens (changes made in System Settings show then).
+    private(set) var loginItemState: LoginItemState = .off
+
+    func refreshLoginItem() {
+        loginItemState = loginItem?.state ?? .unavailable("Not in simulation-only mode: it would change a real setting.")
+    }
+
+    /// Only ever called from the switch in Settings: it changes the user's login items.
+    func setOpenAtLogin(_ on: Bool) {
+        guard let loginItem else { refreshLoginItem(); return }
+        do {
+            if on { try loginItem.register() } else { try loginItem.unregister() }
+        } catch {
+            lastActionMessage = "Couldn't \(on ? "add Plateau to" : "remove Plateau from") your login items: \(error.localizedDescription)"
+        }
+        refreshLoginItem()
+    }
+
+    /// Running from a build folder: the login item would point there, so it stops working once the
+    /// build moves or is deleted. Suggests moving Plateau to Applications first.
+    var runsFromBuildFolder: Bool {
+        if hooks != nil { return false }
+        let path = Bundle.main.bundlePath
+        return !path.hasPrefix("/Applications/") && !path.hasPrefix(NSHomeDirectory() + "/Applications/")
+    }
+
+    // MARK: Quick actions (the popover's buttons and the menu-bar icon's right-click menu)
+
+    /// A feature's state as shown on screen ("Needs helper", "Off: write unverified" …).
+    func stateTitle(_ name: String) -> String? { feature(name).map { $0.state.displayTitle } }
+
+    /// Why Discharge can't start now: a full sentence and a caption short enough for a tile.
+    var dischargeBlocker: (full: String, short: String)? {
+        let name = "Discharge / automatic discharge"
+        if !canUse(name) { return ("Off until the charger control has been checked on this Mac", stateTitle(name) ?? "Unavailable") }
+        if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
+        if let p = snapshot?.percent, p <= limitInForce { return ("Already at or below the \(limitInForce)% limit", "At the limit") }
+        return nil
+    }
+    var topUpBlocker: (full: String, short: String)? {
+        if !canUse("Top Up") { return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable") }
+        if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
+        return nil
+    }
+
+    enum QuickAction: Equatable { case discharge, stopDischarge, topUp, stopTopUp, calibrate, stopCalibration }
+    struct QuickItem: Equatable {
+        var title: String
+        var action: QuickAction
+        /// Why it can't run now; nil when it can.
+        var disabledReason: String?
+    }
+
+    /// The battery actions offered right now, in the popover's order. Stopping is always possible.
+    var quickItems: [QuickItem] {
+        var items: [QuickItem] = []
+        if controller.manualDischargeTarget != nil {
+            items.append(QuickItem(title: "Stop discharge", action: .stopDischarge))
+        } else if !settings.automaticDischarge {
+            items.append(QuickItem(title: "Discharge to \(limitInForce)%", action: .discharge, disabledReason: dischargeBlocker?.full))
+        }
+        items.append(controller.topUpActive ? QuickItem(title: "Stop top up", action: .stopTopUp)
+                     : QuickItem(title: "Top up to 100%", action: .topUp, disabledReason: topUpBlocker?.full))
+        items.append(controller.calibration != nil ? QuickItem(title: "Stop calibration", action: .stopCalibration)
+                     : QuickItem(title: "Calibrate", action: .calibrate, disabledReason: calibrationBlocker))
+        return items
+    }
+
+    /// Runs a quick action, unless it's one that can't run now.
+    func run(_ action: QuickAction) {
+        guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason == nil else { return }
+        switch action {
+        case .discharge: startDischarge(to: limitInForce)
+        case .stopDischarge: stopDischarge()
+        case .topUp, .stopTopUp: toggleTopUp()
+        case .calibrate: startCalibration()
+        case .stopCalibration: stopCalibration()
+        }
+    }
 
     func startCalibration() {
         if limitHeldByMacOS && !canSetMacOSLimit { lastActionMessage = calibrationBlocker; return }
