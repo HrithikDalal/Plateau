@@ -15,19 +15,33 @@ struct MenuBarLabel: View {
 }
 
 extension AppModel {
-    /// The mode to show: Plateau's when enforced, otherwise what the battery is physically doing.
+    /// What the battery is physically doing, in the terms `StatusLine` uses.
+    var physical: StatusLine.Physical? {
+        guard let s = snapshot else { return nil }
+        return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn,
+                     charging: s.isCharging || s.amperageMA > 50,
+                     drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || chargerHeldOff))
+    }
+
+    /// Plateau's mode is carried out and visibly true right now. The chip, the gauge colour and the
+    /// reason line all follow this one decision.
+    var requestedIsTrue: Bool {
+        guard isEnforced else { return false }
+        guard let p = physical else { return true }
+        return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
+    }
+
+    /// The mode to show: Plateau's when it's enforced and true, otherwise what the battery is physically doing.
     var displayMode: ControlMode {
-        if isEnforced { return requested.mode }
-        guard let s = snapshot else { return requested.mode }
-        if !effectivelyPluggedIn { return .onBattery }
-        if s.amperageMA < -100 { return .discharging }
-        return s.isCharging || s.amperageMA > 50 ? .charging : .pausedByUser
+        if requestedIsTrue { return requested.mode }
+        guard let p = physical else { return requested.mode }
+        return StatusLine.physicalMode(p)
     }
 
     /// Status chip shared by the popover and the dashboard.
     @ViewBuilder var statusChip: some View {
         if isEnforced {
-            Chip(text: Theme.title(requested.mode), color: Theme.color(requested.mode), symbol: Theme.symbol(requested.mode))
+            Chip(text: Theme.title(displayMode), color: Theme.color(displayMode), symbol: Theme.symbol(displayMode))
         } else {
             Chip(text: "Not enforced", color: Theme.slate, symbol: "circle.dashed", dashed: true)
         }
@@ -36,36 +50,115 @@ extension AppModel {
     /// True in the simulator proper (not the renderer's preview of this Mac).
     var isPureSimulation: Bool { simulation && previewProbe == nil }
 
-    /// How much control Plateau has, stated on every screen so simulation is never mistaken for control.
-    @ViewBuilder var modeBanner: some View {
-        if isPureSimulation {
+    /// The one-line "why" under the gauge. Plateau's reason when it's carried out and true; otherwise
+    /// what the battery is really doing next to the limit (the notice says why it isn't enforced).
+    var reasonLine: String {
+        guard let p = physical else { return requested.reason }
+        return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
+    }
+
+    var gaugeColor: Color { isEnforced ? Theme.color(displayMode) : Theme.slate }
+
+    /// The limits the gauge, stepper and VoiceOver may offer right now.
+    var limitInputRange: ClosedRange<Int> { LimitInput.range(macOSLimit: canSetMacOSLimit) }
+    var limitInputStep: Int { LimitInput.step(macOSLimit: canSetMacOSLimit) }
+
+    /// The feature badge's words for a feature, for short "why not" captions.
+    func stateTitle(_ name: String) -> String? { feature(name).map { Theme.title($0.state) } }
+
+    /// The switch shows a feature's setting only while the feature can run here; otherwise it shows off.
+    /// Display only: the saved setting is kept for when the feature becomes available.
+    func shownOn(_ value: Bool, feature name: String) -> Bool { value && canUse(name) }
+}
+
+/// How much control Plateau has, stated on every screen so simulation is never mistaken for control.
+struct ModeBannerView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.plateauRenderAsNormalMode) private var asNormal
+
+    var body: some View {
+        if model.isPureSimulation {
             ModeBanner(symbol: "flask", title: "Simulation", color: Theme.dusk,
                        message: "Not connected to this Mac's battery. Every reading and action here is pretend.")
-        } else if previewProbe != nil {
+        } else if model.previewProbe != nil && !asNormal {
             ModeBanner(symbol: "flask", title: "Preview of this Mac", color: Theme.dusk,
                        message: "This Mac's real hardware findings with pretend battery readings. Nothing is controlled.")
-        } else if !canUse("Charge limit") && !canUse("Discharge / automatic discharge") {
+        } else if !model.canUse("Charge limit") && !model.canUse("Discharge / automatic discharge") {
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
-                       message: limitHeldByMacOS
-                           ? "macOS's Charge Limit holds \(limitInForce)%. Plateau reads the battery and plans around that limit; discharge is off until checked."
-                           : "Plateau reads the battery but can't control charging on this Mac yet. See Hardware & Safety.")
+                       message: model.limitHeldByMacOS
+                           ? "macOS's own Charge Limit holds \(model.limitInForce)%. Plateau reads the battery and changes nothing."
+                           : "Plateau reads the battery and changes nothing. Hardware & Safety says what's missing.")
         }
     }
+}
 
-    var reasonLine: String {
-        isEnforced ? requested.reason : "\(requested.reason). Plateau can't enforce this here."
-    }
-
-    var gaugeColor: Color { isEnforced ? Theme.color(requested.mode) : Theme.slate }
+/// Opens the dashboard, optionally on a page. Shared by the popover and the app's ⌘, command.
+@MainActor
+func openDashboard(_ openWindow: OpenWindowAction, page: DashboardPage? = nil) {
+    if let page { DashboardNavigation.shared.page = page }
+    openWindow(id: "dashboard")
+    NSApp.activate(ignoringOtherApps: true)
 }
 
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.plateauRenderAsNormalMode) private var asNormal
+
+    /// The popover never grows past this; the middle scrolls, the banner and footer stay put.
+    static let maxHeight: CGFloat = 640
+
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _contentHeight = State<CGFloat>(initialValue: 0)
+    private var contentHeight: CGFloat { get { _contentHeight.wrappedValue } nonmutating set { _contentHeight.wrappedValue = newValue } }
+    private let _bannerHeight = State<CGFloat>(initialValue: 0)
+    private var bannerHeight: CGFloat { get { _bannerHeight.wrappedValue } nonmutating set { _bannerHeight.wrappedValue = newValue } }
+    private let _footerHeight = State<CGFloat>(initialValue: 0)
+    private var footerHeight: CGFloat { get { _footerHeight.wrappedValue } nonmutating set { _footerHeight.wrappedValue = newValue } }
+
+    /// Room left for the scrolling middle once the banner, footer, padding and gaps are placed.
+    private var scrollHeight: CGFloat {
+        // Gaps: banner, middle, hairline, footer (the hairline only shows when the middle overflows,
+        // and is counted always so the height doesn't jump when it appears).
+        let gaps = Space.m * (bannerHeight > 0 ? 3 : 2) + 1
+        let room = Self.maxHeight - 2 * Space.l - gaps - bannerHeight - footerHeight
+        return max(80, min(contentHeight, room))
+    }
+
+    private var overflows: Bool { contentHeight > scrollHeight + 1 }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            ModeBannerView()
+                .background(HeightReader { bannerHeight = $0 })
+            ScrollView(.vertical) {
+                middle
+                    .padding(.vertical, 1)   // keeps surface outlines clear of the clip edge
+                    .background(HeightReader { contentHeight = $0 })
+            }
+            .scrollIndicators(overflows ? .automatic : .never)
+            .frame(height: scrollHeight)
+            // When the middle scrolls, its lower edge fades and a hairline sits over the footer, so it's
+            // clear there's more below.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(overflows ? 0.15 : 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: overflows ? 20 : 0)
+                }
+            }
+            if overflows { Hairline() }
+            footer
+                .background(HeightReader { footerHeight = $0 })
+        }
+        .padding(Space.l)
+        .frame(width: 348)
+        .tint(Theme.plateau)
+        .environment(\.plateauSimulated, model.isPureSimulation)
+    }
+
+    private var middle: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            model.modeBanner
             if let s = model.snapshot {
                 readout(s)
                 NoticeBox(lines: model.notices)
@@ -75,12 +168,7 @@ struct PopoverView: View {
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
             }
-            footer
         }
-        .padding(Space.l)
-        .frame(width: 348)
-        .tint(Theme.plateau)
-        .environment(\.plateauSimulated, model.isPureSimulation)
     }
 
     @ViewBuilder
@@ -92,9 +180,10 @@ struct PopoverView: View {
                     limitRow
                     PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                  sailingFloor: model.settings.sailingEnabled && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
-                                 color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit) { model.setLimit($0) }
-                        .frame(height: 50)
-                        .padding(.top, Space.s)
+                                 color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                                 range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
+                        .frame(height: 52)
+                        .padding(.top, Space.xs)
                     Text(model.reasonLine).font(TypeScale.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -146,21 +235,28 @@ struct PopoverView: View {
     }
 
     private var limitRow: some View {
-        HStack {
-            Text("Charge limit").font(TypeScale.heading)
+        HStack(spacing: Space.s) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Charge limit").font(TypeScale.heading)
+                if model.limitHeldByMacOS || model.canSetMacOSLimit {
+                    Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             if model.canSetMacOSLimit {
                 Text("\(model.limitInForce)%").font(TypeScale.smallValue)
-                Stepper("", value: Binding(get: { model.limitInForce }, set: { model.setLimit($0) }), in: 80...100, step: 5)
+                Stepper("Charge limit", value: Binding(get: { model.limitInForce }, set: { model.setLimit($0) }),
+                        in: LimitInput.macOSRange, step: 5)
                     .labelsHidden()
                     .help("macOS's own Charge Limit, set through Plateau's helper (80% to 100%)")
             } else if model.limitHeldByMacOS {
-                Text("\(model.limitInForce)% · set by macOS").font(TypeScale.smallValue)
+                Text("\(model.limitInForce)%").font(TypeScale.smallValue)
                 Button("Change") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                     .help("Opens System Settings → Battery, where macOS's Charge Limit is set (80% to 100%)")
+                    .accessibilityLabel("Change the charge limit in System Settings")
             } else {
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
-                Stepper("", value: Binding(get: { model.settings.chargeLimit }, set: { model.setLimit($0) }),
+                Stepper("Charge limit", value: Binding(get: { model.settings.chargeLimit }, set: { model.setLimit($0) }),
                         in: ChargeSettings.limitRange, step: 5)
                     .labelsHidden()
             }
@@ -169,44 +265,48 @@ struct PopoverView: View {
 
     private func actions(_ s: BatterySnapshot) -> some View {
         let c = model.controller
-        let dischargeReason: String? =
-            !model.canUse("Discharge / automatic discharge") ? "Off until the charger control has been checked on this Mac"
-            : !model.effectivelyPluggedIn ? "Plug in the charger to run from the battery while plugged in"
-            : s.percent <= model.limitInForce ? "Already at or below the \(model.limitInForce)% limit" : nil
-        let topUpReason: String? =
-            !model.canUse("Top Up") ? "Plateau has no verified way to pause charging here, so there's nothing to lift"
-            : !model.effectivelyPluggedIn ? "Plug in the charger first" : nil
-        let calibrateReason = model.calibrationBlocker
+        let discharge = "Discharge / automatic discharge"
+        let dischargeWhy: (full: String, short: String)? =
+            !model.canUse(discharge) ? ("Off until the charger control has been checked on this Mac", model.stateTitle(discharge) ?? "Unavailable")
+            : !model.effectivelyPluggedIn ? ("Plug in the charger to run from the battery while plugged in", "Plug in first")
+            : s.percent <= model.limitInForce ? ("Already at or below the \(model.limitInForce)% limit", "At the limit") : nil
+        let topUpWhy: (full: String, short: String)? =
+            !model.canUse("Top Up") ? ("Plateau has no verified way to pause charging here, so there's nothing to lift", model.stateTitle("Top Up") ?? "Unavailable")
+            : !model.effectivelyPluggedIn ? ("Plug in the charger first", "Plug in first") : nil
+        let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
+            (full, !model.canUse("Calibration") ? (model.stateTitle("Calibration") ?? "Unavailable") : "macOS's limit is on")
+        }
         return HStack(spacing: Space.s) {
             if c.manualDischargeTarget != nil {
                 ActionTile(title: "Stop discharge", symbol: "stop.circle", tint: Theme.ochre) { model.stopDischarge() }
             } else if !model.settings.automaticDischarge {
                 ActionTile(title: "Discharge", symbol: "arrow.down.right.circle", tint: Theme.ochre,
-                           disabled: dischargeReason != nil, disabledReason: dischargeReason) {
+                           disabled: dischargeWhy != nil, disabledReason: dischargeWhy?.full, disabledCaption: dischargeWhy?.short) {
                     model.startDischarge(to: model.limitInForce)
                 }
             }
-            ActionTile(title: c.topUpActive ? "End Top Up" : "Top Up", symbol: "arrow.up.to.line", tint: Theme.meadow,
-                       disabled: !c.topUpActive && topUpReason != nil, disabledReason: topUpReason) {
+            ActionTile(title: c.topUpActive ? "Stop top up" : "Top up", symbol: c.topUpActive ? "stop.circle" : "arrow.up.to.line", tint: Theme.meadow,
+                       disabled: !c.topUpActive && topUpWhy != nil, disabledReason: topUpWhy?.full, disabledCaption: topUpWhy?.short) {
                 model.toggleTopUp()
             }
             if c.calibration != nil {
-                ActionTile(title: "Stop calibration", symbol: "xmark.circle", tint: Theme.dusk) { model.stopCalibration() }
+                ActionTile(title: "Stop calibration", symbol: "stop.circle", tint: Theme.dusk) { model.stopCalibration() }
             } else {
                 ActionTile(title: "Calibrate", symbol: "dial.medium", tint: Theme.dusk,
-                           disabled: calibrateReason != nil, disabledReason: calibrateReason) {
+                           disabled: calibrateWhy != nil, disabledReason: calibrateWhy?.full, disabledCaption: calibrateWhy?.short) {
                     model.startCalibration()
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func stats(_ s: BatterySnapshot) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: Space.m, verticalSpacing: Space.m) {
             GridRow {
-                StatValue(title: "Health", value: s.healthPercent.map { String(format: "%.0f%%", $0) } ?? "–",
-                          detail: s.hardwarePercent.map { String(format: "Gauge reads %.1f%%", $0) }, symbol: "heart")
-                StatValue(title: "Cycles", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
+                StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
+                          detail: s.hardwarePercent.map { String(format: "Gauge reading %.1f%%", $0) }, symbol: "heart")
+                StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
             }
             GridRow {
                 StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
@@ -216,19 +316,50 @@ struct PopoverView: View {
         }
     }
 
+    /// Short enough for the footer; the full status is the tooltip and on Hardware & Safety.
+    private var footerStatus: String {
+        if model.simulation && !asNormal { return "Synthetic data" }
+        switch model.helper {
+        case .notInstalled: return "No helper"
+        case .connected: return "Helper connected"
+        case .error, .incompatible: return "Helper problem"
+        }
+    }
+
     private var footer: some View {
-        HStack {
-            Button("Open dashboard") {
-                openWindow(id: "dashboard")
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .plateauButton(.quiet)
-            Spacer()
-            Text(model.simulation ? "Synthetic data" : model.helper.label)
+        HStack(spacing: Space.s) {
+            Button("Dashboard") { openDashboard(openWindow) }
+                .plateauButton(.quiet)
+                .fixedSize()
+                .help("Open the dashboard")
+            Spacer(minLength: 0)
+            Text(footerStatus)
                 .font(TypeScale.footnote).foregroundStyle(.secondary)
-            Spacer()
+                .lineLimit(1).truncationMode(.tail)
+                .help(model.simulation && !asNormal ? "Synthetic data" : model.helper.label)
+            Spacer(minLength: 0)
+            Button { openDashboard(openWindow, page: .settings) } label: { Image(systemName: "gearshape") }
+                .plateauButton(.quiet)
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Settings (⌘,)")
+                .accessibilityLabel("Settings")
             Button("Quit") { NSApp.terminate(nil) }
                 .plateauButton(.quiet)
+                .fixedSize()
+                .keyboardShortcut("q", modifiers: .command)
+                .help("Quit Plateau (⌘Q)")
+        }
+    }
+}
+
+/// Reports a view's height (used to size the popover's scrolling middle).
+struct HeightReader: View {
+    let onChange: (CGFloat) -> Void
+    var body: some View {
+        GeometryReader { g in
+            Color.clear
+                .onAppear { onChange(g.size.height) }
+                .onChange(of: g.size.height) { _, h in onChange(h) }
         }
     }
 }

@@ -17,6 +17,24 @@ struct PlateauApp: App {
             DashboardView().environment(delegate.model)
         }
         .defaultSize(width: 1040, height: 760)
+        .commands { PlateauCommands() }
+    }
+}
+
+/// ⌘, opens Settings and ⌘Q quits while the dashboard is in front. The popover has its own buttons
+/// with the same shortcuts, since a menu-bar app has no menu bar of its own most of the time.
+struct PlateauCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { openDashboard(openWindow, page: .settings) }
+                .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandGroup(replacing: .appTermination) {
+            Button("Quit Plateau") { NSApp.terminate(nil) }
+                .keyboardShortcut("q", modifiers: .command)
+        }
     }
 }
 

@@ -19,7 +19,11 @@ struct SchedulePage: View {
     private let _weekdays = State<Set<Int>>(initialValue: [2, 4, 6])
     private var weekdays: Set<Int> { get { _weekdays.wrappedValue } nonmutating set { _weekdays.wrappedValue = newValue } }
 
-    private let actionNames = ["Set charge limit", "Start calibration", "Top Up", "Stop charging here", "Discharge to", "Turn on Low Power Mode", "Turn off Low Power Mode"]
+    // The same words as `ScheduleAction.title`, without the value.
+    private let actionNames = ["Set charge limit", "Calibrate", "Top up to 100%", "Pause charging", "Discharge to", "Turn on Low Power Mode", "Turn off Low Power Mode"]
+    private let _recentlyDeleted = State<ScheduledTask?>(initialValue: nil)
+    /// The last task deleted, offered back with Undo until another is deleted or the page closes.
+    private var recentlyDeleted: ScheduledTask? { get { _recentlyDeleted.wrappedValue } nonmutating set { _recentlyDeleted.wrappedValue = newValue } }
     private let ruleNames = ["Once", "Every day", "Weekdays", "Chosen days", "Every 2 weeks", "Every month", "Every year"]
 
     private func formLabel(_ text: String) -> some View {
@@ -72,10 +76,10 @@ struct SchedulePage: View {
                     let (task, date) = first
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text(task.action.title).font(TypeScale.value)
-                        Text("\(date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())), \(date.formatted(.relative(presentation: .named)))")
+                        Text("\(formatDateTime(date)), \(date.formatted(.relative(presentation: .named)))")
                             .font(TypeScale.body).foregroundStyle(.secondary)
                         if upcoming.count > 1 {
-                            Text("Then \(upcoming[1].0.action.title.prefix(1).lowercased() + upcoming[1].0.action.title.dropFirst()) on \(upcoming[1].1.formatted(date: .abbreviated, time: .shortened)).")
+                            Text("Then: \(upcoming[1].0.action.title), \(formatDateTime(upcoming[1].1))")
                                 .font(TypeScale.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -94,7 +98,7 @@ struct SchedulePage: View {
                                     .labelsHidden().fixedSize()
                                 if actionKind == 0 || actionKind == 4 {
                                     Text("\(value)%").font(TypeScale.smallValue)
-                                    Stepper("", value: _value.projectedValue, in: (actionKind == 4 ? ChargeController.minimumDischargeTarget : ChargeSettings.limitRange.lowerBound)...100, step: 5).labelsHidden()
+                                    Stepper(actionKind == 4 ? "Discharge target" : "Charge limit", value: _value.projectedValue, in: (actionKind == 4 ? ChargeController.minimumDischargeTarget : ChargeSettings.limitRange.lowerBound)...100, step: 5).labelsHidden()
                                 }
                             }
                         }
@@ -123,14 +127,12 @@ struct SchedulePage: View {
                             }
                         }
                     }
-                    HStack(spacing: Space.s) {
-                        Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
-                            .plateauButton(.primary)
-                        Spacer()
-                        Button("Monthly calibration") { model.addTask(Scheduler.monthlyCalibrationTemplate(start: start)) }.plateauButton(.quiet)
+                    if actionKind == 1 {
+                        Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
+                            .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
-                        .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
+                        .plateauButton(.primary)
                 }
             }
 
@@ -138,23 +140,41 @@ struct SchedulePage: View {
                 Toggle("Run missed tasks on wake", isOn: $model.catchUpMissed).toggleStyle(.switch).controlSize(.small).font(TypeScale.caption)
             }) {
                 if model.tasks.isEmpty {
-                    Text("No tasks yet. Add one above, or start from a template.").font(TypeScale.body).foregroundStyle(.secondary)
+                    Text("No tasks yet. Add one above.").font(TypeScale.body).foregroundStyle(.secondary)
                 }
                 ForEach(ordered) { t in
                     HStack(spacing: Space.m) {
-                        Toggle("", isOn: Binding(get: { t.enabled }, set: { model.setTask(t.id, enabled: $0) })).labelsHidden().toggleStyle(.switch).controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.action.title).font(TypeScale.heading)
-                            Text("\(t.rule.title), next on \(scheduler.nextOccurrence(of: t, after: Date())?.formatted(date: .abbreviated, time: .shortened) ?? "no future date")")
+                                .foregroundStyle(t.enabled ? .primary : .secondary)
+                            Text(t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
+                                           : "\(t.rule.title), switched off")
                                 .font(TypeScale.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button { model.deleteTask(t.id) } label: { Image(systemName: "trash") }
+                        Toggle(t.action.title, isOn: Binding(get: { t.enabled }, set: { model.setTask(t.id, enabled: $0) }))
+                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        Button {
+                            recentlyDeleted = t
+                            model.deleteTask(t.id)
+                        } label: { Image(systemName: "trash") }
                             .plateauButton(.quiet)
                             .help("Delete task")
+                            .accessibilityLabel("Delete \(t.action.title)")
                     }
                     .padding(.vertical, Space.xs)
                     Hairline()
+                }
+                if let gone = recentlyDeleted {
+                    HStack(spacing: Space.s) {
+                        Text("Deleted \(gone.action.title).").font(TypeScale.caption).foregroundStyle(.secondary)
+                        Button("Undo") {
+                            model.addTask(gone)
+                            recentlyDeleted = nil
+                        }
+                        .plateauButton(.secondary)
+                        .keyboardShortcut("z", modifiers: .command)
+                    }
                 }
                 Text("Tasks run while Plateau is open and the Mac is awake, up to one update late. A task noticed more than 10 minutes late is skipped unless missed tasks run on wake.")
                     .font(TypeScale.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -164,7 +184,7 @@ struct SchedulePage: View {
                 if model.taskLog.isEmpty { Text("Nothing has run yet.").font(TypeScale.body).foregroundStyle(.secondary) }
                 ForEach(model.taskLog.prefix(30)) { e in
                     HStack {
-                        Text(e.ranAt.formatted(date: .abbreviated, time: .shortened)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(formatDateTime(e.ranAt)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(.secondary)
                             .frame(width: 160, alignment: .leading)
                         Text(e.action.title).font(TypeScale.body)
                         Spacer()
@@ -194,29 +214,49 @@ struct HistoryPage: View {
             Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue)
 
             chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce) }
-            chart("Battery temperature") {
-                Chart(samples.filter { $0.temperatureC != nil }) { s in
-                    LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
-                        .foregroundStyle(Theme.ember).lineStyle(ChartStyle.line)
+            chart("Battery temperature", note: heatNote) {
+                Chart {
+                    ForEach(samples.filter { $0.temperatureC != nil }) { s in
+                        LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
+                            .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                    }
+                    // Ember means heat, so it marks only the heat threshold, and only where heat protection runs.
+                    if heatRuns {
+                        RuleMark(y: .value("Threshold", model.settings.maxTemperatureC))
+                            .foregroundStyle(Theme.ember.opacity(0.8))
+                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                            .annotation(position: .top, alignment: .leading) {
+                                Text(String(format: "Heat threshold %.0f °C", model.settings.maxTemperatureC))
+                                    .font(TypeScale.footnote).foregroundStyle(Theme.ink(Theme.ember))
+                            }
+                    }
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
                 .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) °C") } } }
             }
-            chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.") {
+            chart("Power", note: "The battery line is shaded green where it's charging and ochre where it's powering the Mac. Grey is the Mac's own draw.") {
                 Chart {
                     ForEach(samples) { s in
+                        // Status colours only where they mean their state: charging (meadow), battery power (ochre).
+                        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", max(0, s.batteryPowerW)),
+                                 series: .value("Series", "Charging"))
+                            .foregroundStyle(by: .value("Series", "Charging"))
+                        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", min(0, s.batteryPowerW)),
+                                 series: .value("Series", "Powering the Mac"))
+                            .foregroundStyle(by: .value("Series", "Powering the Mac"))
                         LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Series", "Battery"))
                             .foregroundStyle(by: .value("Series", "Battery"))
                             .lineStyle(ChartStyle.line)
                         if let sys = s.systemPowerW {
                             LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Series", "Mac"))
                                 .foregroundStyle(by: .value("Series", "Mac"))
-                                .lineStyle(ChartStyle.line)
+                                .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [3, 3]))
                         }
                     }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
                 }
-                .chartForegroundStyleScale(["Battery": Theme.ochre, "Mac": Theme.slate])
+                .chartForegroundStyleScale(["Battery": ChartStyle.neutral, "Mac": Theme.slate,
+                                            "Charging": Theme.meadow.opacity(0.45), "Powering the Mac": Theme.ochre.opacity(0.45)])
                 .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) W") } } }
             }
             chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.") {
@@ -224,7 +264,7 @@ struct HistoryPage: View {
                 let lo = ((health.min() ?? 90) - 2).rounded(.down), hi = min(100, ((health.max() ?? 95) + 2).rounded(.up))
                 Chart(samples.filter { $0.healthPercent != nil }) { s in
                     LineMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0))
-                        .foregroundStyle(Theme.meadow).lineStyle(ChartStyle.line)
+                        .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
                 }
                 .chartYScale(domain: lo...hi)
                 .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
@@ -232,6 +272,13 @@ struct HistoryPage: View {
             Text("\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
                 .font(TypeScale.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    /// Heat protection is switched on and can act here (or in the simulator).
+    private var heatRuns: Bool { model.settings.heatProtectionEnabled && model.canUse("Heat protection") }
+
+    private var heatNote: String? {
+        heatRuns ? "Above the dashed line, heat protection stops charging." : nil
     }
 
     private func chart<C: View>(_ title: String, note: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
@@ -246,6 +293,10 @@ struct HistoryPage: View {
 
 struct HardwarePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.plateauRenderAsNormalMode) private var asNormal
+
+    /// The helper isn't part of this view at all (the simulator, or the renderer's preview).
+    private var helperUnused: Bool { model.simulation && !asNormal }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -256,17 +307,24 @@ struct HardwarePage: View {
                 }
                 ForEach(model.features) { f in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                        Text(Self.displayName[f.name] ?? f.name).font(TypeScale.heading).frame(width: 210, alignment: .leading)
+                        Text(Self.displayName[f.name] ?? f.name).font(TypeScale.heading).frame(width: 200, alignment: .leading)
                         let simulated = model.isPureSimulation && (f.state == .works || f.state == .approximate)
                         Group {
                             if simulated {
                                 Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                             } else {
-                                Chip(text: Theme.title(f.state), color: Theme.color(f.state), dashed: Theme.isDashed(f.state))
+                                Chip(text: Theme.title(f.state), color: Theme.color(f.state), symbol: Theme.symbol(f.state), dashed: Theme.isDashed(f.state))
                             }
                         }
-                        .frame(width: 170, alignment: .leading)
-                        Text(simulated ? "" : f.detail).font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 180, alignment: .leading)
+                        if !simulated {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.detail).font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                if let tech = f.technical {
+                                    Text(tech).font(TypeScale.code).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
                     }
                     .padding(.vertical, Space.xs)
                     Hairline()
@@ -275,18 +333,41 @@ struct HardwarePage: View {
             }
 
             PageSection(title: "Helper and write permissions") {
-                Label(model.simulation ? "Not used by the simulator" : model.helper.label, systemImage: "lock.shield").font(TypeScale.body)
-                Text(model.policyNote).font(TypeScale.caption).foregroundStyle(.secondary)
+                Label(helperUnused ? "Not used by the simulator" : model.helper.label, systemImage: "lock.shield").font(TypeScale.body)
+                if !helperUnused {
+                    Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
+                        .font(TypeScale.caption).foregroundStyle(.secondary)
+                }
                 Text("Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Checking, removal and undo steps are in docs/SAFETY.md.")
                     .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
 
-            if !model.simulation {
-                PageSection(title: "SMC keys found (read only)") {
-                    ForEach(model.probe.keyReport.keys.sorted(), id: \.self) { k in
+            PageSection(title: "Builds") {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    buildRow("App build", BuildInfo.short)
+                    if !helperUnused, model.helper == .connected {
+                        let helperBuild = model.link.helperBuild.map { String($0.prefix(12)) }
+                        buildRow("Helper build", helperBuild ?? "Not reported")
+                        if let helperBuild, helperBuild != BuildInfo.short {
+                            Text("The helper was built from different source than this app. Reinstall the helper from this build, or rebuild the app from the helper's source.")
+                                .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        } else if helperBuild != nil {
+                            Text("The helper and the app come from the same source.")
+                                .font(TypeScale.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            let keys = (model.previewProbe ?? model.probe).keyReport
+            if (!model.simulation || asNormal) && !keys.isEmpty {
+                PageSection(title: "Battery keys found (read only)") {
+                    Text("Technical detail: the System Management Controller keys this Mac reported when Plateau looked, without changing any.")
+                        .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    ForEach(keys.keys.sorted(), id: \.self) { k in
                         HStack {
                             Text(k).font(TypeScale.code).frame(width: 60, alignment: .leading)
-                            Text(model.probe.keyReport[k] ?? "").font(TypeScale.code).foregroundStyle(.secondary)
+                            Text(keys[k] ?? "").font(TypeScale.code).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -294,9 +375,18 @@ struct HardwarePage: View {
         }
     }
 
+    private func buildRow(_ title: String, _ value: String) -> some View {
+        HStack(spacing: Space.m) {
+            Text(title).font(TypeScale.body).frame(width: 120, alignment: .leading)
+            Text(value).font(TypeScale.code).textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     /// The same names the Charge Control page uses, so a feature is called one thing everywhere.
     static let displayName: [String: String] = [
         "Sailing mode": "Sailing",
+        "Top Up": "Top up",
         "Discharge / automatic discharge": "Discharge",
         "Keep limit when app is closed": "Keep the limit after quitting",
         "Prevent sleep until limit": "Stay awake until the limit",
@@ -308,7 +398,7 @@ struct HardwarePage: View {
     ]
 
     private var legend: some View {
-        Text("Green works. Red means Plateau has no documented, verified way to do it on this Mac; other software may still manage it. Dashed means it might work here but stays off until it's been checked. Grey means Plateau doesn't do it yet.")
+        Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it's been checked. Not implemented: Plateau doesn't do it yet.")
             .font(TypeScale.footnote).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Space.s)
@@ -333,7 +423,8 @@ struct SettingsPage: View {
             PageSection(title: "Reading the battery") {
                 SettingRow(title: "Update interval", detail: "How often Plateau reads the battery. Every 5 to 10 seconds is plenty.") {
                     HStack(spacing: Space.s) {
-                        Slider(value: Binding(get: { model.updateInterval }, set: { model.updateInterval = $0.rounded() }), in: 2...20).frame(width: 150)
+                        Slider(value: Binding(get: { model.updateInterval }, set: { model.updateInterval = $0.rounded() }), in: 2...20) { Text("Update interval") }
+                            .labelsHidden().frame(width: 150)
                         Text("\(Int(model.updateInterval)) s").font(TypeScale.smallValue).frame(width: 36, alignment: .trailing)
                     }
                 }
@@ -369,7 +460,7 @@ struct SettingsPage: View {
                 }
                 Hairline()
                 SettingRow(title: "Keep the display on too", detail: "Otherwise the display may still turn off while the Mac stays awake.") {
-                    Toggle("", isOn: Binding(get: { model.sleepControl.keepDisplayOn },
+                    Toggle("Keep the display on too", isOn: Binding(get: { model.sleepControl.keepDisplayOn },
                                              set: { model.sleepControl.keepDisplayOn = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
@@ -377,7 +468,7 @@ struct SettingsPage: View {
 
             PageSection(title: "Low Power Mode") {
                 SettingRow(title: "Switch it automatically", detail: lowPowerDetail) {
-                    Toggle("", isOn: $model.lowPowerRules.enabled).labelsHidden().toggleStyle(.switch)
+                    Toggle("Switch Low Power Mode automatically", isOn: $model.lowPowerRules.enabled).labelsHidden().toggleStyle(.switch)
                 }
                 if model.lowPowerRules.enabled {
                     Hairline()
@@ -400,7 +491,7 @@ struct SettingsPage: View {
                 SettingRow(title: "Use the simulator", detail: model.hardwareAvailable
                            ? "Drive a pretend battery instead of the real one. While it's on, the real battery is left entirely to macOS."
                            : "Plateau was opened in simulation-only mode, so the real battery is never touched.") {
-                    Toggle("", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
+                    Toggle("Use the simulator", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
                 }
                 if model.simulation {
                     Hairline()
@@ -409,13 +500,13 @@ struct SettingsPage: View {
                     }
                     Hairline()
                     SettingRow(title: "Charger connected", detail: "Plug or unplug the pretend charger.") {
-                        Toggle("", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
+                        Toggle("Charger connected", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
                     }
                     Hairline()
                     SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {
                         HStack(spacing: Space.s) {
                             Text(String(format: "%.0f °C", model.sim.ambientC)).font(TypeScale.smallValue)
-                            Stepper("", value: $model.sim.ambientC, in: 15...40).labelsHidden()
+                            Stepper("Room temperature", value: $model.sim.ambientC, in: 15...40).labelsHidden()
                         }
                     }
                 }

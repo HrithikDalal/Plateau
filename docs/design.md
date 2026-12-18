@@ -47,7 +47,8 @@ follows the other app. Hard requirements from the owner:
 
 - Name **Plateau**, teal/green/amber/violet palette, and a draggable "plateau" gauge in place of a
   plain slider.
-- Limit range 20–100%; sailing band 1–20%; heat threshold 25–50 °C (default 35); a 5-minute heat hold
+- Limit range 20–100% where Plateau can pause charging itself; where the limit is macOS's own Charge Limit,
+  the gauge, stepper and VoiceOver offer only 80–100% in steps of 5 (what macOS accepts); sailing band 1–20%; heat threshold 25–50 °C (default 35); a 5-minute heat hold
   as the other app documents.
 - Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
 - Schedule grace window 10 min; catch-up off by default; 200-entry log.

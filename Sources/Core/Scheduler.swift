@@ -11,8 +11,8 @@ public enum ScheduleAction: Codable, Equatable, Hashable, Sendable {
     public var title: String {
         switch self {
         case .setChargeLimit(let v): return "Set charge limit to \(v)%"
-        case .startCalibration: return "Start calibration"
-        case .topUp: return "Top Up to 100%"
+        case .startCalibration: return "Calibrate"
+        case .topUp: return "Top up to 100%"
         case .pauseCharging: return "Pause charging"
         case .dischargeTo(let v): return "Discharge to \(v)%"
         case .lowPowerMode(let on): return on ? "Turn on Low Power Mode" : "Turn off Low Power Mode"

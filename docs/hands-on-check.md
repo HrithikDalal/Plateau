@@ -17,10 +17,19 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 
 1. The menu-bar item shows a flask and a percentage, so simulation is obvious even when the popover is closed.
 2. The popover opens with the purple **Simulation** banner at the top, above the percentage.
-3. The gauge shows one tick labelled "Limit 80%", with no stray line under the bar. Drag along the
-   gauge: the label follows, and on release the "Charge limit" value and stepper match.
+3. The gauge shows one tick labelled "Limit 80%", with no stray line under the bar. A single click on
+   the gauge changes nothing. Drag along it: the label follows, and on release the "Charge limit" value
+   and stepper match. Dragging far left stops at the lowest limit that can be set in that state.
 4. Action tiles: available ones have readable black/white text and a coloured icon. Unavailable ones
-   have a dashed outline with readable grey text; hovering one shows why it's unavailable.
+   have a dashed outline, readable grey text and a short caption saying why ("Off until checked",
+   "Plug in first"); hovering one shows the full reason.
+4a. The popover is never taller than about 640 pt. With Settings → Menu bar popover → Power user, the
+   middle scrolls (trackpad or wheel) while the banner and the footer stay put, and a hairline sits
+   above the footer. With Minimalist there's no hairline and nothing scrolls. The popover sizes itself
+   after measuring its content, so watch the first opening: it shouldn't flash a short, empty middle
+   before growing (the off-screen renders needed a second layout pass).
+4b. Shortcuts with the popover open: ⌘, opens the dashboard on Settings; ⌘Q quits. With the dashboard
+   in front, ⌘, and ⌘Q do the same.
 5. Contrast on a busy backdrop: put a colourful full-screen image or web page behind the menu bar,
    then open the popover. Every label stays readable; surfaces look clean, not muddy.
 6. Repeat 4 and 5 in Dark Mode (System Settings → Appearance; your choice, Plateau doesn't change it).
@@ -36,8 +45,9 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
     battery leg flowing towards the Mac. From the second reading the simulator, like this Mac, reports
     the switched-off charger as unplugged: the popover says "Charger switched off by Plateau", the
     charger node says "Off" (Overview: "Switched off"), and the discharge carries on rather than
-    cancelling itself. Top Up stays available. Stop discharge returns to holding.
+    cancelling itself. Top up stays available. Stop discharge returns to holding.
 11. Popover → Calibrate: Overview and Calibration show step 2 of 4 and so on; Stop calibration ends it.
+    The Calibration page's button is also called Calibrate.
 
 ## Dashboard window
 
@@ -46,12 +56,20 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 13. The page name isn't shown twice in a distracting way (toolbar title and page heading).
 14. Charge Control: the limit slider has no tick marks under the track; switches turn teal when on;
     every feature shows a dashed "Simulated" badge.
+14a. VoiceOver (⌘F5) on Charge Control and Settings: every switch, stepper and slider is read with its
+    name ("Sailing, switch, on"), never as an unnamed control. On the gauge, VoiceOver reads "Charge
+    limit" and swiping up/down changes it in steps of 5 within the allowed range.
 15. Hardware & Safety: simulator-run features say "Simulated"; Power by component, Apps using
     significant energy and Control while asleep keep their real "Not implemented" or "No verified way
     here" labels.
 16. Schedule: "Up next" is the first section. Add a "Set charge limit" task two minutes from now;
-    it becomes Up next, runs, and shows "Done" in Task history. Delete it.
-17. History: Hour, Day and Week switch the charts; axes show %, °C and W.
+    it becomes Up next, runs, and shows "Done" in Task history. Each task's switch is on the right,
+    next to its delete button. Delete it: a "Deleted … Undo" line appears, and Undo (or ⌘Z) brings the
+    task back. Dates read the same way everywhere ("Sat 19 Dec, 01:00"). Choosing Calibrate as the
+    action shows the advice against regular calibration.
+17. History: Hour, Day and Week switch the charts (the selected one is filled teal); axes show %, °C
+    and W. Temperature and capacity lines are neutral grey-black; power is shaded green while charging
+    and ochre while the battery powers the Mac.
 18. Keyboard: Tab moves through controls with a visible focus ring; Space toggles switches.
 19. Keep awake (popover row, or Settings → Keep awake): choose 30 minutes. The row reads "Awake, 30 min
     left" and counts down with each reading; "Turn off" ends it. In simulation-only mode nothing is held
@@ -72,10 +90,16 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 ## Normal mode, read-only (no helper needed)
 
 23. Quit Plateau and open it **without** `--simulation-only`. Nothing is written in this mode while
-    the helper isn't installed. The popover's Charge limit reads "80% · set by macOS" with a **Change**
-    button that opens System Settings → Battery (nothing changes until you change it there). Overview
-    says "macOS limit 80%"; Hardware & Safety shows Charge limit "Held by macOS"; Calibration shows why
-    it can't start. Compare with `build/com.plateau.helper --macos-limit`.
+    the helper isn't installed. The grey **Monitoring only** banner is at the top. The popover's Charge
+    limit reads "80%" (with "macOS's own limit" under the title) and a **Change** button that opens
+    System Settings → Battery (nothing changes until you change it there). The footer says "No helper".
+    The gauge can't be dragged. Overview says "macOS limit 80%"; Hardware & Safety shows Charge limit
+    "Held by macOS" and "App build" with a 12-character hash; Charge Control shows Sailing and Heat
+    protection as "No verified way here" with their switches off; Calibration shows why it can't start.
+    If the battery sits a little below or above 80% while macOS isn't charging, nothing says
+    "Charging" or "Holding at limit": the reason line reads "Below (or Above) the 80% limit, not
+    charging". Compare with
+    `build/com.plateau.helper --macos-limit`. Expected look: `docs/screenshots/*-monitoring-only*.png`.
 
 ## Not covered by this check
 
