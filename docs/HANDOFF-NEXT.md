@@ -59,7 +59,7 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
   - The heartbeat uses a clock that can't be set back.
 - **Group E:** `plateau://` links that change charging ask first (Allow/Cancel); the helper test list
   is derived automatically; strict-concurrency warnings fixed.
-- **Group D (UI), done by a separate reviewer agent and merged:**
+- **Group D (UI), done by a separate agent working in its own copy, then merged:**
   - The popover is capped at 640 pt, with a fixed banner and footer and a scrolling middle (D1).
   - The status chip and reason line describe what the battery is really doing: 85% under an 80% limit
     no longer reads "Holding at limit" (D2).
@@ -71,12 +71,15 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
     "No verified way here"; ember means heat only (D8). One vocabulary: Top up, Calibrate, Maximum
     capacity, Cycle count (D9).
   - Unavailable tiles carry a caption (D10); Schedule, delete with Undo, ⌘, and ⌘Q and plainer words on
-    Hardware & Safety (D11). The reviewer called D10 and D11 only partly done.
+    Hardware & Safety (D11). That agent reported D10 and D11 as only partly done.
   - Renders of "Monitoring only" (the state this Mac runs in) and dark versions of every page (D12).
 - **After the merge (mine):**
   - A saved sailing or heat-protection setting no longer steers the rules where it can't run. Before,
     with the switch now showing off, it could still produce "Plateau wants to pause charging below
-    macOS's 80%…" at 75–79%.
+    macOS's 80%…" at 75–79%. The same now holds for "Stop charging when sleeping" and "Stay awake until
+    the limit" (a saved switch could take a power assertion), and for the gauge's sailing band. Two
+    older tests that expected the "wanted but not enforced" notice were rewritten to expect nothing; that
+    notice stays in the code as a fallback no test reaches now.
   - Hardware & Safety no longer says the charger switch "hasn't been checked here": `CHIE` passed on
     2026-12-17, and the app can't see that, so it now says the switch stays off until the helper's
     policy allows it, which needs a passing check first.
@@ -116,8 +119,8 @@ the popover's height and scrolling, the gauge (no change on a stray click), and 
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-build/com.plateau.helper --version            # source tree c3001190… (git rev-parse HEAD:Sources)
-shasum -a 256 build/com.plateau.helper        # expect 3ba0d5ab…29eaa7e2 (full value below)
+build/com.plateau.helper --version            # source tree 57d8ab86… (git rev-parse HEAD:Sources)
+shasum -a 256 build/com.plateau.helper        # expect de156250…6c9fb2ef7f (full value below)
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-4
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-4/
 shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the line above
@@ -185,19 +188,19 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-All from `make all` at commit `92daa28` and later doc-only commits; nothing here touched root, the
+All from `make all` at commit `14cd77a` (later commits change docs and screenshots only); nothing here touched root, the
 hardware or any setting.
 
 | Check | Result |
 |---|---|
-| Synthetic tests | 291 pass in 39 suites; 5 more runs of the same binary, all pass |
+| Synthetic tests | 292 pass in 39 suites; 5 more runs of an earlier build (291 tests), all pass |
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
-| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fix 2/2 (after adding a hot-battery test); each caught by at least one test |
-| Helper build ID | source tree `c300119081cc8694ec5d2adb70254d3c7fc6bce2`, protocol 1 |
-| Helper SHA-256 | `3ba0d5ab7748ed2ce0acb735a95c60d8347aca92d00eecc85a18860429eaa7e2` |
+| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4 (after adding a hot-battery test); each caught by at least one test |
+| Helper build ID | source tree `57d8ab8647a2344b3f0546228d275bc64da76368`, protocol 1 |
+| Helper SHA-256 | `de15625086f775a6401fa21d201dc4da3edfd375107021ad3f767e6c9fb2ef7f` |
 | This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
-| Renders | 60, regenerated from this build; I looked at the monitoring-only popover, Charge Control and Hardware & Safety |
+| Renders | the 60 in `docs/screenshots/` are regenerated from this build; I looked at the monitoring-only popover, Charge Control and Hardware & Safety (from the build just before the last wording fix) |
 
 Not tested at all: the helper as a real service (launchd, socket, real user check, sleep hook), the
 install and uninstall scripts, writing macOS's limit, any discharge, keep awake, and the screens by
