@@ -30,7 +30,7 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
 
 ## What changed today (git history: `git log --oneline` in the project)
 
-- **Root helper hardening (afternoon, commit `52dd424`), before its first install.** Recovery that
+- **Root helper hardening (afternoon, commits `52dd424` and `3549210`), before its first install.** Recovery that
   retries instead of trying once (SIGTERM, sleep), idle sleep refused while the charger isn't
   confirmed on, the heartbeat fed only by the controlling app's re-send, a socket only root and the
   admin group can open (8 connections, 2 s per request), changes refused while the other app runs, the
@@ -131,8 +131,8 @@ the popover's height and scrolling, the gauge (no change on a stray click), and 
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-build/com.plateau.helper --version            # source tree 8af0a7a0… (git rev-parse HEAD:Sources)
-shasum -a 256 build/com.plateau.helper        # expect 450b75dd…4651c437 (full value below)
+build/com.plateau.helper --version            # source tree 9d59e145… (git rev-parse HEAD:Sources)
+shasum -a 256 build/com.plateau.helper        # expect ed89e31c…ae242ba7b0a (full value below)
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-4
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-4/
 shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the line above
@@ -238,7 +238,7 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-All from `make all` at commit `52dd424` (later commits change docs and screenshots only); nothing here touched root, the
+All from `make all` at commit `3549210` (later commits change docs and screenshots only); nothing here touched root, the
 hardware or any setting.
 
 | Check | Result |
@@ -247,12 +247,12 @@ hardware or any setting.
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
 | Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read), final fixes 4/4 |
-| Helper build ID | source tree `8af0a7a0724696f21401d11d6a9de54a77d892b7`, protocol 1 (unchanged: no wire format change) |
-| Helper SHA-256 | `450b75dd43367cf27fc1c0b63e85e8967de5e7114593f38c4f296d184651c437` |
+| Helper build ID | source tree `9d59e1453bb41f46c8e0a3e11edb71e1fa3eefa4`, protocol 1 (unchanged: no wire format change) |
+| Helper SHA-256 | `ed89e31cb4991a386338d687bda954c3f0a5f702921f9b9e7e919ae242ba7b0a` |
 | Independent review | a separate reviewer read the hardening diff; its findings were checked against the code. Fixed: all but three. Not fixed, on purpose: an SMC that can't be opened still makes `--reset` exit 1 with no override (nothing can be checked then); sleep that can't be refused (lid, menu) still goes ahead if the charger isn't confirmed on (only idle sleep can be refused); uninstall's evidence line reads only `CHIE` (the key this Mac uses) |
 | This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
 | Renders | the 60 in `docs/screenshots/` are regenerated from this build (only the build ID changes) |
-| Helper runs during this work | `build/com.plateau.helper --version` only (read-only, no root), to print the build ID |
+| Helper runs during this work | `build/com.plateau.helper --version` once (read-only, no root), to print the build ID; the final build ID was read from `build/BuildInfo.swift` instead |
 
 Not tested at all: the helper as a real service (launchd, socket, real user check, sleep hook), the
 install and uninstall scripts, writing macOS's limit, any discharge, keep awake, and the screens by
