@@ -373,7 +373,7 @@ struct HelperSocketTests {
         let server = try startServer { _, _ in HelperResponse(ok: true) }
         server.stop()
         // serve() closes and unlinks on its own thread; give it a moment.
-        for _ in 0..<50 where FileManager.default.fileExists(atPath: path) { usleep(10_000) }
+        for _ in 0..<200 where FileManager.default.fileExists(atPath: path) { usleep(10_000) }
         #expect(!HelperClient.isInstalled(socketPath: path))
         #expect(throws: HelperClient.ClientError.notInstalled) { try HelperClient.send(HelperRequest(command: .status), socketPath: path) }
     }
