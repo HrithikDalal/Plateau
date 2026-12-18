@@ -30,6 +30,14 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
 
 ## What changed today (git history: `git log --oneline` in the project)
 
+- **Root helper hardening (afternoon, commit `52dd424`), before its first install.** Recovery that
+  retries instead of trying once (SIGTERM, sleep), idle sleep refused while the charger isn't
+  confirmed on, the heartbeat fed only by the controlling app's re-send, a socket only root and the
+  admin group can open (8 connections, 2 s per request), changes refused while the other app runs, the
+  policy and record opened without following links, and scripts that check the checksum, write their
+  own launchd file and stop uninstalling when the charger key reads "off" with nothing recorded.
+  SAFETY §2, §3 and §5 have the details; the recovery card below has what to do.
+
 - **Version control.** A local git repository with a baseline commit of last night's state, then one
   commit per group. The build compiles the git tree hash of `Sources/` into the app and the helper
   (`--version`; the app's Hardware & Safety page), so an installed helper can be traced to reviewed
@@ -119,8 +127,8 @@ the popover's height and scrolling, the gauge (no change on a stray click), and 
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-build/com.plateau.helper --version            # source tree 57d8ab86… (git rev-parse HEAD:Sources)
-shasum -a 256 build/com.plateau.helper        # expect de156250…6c9fb2ef7f (full value below)
+build/com.plateau.helper --version            # source tree 8af0a7a0… (git rev-parse HEAD:Sources)
+shasum -a 256 build/com.plateau.helper        # expect 450b75dd…4651c437 (full value below)
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-4
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-4/
 shasum -a 256 /var/tmp/plateau-verify-4/com.plateau.helper   # must match the line above
@@ -221,17 +229,18 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-All from `make all` at commit `14cd77a` (later commits change docs and screenshots only); nothing here touched root, the
+All from `make all` at commit `52dd424` (later commits change docs and screenshots only); nothing here touched root, the
 hardware or any setting.
 
 | Check | Result |
 |---|---|
-| Synthetic tests | 292 pass in 39 suites; 5 more runs of the same binary, all pass |
+| Synthetic tests | 317 pass in 45 suites; 5 more runs of the same binary, all pass |
 | Build | app and helper, 0 warnings |
 | Strict concurrency (`-strict-concurrency=complete`) | app and helper, 0 warnings |
-| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4 (after adding a hot-battery test); each caught by at least one test |
-| Helper build ID | source tree `57d8ab8647a2344b3f0546228d275bc64da76368`, protocol 1 |
-| Helper SHA-256 | `de15625086f775a6401fa21d201dc4da3edfd375107021ad3f767e6c9fb2ef7f` |
+| Deliberate breakages (mutation checks) | group A 16/16 caught, group B 10/10, post-merge fixes 4/4; helper hardening 18/18, review fixes 7/9 (the 2 survivors can't be reached by tests: a lock error other than "busy", and a file swapped between the check and the read) |
+| Helper build ID | source tree `8af0a7a0724696f21401d11d6a9de54a77d892b7`, protocol 1 (unchanged: no wire format change) |
+| Helper SHA-256 | `450b75dd43367cf27fc1c0b63e85e8967de5e7114593f38c4f296d184651c437` |
+| Independent review | a separate reviewer read the hardening diff; its 9 findings and 8 nits were checked against the code and fixed, except the residual risks listed in SAFETY §2 and below |
 | This Mac's stamp | `Mac16,7 macOS 26C62` (what `verifiedOn` must name) |
 | Renders | the 60 in `docs/screenshots/` are regenerated from this build; I looked at the monitoring-only popover, Charge Control and Hardware & Safety (from the build just before the last wording fix) |
 
