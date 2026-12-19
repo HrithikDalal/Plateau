@@ -191,3 +191,30 @@ struct ForegroundNotificationTests {
         #expect(!ForegroundNotificationPresenter.options.contains(.sound))
     }
 }
+
+@Suite("Notifications: the helper's first answer")
+@MainActor
+struct HelperBaselineNotificationTests {
+    /// E12: the first status reply arrives after the first reading. A helper of another version was
+    /// "news" against the starting "not installed", so it was posted at every launch.
+    @Test func aMismatchedHelperIsNotNewsAtLaunch() {
+        let mac = FakeMac()
+        let port = FakeNotificationPort()
+        var hooks = mac.hooks
+        hooks.notifier = port
+        var held: [@MainActor (Result<HelperResponse, Error>) -> Void] = []
+        hooks.sendToHelper = { _, done in held.append(done) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.notificationSettings.set(.helperProblem, on: true)
+        model.start()
+        mac.run(10, model: model)
+        #expect(!held.isEmpty)
+        var old = HelperResponse(ok: true)
+        old.protocolVersion = HelperIPC.protocolVersion + 1
+        for done in held { done(.success(old)) }
+        held.removeAll()
+        mac.run(30, model: model)
+        #expect(model.helper == .incompatible(HelperIPC.protocolVersion + 1))
+        #expect(port.posted.isEmpty, "\(port.posted.map(\.title))")
+    }
+}

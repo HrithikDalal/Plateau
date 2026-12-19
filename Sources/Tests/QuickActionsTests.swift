@@ -97,3 +97,34 @@ struct QuickActionsTests {
         withExtendedLifetime(mac) {}
     }
 }
+
+/// E11: overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
+@Suite("macOS's limit: overlapping sends")
+@MainActor
+struct OverlappingLimitSendTests {
+    @Test func aLateFailureOfAnOlderSendDoesntUndoTheNewerOne() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let forward = hooks.sendToHelper
+        var held: [(Int, @MainActor (Result<HelperResponse, Error>) -> Void)] = []
+        hooks.sendToHelper = { req, done in
+            if req.command == .setMacOSLimit { held.append((req.macOSLimit ?? 0, done)) } else { forward(req, done) }
+        }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        #expect(model.canSetMacOSLimit)
+        model.setLimit(81)
+        model.setLimit(82)
+        #expect(held.map(\.0) == [81, 82])
+        held[0].1(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED)))
+        #expect(model.settings.chargeLimit == 82, "the older failure doesn't undo 82")
+        #expect(model.pendingMacOSLimit?.value == 82)
+        #expect(model.lastActionMessage == nil)
+        held[1].1(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED)))
+        #expect(model.settings.chargeLimit == 80, "the latest failed: back to before the run of sends")
+        #expect(model.pendingMacOSLimit?.value == nil)
+        #expect(model.lastActionMessage?.hasPrefix("macOS's Charge Limit wasn't changed") == true)
+    }
+}

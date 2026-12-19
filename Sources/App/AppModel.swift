@@ -436,6 +436,9 @@ final class AppModel {
 
     /// Compares this reading with the last and posts what changed (planner: `Notifications.swift`).
     private func updateNotifications(_ s: BatterySnapshot, out: ControlOutput, now: Date) {
+        // The baseline waits for the helper's first answer: compared with the starting "not installed",
+        // a helper of another version would be news at every launch.
+        guard simulation || link.known else { return }
         let state = NotificationState(
             mode: out.mode, percent: s.percent, chargeLimit: limitInForce,
             dischargeTarget: controller.manualDischargeTarget,
@@ -821,7 +824,13 @@ final class AppModel {
         }
         pendingMacOSLimit = (value, currentDate())
         macOSLimitAwaitingNextPercent = nil
-        let previousSetting = settings.chargeLimit
+        // Sends can overlap (arrow keys on the slider): only the latest one's outcome is acted on, or
+        // an older failure arriving late would undo the newer value.
+        macOSLimitSendCount += 1
+        let sendNumber = macOSLimitSendCount
+        // What to put back if the latest send fails: the setting before this run of overlapping sends.
+        if macOSLimitSendsOutstanding == 0 { settingBeforeMacOSLimitSends = settings.chargeLimit }
+        macOSLimitSendsOutstanding += 1
         if updateSetting { settings.chargeLimit = value }
         let request = HelperRequest(command: .setMacOSLimit, macOSLimit: value, onlyIfUnchanged: onlyIfUnchanged ? true : nil)
         helperSend(request) { [weak self] r in
@@ -834,9 +843,11 @@ final class AppModel {
                 changedElsewhere = resp.macOSLimitChangedElsewhere == true
             case .failure(let e): failure = "\(e)"
             }
-            if let failure {
+            self.macOSLimitSendsOutstanding = max(0, self.macOSLimitSendsOutstanding - 1)
+            let superseded = sendNumber != self.macOSLimitSendCount
+            if let failure, !superseded {
                 self.pendingMacOSLimit = nil
-                if updateSetting { self.settings.chargeLimit = previousSetting }      // the change didn't happen
+                if updateSetting { self.settings.chargeLimit = self.settingBeforeMacOSLimitSends }      // the change didn't happen
                 if !changedElsewhere { self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(failure)" }
             }
             completion?(failure == nil ? .done : changedElsewhere ? .changedElsewhere : .failed)
@@ -844,6 +855,11 @@ final class AppModel {
             self.tick(advanceSimulation: false)
         }
     }
+
+    /// Counts macOS-limit sends, so a reply to one that a later send superseded is recognised.
+    private var macOSLimitSendCount = 0
+    private var macOSLimitSendsOutstanding = 0
+    private var settingBeforeMacOSLimitSends = ChargeSettings().chargeLimit
 
     /// After a failed lift or put-back, wait this long before trying again.
     static let liftRetryDelay: TimeInterval = 30

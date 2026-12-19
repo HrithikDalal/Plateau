@@ -26,6 +26,9 @@ public struct HelperLink: Equatable, Sendable {
     public static let notInstalledNote = "Helper not installed: all hardware writes disabled."
 
     public private(set) var connection: HelperConnection = .notInstalled
+    /// Something is known about the helper: it replied, failed, or isn't there. Until then `connection`
+    /// is only the starting value, and isn't a state to compare later ones with.
+    public private(set) var known = false
     public private(set) var policy: WritePolicy = .disabled
     public private(set) var policyNote = HelperLink.notInstalledNote
     /// The helper has changed macOS's Charge Limit and not put it back (from its last reply).
@@ -53,6 +56,7 @@ public struct HelperLink: Equatable, Sendable {
     /// Takes in a reply. Returns the helper's error message, if it reported one.
     @discardableResult
     public mutating func absorb(_ r: HelperResponse, now: Date) -> String? {
+        known = true
         guard r.protocolVersion == HelperIPC.protocolVersion else {
             markIncompatible(r.protocolVersion)
             return connection.label
@@ -74,6 +78,7 @@ public struct HelperLink: Equatable, Sendable {
     /// A confirmed "charger off" is kept until the helper's own watchdog would have restored it (see
     /// `chargerHeldOff(now:)`): one dropped reply must not read as the user pulling the plug.
     public mutating func absorbFailure(_ description: String, notInstalled: Bool) {
+        known = true
         connection = notInstalled ? .notInstalled : .error(description)
         policy = .disabled
         if notInstalled { policyNote = Self.notInstalledNote }
@@ -82,6 +87,7 @@ public struct HelperLink: Equatable, Sendable {
 
     /// The helper answered in another protocol version: writes count as disabled until it's reinstalled.
     public mutating func markIncompatible(_ helperVersion: Int?) {
+        known = true
         connection = .incompatible(helperVersion)
         policy = .disabled
         policyNote = "Helper version mismatch: all hardware writes disabled."
@@ -91,6 +97,7 @@ public struct HelperLink: Equatable, Sendable {
 
     /// The socket isn't there at all: the helper is not installed (or not running).
     public mutating func markNotInstalled() {
+        known = true
         connection = .notInstalled
         policy = .disabled
         policyNote = Self.notInstalledNote
