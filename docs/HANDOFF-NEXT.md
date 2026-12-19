@@ -312,7 +312,9 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
     that opens a short explanation with the live mAh numbers; a number not reported is left out of the
     sentence. The filtered figure moved too (8,095 → 8,105 mAh in about 20 minutes), so its text says
     it moves far less, not that it never moves. Checked: the real reader gets all three numbers on this
-    Mac; renders show the layout. Not yet checked by hand: clicking ⓘ in the menu-bar popover.
+    Mac; renders show the layout. Hand check 2026-12-19 22:00 (build `90d5300`): the popover showed
+    92.0% / Filtered 94.8%, matching a direct read; the user clicked both ⓘ buttons and the panels
+    opened and closed fine.
   - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
     first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
     state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.
