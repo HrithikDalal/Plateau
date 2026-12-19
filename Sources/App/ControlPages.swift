@@ -17,7 +17,10 @@ struct ChargeControlPage: View {
                                ? "Plateau sets macOS's own Charge Limit, which macOS enforces even when Plateau is closed. macOS accepts 80% to 100%."
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, and Plateau plans around it. macOS offers 80% to 100% in System Settings → Battery. Plateau has no verified way to set it yet."
-                               : "While plugged in, charging stops here and the Mac runs from the charger. Between 50% and 80% is gentlest on the battery.",
+                               : model.canUse("Charge limit")
+                               ? "While plugged in, charging stops here and the Mac runs from the charger. Between 50% and 80% is gentlest on the battery."
+                               // Nothing holds a limit here: don't promise that charging stops.
+                               : "Where charging should stop. Nothing holds it on this Mac yet, so the battery charges past it; the notice above says what's missing. Between 50% and 80% is gentlest on the battery.",
                            feature: f("Charge limit"), disableWhenUnavailable: false) {
                     if model.canSetMacOSLimit {
                         HStack(spacing: Space.s) {
