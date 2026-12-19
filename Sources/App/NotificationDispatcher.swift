@@ -3,7 +3,7 @@ import UserNotifications
 
 /// Shows Plateau's notifications while Plateau is the active app too. Without a delegate macOS drops
 /// them silently then, which is exactly when someone presses "Send a test" in Settings.
-final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {   // no stored state
     static let shared = ForegroundNotificationPresenter()
 
     /// Installs the presenter. Call once at launch, before anything is posted.
