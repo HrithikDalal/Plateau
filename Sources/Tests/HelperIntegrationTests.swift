@@ -453,6 +453,7 @@ final class FakeMac {
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
         service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
                                 now: t0, setLowPowerMode: { _ in Issue.record("pmset must not run"); return 1 })
+        (macOSLimit as? FakeMacOSLimit)?.onCharger = { [unowned self] in cablePluggedIn && !chargerOff }
     }
 
     var chargerOff: Bool { smc.keys["CHIE"]!.bytes != [0x00] }

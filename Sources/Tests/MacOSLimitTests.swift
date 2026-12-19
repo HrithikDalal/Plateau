@@ -49,7 +49,10 @@ final class FakeMacOSLimit: MacOSLimitAccess {
         if let d = defersWhile, d() { pendingReport = .some(v) } else { reported = v; pendingReport = nil }
     }
 
+    /// Like this Mac: on battery `pmset -g battlimit` reports no limit although one is set.
+    var onCharger: (() -> Bool)?
     var limitReading: SystemChargeLimit {
+        if let onCharger, !onCharger() { return SystemChargeLimit(.none) }
         guard let reported else { return SystemChargeLimit(.none) }
         return SystemChargeLimit(.limits([.init(soc: reported, reason: "manualChargeLimit", terminated: false, drain: true)]))
     }
@@ -1054,5 +1057,126 @@ struct MacOSLimitLiftTests {
         #expect(model.controller.topUpActive && prefs.writes.isEmpty)
         #expect(model.controller.macOSLimitLiftedFrom == nil)
         withExtendedLifetime(mac) {}
+    }
+}
+
+/// On this Mac `pmset -g battlimit` says "No battery level limits set" on battery although the limit is
+/// still set (2026-12-19: none from 00:40 on battery, 80% again as soon as the charger went back in).
+/// The fake Mac reports the same way.
+@Suite("macOS's Charge Limit: not reported on battery")
+@MainActor
+struct MacOSLimitOnBatteryTests {
+    func start(_ prefs: FakeMacOSLimit, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true),
+               onCharger: Bool = true) -> (FakeMac, AppModel) {
+        let mac = FakeMac(policy: policy, macOSLimit: prefs)
+        mac.cablePluggedIn = onCharger
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return (mac, model)
+    }
+
+    @Test func theLimitReadOnTheChargerStandsOnBattery() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs, policy: WritePolicy())          // monitoring only, as installed today
+        mac.run(10, model: model)
+        #expect(model.macOSLimit == 80 && model.limitHeldByMacOS)
+        mac.cablePluggedIn = false
+        mac.run(600, model: model)
+        #expect(model.systemLimit?.reading != SystemChargeLimit.Reading.none, "silence on battery isn't 'no limit'")
+        #expect(model.macOSLimit == 80 && model.limitHeldByMacOS && model.limitInForce == 80)
+        #expect(model.macOSLimitFromLastCharge)
+        #expect(model.lastActionMessage == nil)
+        mac.cablePluggedIn = true
+        mac.run(70, model: model)
+        #expect(model.macOSLimit == 80 && !model.macOSLimitFromLastCharge)
+    }
+
+    @Test func startedOnBatteryItSaysWhyTheLimitIsntKnownYet() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs, policy: WritePolicy(), onCharger: false)
+        mac.run(10, model: model)
+        #expect(model.macOSLimit == nil)
+        #expect(model.systemLimit?.reading != SystemChargeLimit.Reading.none)
+        #expect(model.notices.contains { $0.contains("only while the charger is connected") })
+        mac.cablePluggedIn = true
+        mac.run(70, model: model)
+        #expect(model.macOSLimit == 80)
+        #expect(!model.notices.contains { $0.contains("only while the charger is connected") })
+    }
+
+    @Test func aLimitSetOnBatteryWaitsForTheChargerInsteadOfFailing() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        mac.run(10, model: model)
+        mac.cablePluggedIn = false
+        mac.run(10, model: model)
+        model.setLimit(90)
+        #expect(prefs.values.limit == 90)
+        mac.run(3600, model: model)
+        #expect(model.lastActionMessage == nil, "no failure while macOS can't show it")
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 90)
+        #expect(model.notices.contains { $0.contains("90% Charge Limit once the charger is connected") })
+        mac.cablePluggedIn = true
+        mac.run(70, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent == nil && model.macOSLimit == 90)
+        #expect(model.lastActionMessage == nil)
+    }
+
+    @Test func aLimitSetOnBatteryThatMacOSNeverTakesIsReportedOnceOnTheCharger() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        mac.run(10, model: model)
+        mac.cablePluggedIn = false
+        mac.run(10, model: model)
+        prefs.powerAgentFollows = false
+        model.setLimit(90)
+        mac.run(3600, model: model)
+        #expect(model.lastActionMessage == nil)
+        mac.cablePluggedIn = true
+        mac.run(60, model: model)
+        #expect(model.lastActionMessage == nil, "macOS gets its grace once the charger is back")
+        mac.run(120, model: model)
+        #expect(model.lastActionMessage?.hasPrefix("macOS hasn't taken the 90% Charge Limit; it still reports 80%") == true)
+    }
+
+    @Test func unpluggingDuringTheGraceGivesMacOSAFreshGraceOnTheCharger() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        mac.charging = true
+        mac.level.percent = 70
+        mac.run(10, model: model)
+        prefs.powerAgentFollows = false
+        model.setLimit(90)
+        mac.run(40, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent?.value == 90)
+        mac.level.percent = 71                        // the grace starts here
+        mac.run(60, model: model)
+        mac.cablePluggedIn = false
+        mac.run(600, model: model)
+        mac.cablePluggedIn = true
+        mac.charging = false                          // back on the charger and not charging: grace starts
+        mac.run(60, model: model)
+        #expect(model.lastActionMessage == nil, "the grace counts again from the charger, not from 71%")
+        mac.run(120, model: model)
+        #expect(model.lastActionMessage?.hasPrefix("macOS hasn't taken the 90% Charge Limit") == true)
+    }
+
+    @Test func topUpEndedByUnpluggingStillPutsTheLimitBackOnBattery() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        mac.run(10, model: model)
+        model.toggleTopUp()
+        mac.run(10, model: model)
+        #expect(prefs.values.limit == 100)
+        mac.cablePluggedIn = false
+        mac.run(3600, model: model)
+        #expect(!model.controller.topUpActive && model.controller.macOSLimitLiftedFrom == nil)
+        #expect(prefs.values.limit == 80, "put back while on battery")
+        #expect(model.lastActionMessage == nil)
+        mac.cablePluggedIn = true
+        mac.run(70, model: model)
+        #expect(model.macOSLimit == 80 && model.macOSLimitAwaitingNextPercent == nil)
     }
 }

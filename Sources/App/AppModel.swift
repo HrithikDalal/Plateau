@@ -48,6 +48,11 @@ final class AppModel {
     var probe: HardwareProbe = .none
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit?
+    /// True while on battery, when `systemLimit` is the last reading taken on the charger. macOS reports
+    /// its Charge Limit only while the charger is connected: on battery `pmset -g battlimit` says "No
+    /// battery level limits set" although the limit is still set (seen on this Mac on 2026-12-19: none
+    /// from 00:40 on battery, 80% again as soon as the charger went back in).
+    private(set) var macOSLimitFromLastCharge = false
     /// Renderer-only: the macOS limit to pretend with `previewProbe`.
     var previewMacOSLimit: Int?
     /// Renderer-only: pretend the policy lets Plateau set macOS's limit and a change is on record.
@@ -340,9 +345,10 @@ final class AppModel {
         } else {
             guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else { notices = ["Battery status unreadable."]; return }
             s = r
-            refreshSystemLimit(now: now)
         }
         snapshot = s
+        // After the battery read: a "no limit" reading means something different on battery.
+        if !simulation { refreshSystemLimit(now: now) }
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
         if canSwitchLowPowerMode,
            let want = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode) {
@@ -384,7 +390,9 @@ final class AppModel {
     /// The real read runs off the main thread (pmset can take a moment); tests read synchronously.
     private func refreshSystemLimit(now: Date) {
         // Once a minute normally; every 5 s while a limit Plateau sent is waiting to show up.
-        let interval: TimeInterval = pendingMacOSLimit != nil ? 5 : macOSLimitAwaitingNextPercent != nil ? 15 : 60
+        let onCharger = snapshot?.isPluggedIn ?? true
+        let interval: TimeInterval = pendingMacOSLimit != nil ? 5
+            : (macOSLimitAwaitingNextPercent != nil && onCharger) ? 15 : 60
         guard !systemLimitReadInFlight, now.timeIntervalSince(lastSystemLimitRead) >= interval else { return }
         lastSystemLimitRead = now
         if let hooks {
@@ -411,6 +419,11 @@ final class AppModel {
     /// Keeps the last good reading through brief failures (a pmset timeout), so one bad read doesn't
     /// unlock the limit controls or change what the controller plans around.
     func absorbSystemLimit(_ reading: SystemChargeLimit, now: Date) {
+        if reading.reading == .none, let s = snapshot, !s.isPluggedIn {
+            absorbSilenceOnBattery(percent: s.percent, now: now)
+            return
+        }
+        macOSLimitFromLastCharge = false
         if reading.isUnknown, let last = systemLimit, !last.isUnknown,
            now.timeIntervalSince(lastGoodSystemLimit) < Self.systemLimitGrace {
             return
@@ -448,6 +461,30 @@ final class AppModel {
         }
     }
 
+    static let limitNotReportedOnBattery = "macOS reports its Charge Limit only while the charger is connected"
+
+    /// "No limit" on battery is macOS saying nothing, not a limit switched off. Keep the last reading
+    /// taken on the charger, and let a limit Plateau sent wait for the charger instead of failing.
+    private func absorbSilenceOnBattery(percent: Int, now: Date) {
+        if let last = systemLimit, !last.isUnknown {
+            macOSLimitFromLastCharge = true
+            lastGoodSystemLimit = now          // still the best knowledge; the helper re-checks before a put-back
+        } else {
+            systemLimit = SystemChargeLimit(.unknown(Self.limitNotReportedOnBattery))
+            macOSLimitFromLastCharge = false
+        }
+        if let p = pendingMacOSLimit {
+            macOSLimitAwaitingNextPercent = MacOSLimitAwaiting(value: p.value, fromPercent: percent, sentAt: now)
+            pendingMacOSLimit = nil
+        } else if var a = macOSLimitAwaitingNextPercent {
+            // The grace and the cap count from when the charger is back, not while macOS can't show it.
+            a.sentAt = now
+            a.fromPercent = percent
+            a.triggeredAt = nil
+            macOSLimitAwaitingNextPercent = a
+        }
+    }
+
     static func shown(_ limit: Int?) -> String { limit.map { "\($0)%" } ?? "no limit" }
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
@@ -468,8 +505,13 @@ final class AppModel {
         if macOSFullCharge.active, let limit = macOSLimit {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false))
         }
-        if let a = macOSLimitAwaitingNextPercent {
+        if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
+            n.append("macOS will show the \(a.value)% Charge Limit once the charger is connected: it reports its limit only on the charger.")
+        } else if let a = macOSLimitAwaitingNextPercent {
             n.append("macOS switches to the \(a.value)% Charge Limit when the battery's percentage next changes: it doesn't change the limit mid-charge. Until then it keeps \(Self.shown(macOSLimit)).")
+        }
+        if !simulation, case .unknown(let why)? = systemLimit?.reading, why == Self.limitNotReportedOnBattery {
+            n.append("\(why), so Plateau will read it when you plug in.")
         }
         if let back = macOSLimitPutBackWaiting {
             let why = helper != .connected ? "the helper is connected again"
