@@ -1135,7 +1135,7 @@ final class AppModel {
         case .discharge: startDischarge(to: limitInForce)
         case .stopDischarge: stopDischarge()
         case .topUp, .stopTopUp: toggleTopUp()
-        case .calibrate: startCalibration()
+        case .calibrate: startCalibrationAfterConfirming()
         case .stopCalibration: stopCalibration()
         }
     }
@@ -1310,6 +1310,32 @@ final class AppModel {
     }
 
     /// Links can be opened by any app or web page, so one that changes charging asks first.
+    /// Answers "Start calibration?" in tests and screenshots; nil in the app, which asks with an alert.
+    var confirmCalibration: (() -> Bool)?
+
+    /// The words of the question asked before a calibration starts from a button or the menu.
+    static let calibrationQuestion = "Start calibration?"
+    static let calibrationExplanation = "Plateau charges to 100%, runs the battery down to 10%, charges to 100% again, then returns to your limit. It takes several hours and adds a full charge cycle of wear. Keep the Mac plugged in throughout."
+
+    /// Calibration from a button or the right-click menu: hours long and a full cycle of wear, so it's
+    /// confirmed first. (A link asks its own question; a scheduled run was set up on purpose.)
+    func startCalibrationAfterConfirming() {
+        if let why = calibrationBlocker { lastActionMessage = "Calibration didn't start: \(why.lowercasedFirst)."; return }
+        let yes: Bool
+        if let confirmCalibration { yes = confirmCalibration() }
+        else if hooks != nil { yes = false }                 // tests that don't answer get "no"
+        else {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = Self.calibrationQuestion
+            alert.informativeText = Self.calibrationExplanation
+            alert.addButton(withTitle: "Start")
+            alert.addButton(withTitle: "Cancel")
+            yes = alert.runModal() == .alertFirstButtonReturn
+        }
+        if yes { startCalibration() }
+    }
+
     private func confirmed(_ what: String) -> Bool {
         if let confirmLink { return confirmLink(what) }
         guard hooks == nil else { return false }          // tests that don't answer get "no"

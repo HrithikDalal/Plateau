@@ -285,7 +285,7 @@ struct PopoverView: View {
             } else {
                 ActionTile(title: "Calibrate", symbol: "dial.medium", tint: Theme.dusk,
                            disabled: calibrateWhy != nil, disabledReason: calibrateWhy?.full, disabledCaption: calibrateWhy?.short) {
-                    model.startCalibration()
+                    model.startCalibrationAfterConfirming()
                 }
             }
         }

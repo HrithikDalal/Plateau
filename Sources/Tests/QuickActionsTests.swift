@@ -226,3 +226,39 @@ struct ScheduleHintTests {
         #expect(model.scheduleHint(for: .dischargeTo(50)) == nil)
     }
 }
+
+@Suite("Calibrate asks first")
+@MainActor
+struct CalibrationConfirmTests {
+    /// The fake Mac must outlive the model: its hooks hold it unowned.
+    func start() -> (FakeMac, AppModel) {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        return (mac, model)
+    }
+
+    /// UX #12: hours long and a full cycle of wear, so a button or the menu asks before starting.
+    @Test func cancellingLeavesNothingStarted() {
+        let (mac, model) = start()
+        defer { withExtendedLifetime(mac) {} }
+        var asked = 0
+        model.confirmCalibration = { asked += 1; return false }
+        model.run(.calibrate)
+        #expect(asked == 1 && model.controller.calibration == nil)
+        model.confirmCalibration = { asked += 1; return true }
+        model.run(.calibrate)
+        #expect(asked == 2 && model.controller.calibration != nil)
+    }
+
+    @Test func aBlockedCalibrationDoesntAsk() {
+        let mac = FakeMac(policy: WritePolicy())
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        var asked = false
+        model.confirmCalibration = { asked = true; return true }
+        model.startCalibrationAfterConfirming()
+        #expect(!asked && model.controller.calibration == nil)
+        #expect(model.lastActionMessage?.hasPrefix("Calibration didn't start") == true)
+    }
+}

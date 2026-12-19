@@ -172,7 +172,7 @@ struct CalibrationPage: View {
                     if run != nil {
                         Button("Stop calibration") { model.stopCalibration() }.plateauButton(.secondary, tint: Theme.dusk)
                     } else {
-                        Button("Calibrate") { model.startCalibration() }
+                        Button("Calibrate…") { model.startCalibrationAfterConfirming() }
                             .plateauButton(.primary, tint: Theme.dusk)
                             .disabled(model.calibrationBlocker != nil)
                             .help(model.calibrationBlocker ?? "")
