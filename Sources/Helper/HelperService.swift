@@ -16,8 +16,8 @@ final class HelperService {
     /// user's copy of Plateau may read status or reset to defaults, but not change the hardware,
     /// until the holder's app goes quiet past the heartbeat timeout.
     private(set) var holder: UInt32?
-    /// Runs `pmset -a lowpowermode <0|1>` and returns its exit status. Injected: tests never reach pmset.
-    private let setLowPowerMode: (Bool) throws -> Int32
+    /// Runs `pmset <-b|-c|-a> lowpowermode <0|1>` and returns its exit status. Injected: tests never reach pmset.
+    private let setLowPowerMode: (Bool, PowerSourceScope?) throws -> Int32
     private let log: (String) -> Void
     /// Names another program that may be controlling charging (the other app's app), or nil. While it names
     /// one, the helper changes nothing but defaults: two controllers would fight over the same keys.
@@ -33,7 +33,7 @@ final class HelperService {
     static let terminateRetries = 10, terminateRetryDelay: TimeInterval = 0.5 // about 5 s of launchd's 30 s
 
     init(controller: SMCController?, now: Date,
-         setLowPowerMode: @escaping (Bool) throws -> Int32,
+         setLowPowerMode: @escaping (Bool, PowerSourceScope?) throws -> Int32,
          log: @escaping (String) -> Void = { _ in },
          otherController: @escaping () -> String? = { nil },
          pause: @escaping (TimeInterval) -> Void = { _ in }) {
@@ -120,8 +120,8 @@ final class HelperService {
         case .setLowPowerMode:
             switch lowPowerModeGate(req, isOtherUser: isOtherUser) {
             case .refuse(let why): return reply(ok: false, error: why)
-            case .run(let on):
-                let outcome: Result<Int32, Error> = Result { try setLowPowerMode(on) }
+            case .run(let on, let scope):
+                let outcome: Result<Int32, Error> = Result { try setLowPowerMode(on, scope) }
                 return lowPowerModeReply(outcome)
             }
         case .setMacOSLimit:
@@ -163,7 +163,7 @@ final class HelperService {
     /// SIGTERM rollback) share one queue. So the daemon checks the request on that queue with
     /// `lowPowerModeGate`, runs `pmset` off it with a time limit, and builds the reply with
     /// `lowPowerModeReply`. `process` does all three in a row, for tests and anything without a queue.
-    enum LowPowerModeGate: Equatable { case refuse(String), run(Bool) }
+    enum LowPowerModeGate: Equatable { case refuse(String), run(Bool, PowerSourceScope?) }
 
     func lowPowerModeGate(_ req: HelperRequest, uid: UInt32?, now: Date) -> LowPowerModeGate {
         if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
@@ -176,7 +176,7 @@ final class HelperService {
         guard controller.policy.lowPowerMode else { return .refuse("Low Power Mode changes are disabled in the write policy") }
         if isOtherUser { return .refuse(Self.otherUserInControl) }
         guard let on = req.lowPowerMode else { return .refuse("Missing value") }
-        return .run(on)
+        return .run(on, req.lowPowerModeSource)
     }
 
     func lowPowerModeReply(_ outcome: Result<Int32, Error>) -> HelperResponse {

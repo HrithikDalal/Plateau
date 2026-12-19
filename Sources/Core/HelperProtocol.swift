@@ -45,6 +45,24 @@ public struct AppliedState: Codable, Equatable, Sendable {
     }
 }
 
+/// Which power source a Low Power Mode change is for. macOS keeps Energy Mode per source (on this Mac
+/// High Power on the charger, Automatic on battery), so a change made for one must not touch the other.
+public enum PowerSourceScope: String, Codable, Sendable {
+    case battery, charger
+
+    /// `pmset`'s arguments for this change. No scope (an app from before the field existed) means
+    /// every source, as before.
+    public static func pmsetArguments(lowPowerMode on: Bool, scope: PowerSourceScope?) -> [String] {
+        let flag: String
+        switch scope {
+        case .battery: flag = "-b"
+        case .charger: flag = "-c"
+        case nil: flag = "-a"
+        }
+        return [flag, "lowpowermode", on ? "1" : "0"]
+    }
+}
+
 public struct HelperRequest: Codable, Equatable, Sendable {
     public enum Command: String, Codable, Sendable {
         case status, apply, reset, setLowPowerMode
@@ -58,17 +76,21 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var command: Command
     public var state: AppliedState?
     public var lowPowerMode: Bool?
+    /// With `setLowPowerMode`: the power source it's for. Optional, so a helper from before the field
+    /// ignores it (and changes every source, as it always did).
+    public var lowPowerModeSource: PowerSourceScope?
     public var macOSLimit: Int?
     /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
     /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
     public var onlyIfUnchanged: Bool?
 
-    public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil, macOSLimit: Int? = nil,
-                onlyIfUnchanged: Bool? = nil) {
+    public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil,
+                lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
         self.lowPowerMode = lowPowerMode
+        self.lowPowerModeSource = lowPowerModeSource
         self.macOSLimit = macOSLimit
         self.onlyIfUnchanged = onlyIfUnchanged
     }

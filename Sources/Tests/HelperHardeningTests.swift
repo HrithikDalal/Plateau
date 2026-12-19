@@ -35,7 +35,7 @@ private func failingSwitchOn(_ smc: FakeSMC, times: Int) {
 struct HelperRecoveryRetryTests {
     func service(_ smc: FakeSMC, dir: String = hardeningDir(), pauses: Box<[TimeInterval]>,
                  other: @escaping () -> String? = { nil }) -> HelperService {
-        HelperService(controller: controller(smc, dir: dir), now: h0, setLowPowerMode: { _ in 1 },
+        HelperService(controller: controller(smc, dir: dir), now: h0, setLowPowerMode: { _, _ in 1 },
                       otherController: other, pause: { pauses.value.append($0) })
     }
 
@@ -52,7 +52,7 @@ struct HelperRecoveryRetryTests {
 
     @Test func shutdownGivesUpAfterItsBudgetAndSaysSo() {
         let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([]), logged = Box<[String]>([])
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _ in 1 },
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
                               log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         failingSwitchOn(smc, times: 1_000)
@@ -64,7 +64,7 @@ struct HelperRecoveryRetryTests {
 
     @Test func sleepRetriesUntilTheChargerIsBackOn() {
         let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([]), logged = Box<[String]>([])
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _ in 1 },
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
                               log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         failingSwitchOn(smc, times: 2)
@@ -95,7 +95,7 @@ struct HelperRecoveryRetryTests {
 struct HelperRefusalTests {
     @Test func noSleepNotificationsMeansNoSwitchOff() {
         let smc = FakeSMC.thisMac()
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _ in 1 })
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 })
         s.sleepGuardAvailable = false
         let r = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         #expect(r.ok && r.applied?.adapterEnabled == true)
@@ -106,7 +106,7 @@ struct HelperRefusalTests {
     @Test func whileOtherAppRunsOnlyDefaultsAreApplied() {
         let smc = FakeSMC.thisMac()
         let running = Box(false)
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _ in 1 },
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
                               otherController: { running.value ? "the other app is running" : nil })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         #expect(smc.keys["CHIE"]!.bytes == [0x08])
@@ -130,7 +130,7 @@ struct HelperReportingTests {
         #expect(ctl.unrecordedChanges().count == 1)
         #expect(ctl.unrecordedChanges().first?.hasPrefix("CHIE reads 08, not its default 00") == true)
         var logged: [String] = []
-        let s = HelperService(controller: ctl, now: h0, setLowPowerMode: { _ in 1 }, log: { logged.append($0) })
+        let s = HelperService(controller: ctl, now: h0, setLowPowerMode: { _, _ in 1 }, log: { logged.append($0) })
         s.start()
         #expect(smc.writes.isEmpty, "start-up writes only what the record lists")
         #expect(logged.contains { $0.hasPrefix("WARNING: CHIE reads 08") })

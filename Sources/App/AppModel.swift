@@ -958,7 +958,10 @@ final class AppModel {
             lastActionMessage = "Low Power Mode changes are disabled (helper policy)."
             return
         }
-        helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on)) { [weak self] r in
+        // Only the source the rule is acting on: macOS keeps Energy Mode per source, and the other
+        // source's setting (High Power on the charger, say) is the user's.
+        let source: PowerSourceScope = effectivelyPluggedIn ? .charger : .battery
+        helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on, lowPowerModeSource: source)) { [weak self] r in
             if case .success(let resp) = r, !resp.ok { self?.lastActionMessage = resp.error }
             self?.tick(advanceSimulation: false)
         }

@@ -75,14 +75,14 @@ final class HelperDaemon {
         switch queue.sync(execute: { service.lowPowerModeGate(req, uid: uid, now: MonotonicClock.now()) }) {
         case .refuse(let why):
             return queue.sync { service.lowPowerModeReply(.failure(HelperError.unsupported(why))) }
-        case .run(let on):
-            let outcome = Result { try runPmset(on) }
+        case .run(let on, let scope):
+            let outcome = Result { try runPmset(on, scope) }
             return queue.sync { service.lowPowerModeReply(outcome) }
         }
     }
 
-    static func runPmset(_ on: Bool) throws -> Int32 {
-        try TimedProcess.run("/usr/bin/pmset", ["-a", "lowpowermode", on ? "1" : "0"], timeout: pmsetTimeout)
+    static func runPmset(_ on: Bool, _ scope: PowerSourceScope?) throws -> Int32 {
+        try TimedProcess.run("/usr/bin/pmset", PowerSourceScope.pmsetArguments(lowPowerMode: on, scope: scope), timeout: pmsetTimeout)
     }
 
     private func installSignalHandlers() {

@@ -109,7 +109,7 @@ struct HelperServiceTests {
     let dir = tempDir()
 
     func make(_ smc: FakeSMC, policy: WritePolicy = WritePolicy(adapterControl: true), level: BatteryLevel = BatteryLevel(),
-              pmset: @escaping (Bool) throws -> Int32 = { _ in Issue.record("pmset must not run"); return 1 }) -> HelperService {
+              pmset: @escaping (Bool, PowerSourceScope?) throws -> Int32 = { _, _ in Issue.record("pmset must not run"); return 1 }) -> HelperService {
         HelperService(controller: makeController(smc, policy: policy, level: level, dir: dir), now: t0, setLowPowerMode: pmset)
     }
 
@@ -183,16 +183,36 @@ struct HelperServiceTests {
         }
     }
 
+    /// macOS keeps Energy Mode per power source (here: High Power on the charger). A change is made only
+    /// for the source the app names; only a request without one (an older app) touches every source.
+    @Test func lowPowerModeChangesOnlyTheNamedPowerSource() {
+        var got: [PowerSourceScope?] = []
+        let s = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _, scope in got.append(scope); return 0 })
+        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery), now: t0)
+        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false, lowPowerModeSource: .charger), now: t0)
+        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0)
+        #expect(got == [.battery, .charger, nil])
+        #expect(PowerSourceScope.pmsetArguments(lowPowerMode: true, scope: .battery) == ["-b", "lowpowermode", "1"])
+        #expect(PowerSourceScope.pmsetArguments(lowPowerMode: false, scope: .charger) == ["-c", "lowpowermode", "0"])
+        #expect(PowerSourceScope.pmsetArguments(lowPowerMode: false, scope: nil) == ["-a", "lowpowermode", "0"])
+    }
+
+    @Test func aRequestFromAnOlderAppWithoutASourceStillDecodes() throws {
+        let old = #"{"protocolVersion":1,"command":"setLowPowerMode","lowPowerMode":true}"#
+        let r = try JSONDecoder().decode(HelperRequest.self, from: Data(old.utf8))
+        #expect(r.lowPowerMode == true && r.lowPowerModeSource == nil)
+    }
+
     @Test func lowPowerModeGoesOnlyThroughTheInjectedRunnerAndOnlyWhenAllowed() {
         var calls: [Bool] = []
-        let off = make(FakeSMC.thisMac(), policy: .disabled, pmset: { calls.append($0); return 0 })
+        let off = make(FakeSMC.thisMac(), policy: .disabled, pmset: { on, _ in calls.append(on); return 0 })
         #expect(!off.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0).ok)
         #expect(calls.isEmpty)
-        let on = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { calls.append($0); return 0 })
+        let on = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { on, _ in calls.append(on); return 0 })
         let r = on.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0)
         #expect(r.ok && r.policy?.lowPowerMode == true)
         #expect(calls == [true])
-        let failing = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _ in 1 })
+        let failing = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _, _ in 1 })
         #expect(failing.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0).error == "pmset exited 1")
     }
 
@@ -265,7 +285,7 @@ struct HelperServiceTests {
     }
 
     @Test func noSMCMeansEveryRequestFailsSafely() {
-        let s = HelperService(controller: nil, now: t0, setLowPowerMode: { _ in 1 })
+        let s = HelperService(controller: nil, now: t0, setLowPowerMode: { _, _ in 1 })
         #expect(!s.process(HelperRequest(command: .apply, state: dischargeState), now: t0).ok)
         #expect(s.watchdogTick(now: t0 + 500).isEmpty)
     }
@@ -288,7 +308,7 @@ struct HelperSocketTests {
     @Test func roundTripReachesTheServiceAndTheFakeSMC() throws {
         let smc = FakeSMC.thisMac()
         let service = HelperService(controller: makeController(smc, policy: WritePolicy(adapterControl: true), level: BatteryLevel(), dir: tempDir()),
-                                    now: Date(), setLowPowerMode: { _ in 1 })
+                                    now: Date(), setLowPowerMode: { _, _ in 1 })
         let lock = NSLock()
         let server = try startServer { req, uid in
             lock.lock(); defer { lock.unlock() }
@@ -452,7 +472,7 @@ final class FakeMac {
 
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
         service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
-                                now: t0, setLowPowerMode: { _ in Issue.record("pmset must not run"); return 1 })
+                                now: t0, setLowPowerMode: { _, _ in Issue.record("pmset must not run"); return 1 })
         (macOSLimit as? FakeMacOSLimit)?.onCharger = { [unowned self] in cablePluggedIn && !chargerOff }
     }
 
