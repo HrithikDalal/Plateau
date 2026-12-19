@@ -29,6 +29,18 @@ struct QuickActionsTests {
     }
 
     /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
+    /// UX #7: without the helper, the first step named is installing it, not checking the switch.
+    @Test func withoutTheHelperTheReasonIsTheHelper() {
+        let mac = FakeMac()
+        mac.installed = false
+        mac.helperDown = true
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        #expect(model.feature("Discharge / automatic discharge")?.state == .needsHelper)
+        #expect(model.dischargeBlocker?.short == "Needs helper")
+        #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
+    }
+
     @Test func linksPassTheSameChecksAsTheButtons() throws {
         let (mac, model) = start(policy: WritePolicy())
         model.confirmLink = { _ in true }
@@ -48,7 +60,7 @@ struct QuickActionsTests {
     @Test func aDischargeLinkMayNameATargetBelowTheLimit() throws {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 79)
         model.confirmLink = { _ in true }
-        #expect(model.dischargeBlocker?.short == "At the limit")
+        #expect(model.dischargeBlocker?.short == "Below the limit", "79% is below an 80% limit, not at it")
         model.handle(url: try #require(URL(string: "plateau://discharge/60")))
         #expect(model.controller.manualDischargeTarget == 60)
         mac.cablePluggedIn = false
@@ -73,7 +85,8 @@ struct QuickActionsTests {
 
     @Test func atTheLimitDischargeIsOfferedButNotRunnable() {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 80)
-        #expect(model.quickItems.first?.disabledReason == "Already at or below the 80% limit")
+        #expect(model.quickItems.first?.disabledReason == "Already at the 80% limit")
+        #expect(model.dischargeBlocker?.short == "At the limit")
         model.run(.discharge)
         #expect(model.controller.manualDischargeTarget == nil)
         withExtendedLifetime(mac) {}

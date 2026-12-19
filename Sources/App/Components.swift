@@ -429,6 +429,8 @@ struct ActionTile: View {
     let title: String
     let symbol: String
     let tint: Color
+    /// A few words under the title while the tile can be used ("To 80%").
+    var caption: String? = nil
     var disabled = false
     /// Shown as a tooltip and to VoiceOver when the tile can't be used.
     var disabledReason: String? = nil
@@ -444,14 +446,15 @@ struct ActionTile: View {
                     .padding(.bottom, 2)
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
-                if disabled, let disabledCaption {
-                    Text(disabledCaption).font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                if let shown = disabled ? disabledCaption : caption {
+                    Text(shown).font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.vertical, Space.s).padding(.horizontal, Space.xs)
-            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: .infinity)
+            // Top-aligned: tiles in a row line up by icon and title whether or not they have a caption.
+            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: .infinity, alignment: .top)
             .background {
                 if disabled {
                     DisabledAwareBackground(enabled: false, fill: .clear)
@@ -465,7 +468,7 @@ struct ActionTile: View {
         .buttonStyle(TileButtonStyle())
         .disabled(disabled)
         .help(disabled ? (disabledReason ?? "Not available right now") : title)
-        .accessibilityLabel(title)
+        .accessibilityLabel(caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title)
         .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") : "")
     }
 }

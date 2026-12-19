@@ -262,18 +262,20 @@ struct PopoverView: View {
         let dischargeWhy = model.dischargeBlocker
         let topUpWhy = model.topUpBlocker
         let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
-            (full, !model.canUse("Calibration") ? (model.stateTitle("Calibration") ?? "Unavailable") : "macOS's limit is on")
+            (full, !model.canUse("Calibration") ? model.unavailableReason("Calibration").short : "macOS's limit is on")
         }
         return HStack(spacing: Space.s) {
             if c.manualDischargeTarget != nil {
                 ActionTile(title: "Stop discharge", symbol: "stop.circle", tint: Theme.ochre) { model.stopDischarge() }
             } else if !model.settings.automaticDischarge {
                 ActionTile(title: "Discharge", symbol: "arrow.down.right.circle", tint: Theme.ochre,
+                           caption: "To \(model.limitInForce)%",
                            disabled: dischargeWhy != nil, disabledReason: dischargeWhy?.full, disabledCaption: dischargeWhy?.short) {
                     model.startDischarge(to: model.limitInForce)
                 }
             }
             ActionTile(title: c.topUpActive ? "Stop top up" : "Top up", symbol: c.topUpActive ? "stop.circle" : "arrow.up.to.line", tint: Theme.meadow,
+                       caption: c.topUpActive ? nil : "To 100%",
                        disabled: !c.topUpActive && topUpWhy != nil, disabledReason: topUpWhy?.full, disabledCaption: topUpWhy?.short) {
                 model.toggleTopUp()
             }

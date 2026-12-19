@@ -995,10 +995,11 @@ final class AppModel {
     func toggleTopUp() { controller.topUpActive ? controller.stopTopUp() : controller.startTopUp(); tick(advanceSimulation: false) }
     /// Every reason calibration can't start right now, in plain words.
     var calibrationBlockers: [String] {
-        var reasons: [String] = []
-        if !canUse("Calibration") { reasons.append("Off until the charger control has been checked on this Mac") }
-        if limitHeldByMacOS && !canSetMacOSLimit { reasons.append("macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first") }
-        return reasons
+        // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
+        // wouldn't help.
+        if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
+        if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
+        return []
     }
     /// The first reason, for places with room for one line.
     var calibrationBlocker: String? { calibrationBlockers.first }
@@ -1044,20 +1045,37 @@ final class AppModel {
     /// A feature's state as shown on screen ("Needs helper", "Off: write unverified" …).
     func stateTitle(_ name: String) -> String? { feature(name).map { $0.state.displayTitle } }
 
+    /// Why a feature that needs the helper can't run here, from its state: a sentence and a tile caption.
+    func unavailableReason(_ name: String) -> (full: String, short: String) {
+        switch feature(name)?.state {
+        case .needsHelper?: return ("Needs Plateau's helper, which isn't installed or isn't answering", "Needs helper")
+        case .writeDisabled?: return ("Off until the charger control has been checked on this Mac", "Off until checked")
+        case .unsupported?: return ("This Mac has no verified way to do this", "Not on this Mac")
+        case let s?: return (feature(name)?.detail ?? s.displayTitle, s.displayTitle)
+        case nil: return ("Not available", "Unavailable")
+        }
+    }
+
+    /// Why Discharge can't run on this Mac or right now, whatever the charge.
+    private var dischargeUnavailable: (full: String, short: String)? {
+        let name = "Discharge / automatic discharge"
+        if !canUse(name) { return unavailableReason(name) }
+        if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
+        return nil
+    }
+
     /// Why Discharge can't start now: a full sentence and a caption short enough for a tile.
     var dischargeBlocker: (full: String, short: String)? {
-        let name = "Discharge / automatic discharge"
-        if !canUse(name) { return ("Off until the charger control has been checked on this Mac", stateTitle(name) ?? "Unavailable") }
-        if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
-        if let p = snapshot?.percent, p <= limitInForce { return ("Already at or below the \(limitInForce)% limit", "At the limit") }
+        if let why = dischargeUnavailable { return why }
+        if let p = snapshot?.percent {
+            if p == limitInForce { return ("Already at the \(limitInForce)% limit", "At the limit") }
+            if p < limitInForce { return ("Already below the \(limitInForce)% limit", "Below the limit") }
+        }
         return nil
     }
     /// Why a discharge link can't start one: the button's reasons, less "at the limit" (a link names
     /// its own target, which the controller checks against the charge).
-    private var linkDischargeBlocker: String? {
-        guard let b = dischargeBlocker, b.short != "At the limit" else { return nil }
-        return b.full
-    }
+    private var linkDischargeBlocker: String? { dischargeUnavailable?.full }
     var topUpBlocker: (full: String, short: String)? {
         if !canUse("Top Up") { return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }

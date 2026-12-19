@@ -89,13 +89,17 @@ public enum FeatureMatrix {
         func control(_ name: String, present: Bool, allowed: Bool, missing: String, missingTechnical: String? = nil,
                      detail: String, technical: String? = nil) -> FeatureStatus {
             if !present { return FeatureStatus(name: name, state: .unsupported, detail: missing, technical: missingTechnical) }
+            // Without the helper its policy is unknown, and installing it is the first step.
+            if !helperConnected {
+                return FeatureStatus(name: name, state: .needsHelper,
+                                     detail: allowed ? "Allowed, but Plateau's helper isn't running."
+                                         : "This Mac has the switch. It needs Plateau's helper, and then a passing check on this Mac before it's allowed (docs/SAFETY.md).",
+                                     technical: technical)
+            }
             if !allowed {
                 return FeatureStatus(name: name, state: .writeDisabled,
                                      detail: "This Mac has the switch. It stays off until it's allowed in the helper's root-owned policy, which needs a passing check on this Mac first (docs/SAFETY.md).",
                                      technical: technical.map { "\($0). Writing it is off in the root-owned policy." } ?? "Writing it is off in the root-owned policy.")
-            }
-            if !helperConnected {
-                return FeatureStatus(name: name, state: .needsHelper, detail: "Allowed, but Plateau's helper isn't running.", technical: technical)
             }
             return FeatureStatus(name: name, state: .works, detail: detail, technical: technical)
         }
