@@ -51,7 +51,15 @@ final class AppModel {
     /// Saved on every change: a discharge or calibration stopped by hand must not come back after a crash
     /// or a kill before the next 5-minute save. (It changes on transitions, not every reading.)
     var controller = ChargeController() { didSet { if controller != oldValue { save() } } }
-    var history = BatteryHistory()
+    /// The real battery's history, the one saved. The simulator keeps its own, in memory only: pretend
+    /// readings never mix with real ones or reach the disk.
+    private(set) var realHistory = BatteryHistory()
+    private var simHistory = BatteryHistory()
+    /// The history of the battery on screen: the simulator's while simulating, otherwise the real one.
+    var history: BatteryHistory {
+        get { simulation ? simHistory : realHistory }
+        set { if simulation { simHistory = newValue } else { realHistory = newValue } }
+    }
     var tasks: [ScheduledTask] = []
     var taskLog: [ScheduleLogEntry] = []
     var probe: HardwareProbe = .none
@@ -1324,7 +1332,7 @@ final class AppModel {
             notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
-            history = h
+            realHistory = h
         }
     }
 
@@ -1343,7 +1351,7 @@ final class AppModel {
     func persist() {
         save()
         lastPersist = currentDate()
-        if let url = historyURL, let d = try? JSONEncoder().encode(history) { try? d.write(to: url, options: .atomic) }
+        if let url = historyURL, let d = try? JSONEncoder().encode(realHistory) { try? d.write(to: url, options: .atomic) }
     }
 
     // MARK: Synthetic data (simulation-only rendering and demos)

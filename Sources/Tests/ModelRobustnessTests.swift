@@ -49,6 +49,28 @@ struct ModelRobustnessTests {
         #expect(again.updateInterval == 7, "the rest of the state still loads")
     }
 
+    /// UX #2: pretend readings never go into the real, saved history.
+    @Test func theSimulatorKeepsItsOwnHistory() {
+        let mac = FakeMac()
+        let store = storage()
+        let model = launch(mac, store)
+        mac.run(180, every: 5, model: model)
+        let real = model.realHistory.samples.count
+        #expect(real > 0)
+        model.simulation = true
+        mac.run(180, every: 5, model: model)
+        #expect(model.realHistory.samples.count == real, "nothing pretend in the real history")
+        #expect(!model.history.samples.isEmpty, "the History page shows the simulator's own")
+        // The fake Mac sits at 80%; the simulator starts at 64%: any other percentage is pretend.
+        #expect(model.history.samples.contains { $0.percent != 80 })
+        model.persist()
+        model.simulation = false
+        #expect(model.history.samples.allSatisfy { $0.percent == 80 })
+        let again = launch(mac, store)
+        #expect(again.realHistory.samples.count >= real)
+        #expect(again.realHistory.samples.allSatisfy { $0.percent == 80 }, "and nothing pretend was saved")
+    }
+
     @Test func simulationOnlyNeverReachesTheHelper() {
         let mac = FakeMac()
         let model = launch(mac, storage(), mode: .simulationOnly)
