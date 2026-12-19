@@ -757,7 +757,10 @@ final class SMCController {
 
     /// Where the controller's own log lines go (stderr, so the launchd log, by default; tests capture them).
     var logSink: (String) -> Void = { fputs("[plateau-helper] \($0)\n", stderr) }
-    private func log(_ s: String) { logSink(s) }
+    /// The clock for holding back repeated log lines (tests set it).
+    var clock: () -> Date = Date.init
+    private var repeats = RepeatLimiter()
+    private func log(_ s: String) { if let line = repeats.admit(s, now: clock()) { logSink(line) } }
 
     /// True if the on-disk record lists any mechanism Plateau changed and hasn't restored.
     var hasOutstandingChanges: Bool { !store.read().state.dirty.isEmpty }

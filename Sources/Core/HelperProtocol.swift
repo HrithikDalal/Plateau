@@ -36,6 +36,11 @@ public struct AppliedState: Codable, Equatable, Sendable {
 
     public static let safeDefault = AppliedState()
 
+    /// The same on the hardware: `holdOnDisconnect` is an instruction for later, not a hardware state.
+    public func sameHardware(as other: AppliedState) -> Bool {
+        allowCharging == other.allowCharging && adapterEnabled == other.adapterEnabled && led == other.led
+    }
+
     /// What the helper falls back to when the app disappears: the adapter is always re-enabled
     /// (never leave a Mac draining on its charger), and charging stays paused only if the user asked
     /// for "keep limit when app is closed".

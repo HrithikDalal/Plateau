@@ -160,3 +160,48 @@ struct RecordSavedTests {
         #expect(!FileManager.default.fileExists(atPath: store.corruptCopyPath))
     }
 }
+
+@Suite("Helper log: a repeating failure doesn't fill it")
+struct RepeatLimiterTests {
+    @Test func identicalLinesAreHeldBackThenCounted() {
+        var r = RepeatLimiter()
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(r.admit("adapter NOT re-enabled", now: t) == "adapter NOT re-enabled")
+        for i in 1...19 { #expect(r.admit("adapter NOT re-enabled", now: t + Double(i) * 15) == nil) }
+        #expect(r.admit("something else", now: t + 290) == "something else", "different lines are never held")
+        #expect(r.admit("adapter NOT re-enabled", now: t + 300) == "adapter NOT re-enabled (repeated 19 more times since it was last logged)")
+        #expect(r.admit("adapter NOT re-enabled", now: t + 315) == nil)
+    }
+
+    @Test func aClockThatStepsBackDoesNotSilenceALine() {
+        var r = RepeatLimiter()
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = r.admit("x", now: t)
+        #expect(r.admit("x", now: t - 60) == "x")
+    }
+
+    /// A rollback that keeps failing on every watchdog tick logs once per 5 minutes, not every 15 s.
+    @Test func aRollbackThatKeepsFailingLogsRarely() {
+        let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
+        let c = ctl(smc, store, logs: logs)
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        c.clock = { now }
+        try? c.apply(AppliedState(adapterEnabled: false))
+        smc.failingKeys = ["CHIE"]
+        for _ in 0...20 { _ = c.rollBack(why: "tick"); now += 15 }   // 0 to 300 s
+        let failures = logs.lines.filter { $0.hasPrefix("adapter NOT re-enabled") }
+        #expect(failures.count == 2, "\(failures)")
+        #expect(failures.last?.contains("repeated 19 more times") == true)
+        smc.failingKeys = []
+        _ = c.rollBack(why: "tick")
+        #expect(c.current.adapterEnabled)
+    }
+
+    /// `holdOnDisconnect` is an instruction: a state that differs only there is already in place.
+    @Test func holdOnDisconnectIsNotAHardwareDifference() {
+        let a = AppliedState(allowCharging: true, adapterEnabled: true, led: .system, holdOnDisconnect: true)
+        #expect(a != .safeDefault && a.sameHardware(as: .safeDefault))
+        #expect(!AppliedState(adapterEnabled: false).sameHardware(as: .safeDefault))
+        #expect(!AppliedState(allowCharging: false).sameHardware(as: .safeDefault))
+    }
+}

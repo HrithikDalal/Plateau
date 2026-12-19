@@ -18,7 +18,12 @@ final class HelperService {
     private(set) var holder: UInt32?
     /// Runs `pmset <-b|-c|-a> lowpowermode <0|1>` and returns its exit status. Injected: tests never reach pmset.
     private let setLowPowerMode: (Bool, PowerSourceScope?) throws -> Int32
-    private let log: (String) -> Void
+    private let sink: (String) -> Void
+    /// The clock for holding back repeated log lines (tests set it).
+    var clock: () -> Date = Date.init
+    private var repeats = RepeatLimiter()
+    /// A fallback that keeps failing would otherwise log every 15 s watchdog tick, and the log isn't rotated.
+    private func log(_ s: String) { if let line = repeats.admit(s, now: clock()) { sink(line) } }
     /// Names another program that may be controlling charging (the other app's app), or nil. While it names
     /// one, the helper changes nothing but defaults: two controllers would fight over the same keys.
     private let otherController: () -> String?
@@ -40,7 +45,7 @@ final class HelperService {
         self.controller = controller
         self.lastContact = now
         self.setLowPowerMode = setLowPowerMode
-        self.log = log
+        self.sink = log
         self.otherController = otherController
         self.pause = pause
     }
@@ -217,7 +222,10 @@ final class HelperService {
         holder = nil
         guard let controller else { return false }
         let fallback = requested.afterDisconnect
-        guard controller.current != fallback, controller.current != controller.policy.permit(fallback).0 else { return false }
+        // Hardware only: `holdOnDisconnect` is an instruction, and comparing it made a no-op rollback
+        // run every tick.
+        guard !controller.current.sameHardware(as: fallback),
+              !controller.current.sameHardware(as: controller.policy.permit(fallback).0) else { return false }
         requested = fallback
         restore(fallback, why: "app heartbeat lost")
         return true
