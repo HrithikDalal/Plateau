@@ -160,3 +160,34 @@ struct ActionMessageTests {
         #expect(model.lastActionMessage == nil && model.lastActionMessageAt == nil)
     }
 }
+
+@Suite("Set limit to the current charge")
+@MainActor
+struct PauseChargingTests {
+    /// UX #8: where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
+    @Test func whereMacOSHoldsTheLimitNothingSavedChanges() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        mac.level.percent = 70
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.confirmLink = { _ in true }
+        let before = model.settings.chargeLimit
+        #expect(model.limitHeldByMacOS && !model.canSetMacOSLimit)
+        model.handle(url: try #require(URL(string: "plateau://pause")))
+        #expect(model.settings.chargeLimit == before)
+        #expect(model.lastActionMessage?.hasPrefix("The limit wasn't changed") == true)
+    }
+
+    @Test func inTheSimulatorItSetsTheLimit() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.simulation = true
+        let p = model.snapshot?.percent ?? 0
+        model.pauseChargingNow()
+        #expect(model.settings.chargeLimit == max(ChargeSettings.limitRange.lowerBound, p))
+    }
+}

@@ -1122,7 +1122,16 @@ final class AppModel {
         controller.startCalibration(now: currentDate(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
     }
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
-    func pauseChargingNow() { if let p = snapshot?.percent { settings.chargeLimit = max(ChargeSettings.limitRange.lowerBound, p) } }
+    /// Sets the charge limit to the current charge (it stays there until changed), through the same path
+    /// as the limit control: macOS's limit where Plateau sets that, never a saved value with no effect.
+    func pauseChargingNow() {
+        guard let p = snapshot?.percent else { return }
+        if limitHeldByMacOS && !canSetMacOSLimit {
+            lastActionMessage = "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery."
+            return
+        }
+        setLimit(max(ChargeSettings.limitRange.lowerBound, p))
+    }
 
     /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
     /// other source's setting (High Power on the charger, say) is the user's. No source: the one in use,
@@ -1235,7 +1244,7 @@ final class AppModel {
         case "discharge": return value.map { "Discharge the battery to \($0)%" }
         case "topup": return "Top up to 100%"
         case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
-        case "pause": return "Pause charging at the current level"
+        case "pause": return "Set the charge limit to the current charge (it stays there until changed)"
         case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
         default: return nil
         }

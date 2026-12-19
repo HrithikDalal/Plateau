@@ -20,7 +20,7 @@ struct SchedulePage: View {
     private var weekdays: Set<Int> { get { _weekdays.wrappedValue } nonmutating set { _weekdays.wrappedValue = newValue } }
 
     // The same words as `ScheduleAction.title`, without the value.
-    private let actionNames = ["Set charge limit", "Calibrate", "Top up to 100%", "Pause charging", "Discharge to", "Turn on Low Power Mode", "Turn off Low Power Mode"]
+    private let actionNames = ["Set charge limit", "Calibrate", "Top up to 100%", "Set limit to the current charge", "Discharge to", "Turn on Low Power Mode", "Turn off Low Power Mode"]
     private let _recentlyDeleted = State<ScheduledTask?>(initialValue: nil)
     /// The last task deleted, offered back with Undo until another is deleted or the page closes.
     private var recentlyDeleted: ScheduledTask? { get { _recentlyDeleted.wrappedValue } nonmutating set { _recentlyDeleted.wrappedValue = newValue } }
