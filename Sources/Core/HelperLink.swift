@@ -43,12 +43,16 @@ public struct HelperLink: Equatable, Sendable {
 
     public init() {}
 
+    /// After a failed request, the status is asked for again at most this often.
+    public static let retryInterval: TimeInterval = 5
+
     /// Whether to ask the helper for its status now. Every 30 s while all is well; after a failed
-    /// request, at every tick, so one dropped reply can't run past the helper's 90 s heartbeat timeout
-    /// (at a 20 s update interval, waiting 30 s more for the poll could, and the charger would come back
-    /// on mid-discharge).
+    /// request, at the next tick at least 5 s on, so one dropped reply can't run past the helper's 90 s
+    /// heartbeat timeout (at a 20 s update interval, waiting 30 s more for the poll could, and the
+    /// charger would come back on mid-discharge). The 5 s keeps a hung helper from collecting a queue of
+    /// requests (each can take 2 s to time out; ticks can come every 2 s, or 0.35 s after a change).
     public func statusPollDue(lastCheck: Date, now: Date) -> Bool {
-        if case .error = connection { return true }
+        if case .error = connection { return now.timeIntervalSince(lastCheck) >= Self.retryInterval }
         return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
     }
 

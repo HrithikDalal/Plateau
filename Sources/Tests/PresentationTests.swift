@@ -72,6 +72,26 @@ struct PresentationTests {
         #expect(model.requested.mode != .discharging || !model.requestedIsTrue)
     }
 
+    @Test func onBatteryTheGaugeLineDoesNotRepeatTheReadout() {
+        let mac = FakeMac()
+        mac.level.percent = 75
+        mac.cablePluggedIn = false
+        let model = start(mac)
+        mac.run(10, model: model)
+        #expect(model.observed == nil, "Plateau's own On battery mode is true here")
+        #expect(model.reasonLineUnderGauge == nil, "the readout already says On battery")
+    }
+
+    @Test func timeToFullShowsWhereNothingHoldsTheLimit() {
+        let mac = FakeMac(policy: .disabled)
+        mac.level.percent = 60
+        mac.charging = true
+        let model = start(mac)               // no macOS limit, no way to pause: the battery charges to 100%
+        mac.run(10, model: model)
+        #expect(!model.canUse("Charge limit") && !model.limitHeldByMacOS)
+        #expect(model.timeToFullMeaningful)
+    }
+
     @Test func plateausOwnModeKeepsItsWords() {
         let mac = FakeMac()
         mac.level.percent = 90

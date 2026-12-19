@@ -107,7 +107,7 @@ command is one you type; I never need your password.
 ```sh
 cd ~/Documents/Skydive/Plateau
 make all                                      # tests pass, 0 warnings
-build/com.plateau.helper --version            # source tree, and "this Mac: <stamp>" (note the stamp)
+build/com.plateau.helper --version            # helper source (older builds: source tree), and "this Mac: <stamp>"
 build/com.plateau.helper --others             # expect: No other-app process found.
 build/com.plateau.helper --record             # expect: outstanding changes: none
 build/com.plateau.helper --read-keys CHIE CHLT  # expect CHIE = 00, CHLT = 50 05 05
@@ -152,7 +152,7 @@ build/com.plateau.helper --version            # "helper source <id>": the same a
 #   for d in Core Hardware Helper; do git rev-parse HEAD:Sources/$d; done | git hash-object --stdin
 # (builds from before 2026-12-20 printed "source tree", the ID of all of Sources)
 shasum -a 256 build/com.plateau.helper        # was a950ed3b…2b68ce7e for the 2026-12-18 run; a later
-#   commit gives a different value (ab64e323… for helper source a00f3936…, at 2394056). Note it and compare below.
+#   commit gives a different value (45fcad61… for helper source d21fb432…, the night's last helper code). Note it and compare below.
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-5
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-5/
 shasum -a 256 /var/tmp/plateau-verify-5/com.plateau.helper   # must match the line above
@@ -452,17 +452,20 @@ reinstall from the latest commit.
   menu bar's time) shows only where the limit in force is 100% or Top up is running. The gauge's line
   is hidden where it only repeats the readout (on battery, battery assisting).
 - A path to the reason: feature badges, the "Monitoring only" banner ("See why in Hardware & Safety")
-  and the popover footer's helper status open Hardware & Safety. Its legend moved above the list, and
+  and the popover footer's helper status open Hardware & Safety (disabled tiles don't yet, and the page
+  doesn't scroll to the row). Its legend moved above the list, and
   "docs/SAFETY.md" became an "Open the Safety Guide" button (when Plateau runs from its build folder).
 - One name per thing: "Battery Settings…" in the popover and on Charge Control; "Undo Plateau's change";
   "Not possible" (control while asleep) and "Not needed here" (stay awake) instead of "No verified way
-  here"; "the simulation" everywhere (no "simulation-only mode", "synthetic"); the banner says macOS's
+  here"; "the simulation" for the mode in the UI ("simulation-only mode" and "synthetic" are gone;
+  "Simulated" stays on badges and "pretend" in sentences, as the user asked); the banner says macOS's
   limit "is set to 80%", true even while the battery is above it; "Label: value" run-ons are sentences.
 - Where things live: the Low Power Mode switch joins its rules in Settings; the simulator is first in
-  Settings; Charge Control's "Indicators" is "Charger light"; empty History charts say so; with no
+  Settings; Charge Control's "Indicators" section is "MagSafe light", its row "Show the limit"; empty
+  History charts say so, and its footer says the simulation's samples are kept in memory only; with no
   reading, the popover shows why ("Battery status unreadable.") instead of "Reading the battery…".
-- Engineer E8: after a failed request, the app asks the helper for its status at the next tick, not
-  after 30 s. At a 20 s update interval the old wait could pass the helper's 90 s timeout and switch the
+- Engineer E8: after a failed request, the app asks the helper for its status at the next tick (at
+  least 5 s apart, so a hung helper can't collect a queue of 2 s requests), not after 30 s. At a 20 s update interval the old wait could pass the helper's 90 s timeout and switch the
   charger back on mid-discharge. The fake helper answers inline, so only the unit test shows the rule;
   the integration test checks the outcome.
 
@@ -478,9 +481,9 @@ reinstall from the latest commit.
   with you on the real screen than from renders.
 - UX 12's stall warning on one page: unchanged; the Calibrate confirmation covers the one-click start.
 
-**Results:** 461 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
-all night's commits are `git log b533317..HEAD` (34 at the last count), nothing pushed. Deliberate breakages: 35 of 35 caught (29 in the first
-pass, after tests were added for the 2 that first survived; 6 in the second). Not broken on purpose:
+**Results:** 464 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
+all night's commits are `git log b533317..HEAD` (34 at the last count), nothing pushed. Deliberate breakages: 38 of 38 caught (29 in the first
+pass, after tests were added for the 2 that first survived; 9 in the second). Not broken on purpose:
 the schedule hint, notification availability, the Calibrate confirmation, the copy and layout changes. The trial recorder ran all night: helper
 PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 80% whenever on the
 charger (macOS reports none on battery).
@@ -544,7 +547,7 @@ kickstart, then change the limit in Plateau. Expect `--macos-limit` to follow wi
 
 **6d. Top up: the first 100% write (10–20 min).** Start Top up and note what `--macos-limit` shows
 (**"100%" or "no limit"**: this settles review item B3 live; Plateau handles both). End Top up: 80%
-comes back. **Stop rule:** if 80% doesn't come back, use **Put back original** or System Settings.
+comes back. **Stop rule:** if 80% doesn't come back, use **Undo Plateau's change** (formerly Put back original) or System Settings.
 
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before

@@ -72,8 +72,8 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
     and ochre while the battery powers the Mac.
 18. Keyboard: Tab moves through controls with a visible focus ring; Space toggles switches.
 19. Keep awake (popover row, or Settings → Keep awake): choose 30 minutes. The row reads "Awake, 30 min
-    left" and counts down with each reading; "Turn off" ends it. In simulation-only mode nothing is held
-    (Settings says so): `pmset -g assertions` must **not** list "Plateau: keep awake".
+    left" and counts down with each reading; "Turn off" ends it. In the simulation nothing is held
+    (Settings says "In the simulation nothing is held"): `pmset -g assertions` must **not** list "Plateau: keep awake".
 20. Settings → Low Power Mode: turn on "Switch it automatically", set On battery to On. Turn the
     simulator's "Charger connected" off: the Overview's Low Power Mode reads On. Turn the charger back
     on (On the charger: Off): it reads Off. Start a discharge: Low Power Mode doesn't change, because
@@ -91,9 +91,11 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 
 23. Quit Plateau and open it **without** `--simulation-only`. Nothing is written in this mode while
     the helper isn't installed. The grey **Monitoring only** banner is at the top. The popover's Charge
-    limit reads "80%" (with "macOS's own limit" under the title) and a **Change** button that opens
-    System Settings → Battery (nothing changes until you change it there). The footer says "No helper".
-    The gauge can't be dragged. Overview says "macOS limit 80%"; Hardware & Safety shows Charge limit
+    limit reads "80%" (with "macOS's own limit" under the title) and a **Battery Settings…** button that
+    opens System Settings → Battery (nothing changes until you change it there). The footer says "No
+    helper", as a link: clicking it opens Hardware & Safety, as do the banner's "See why in Hardware &
+    Safety" and any "Needs helper" badge.
+    The gauge can't be dragged. Overview says "Limit set by macOS"; Hardware & Safety shows Charge limit
     "Held by macOS" and "App build" with a 12-character hash; Charge Control shows Sailing and Heat
     protection as "No verified way here" with their switches off; Calibration shows why it can't start.
     If the battery sits a little below or above 80% while macOS isn't charging, nothing says

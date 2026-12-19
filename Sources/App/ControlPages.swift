@@ -144,8 +144,8 @@ struct ChargeControlPage: View {
                 }
             }
 
-            PageSection(title: "Charger light") {
-                SettingRow(title: "MagSafe light", detail: "Shows the limit: green at the limit, orange while charging or discharging. Off until the light's values are checked on this Mac.",
+            PageSection(title: "MagSafe light") {
+                SettingRow(title: "Show the limit", detail: "Shows the limit on the light: green at the limit, orange while charging or discharging. Off until the light's values are checked on this Mac.",
                            feature: f("MagSafe LED")) {
                     Toggle("MagSafe light", isOn: Binding(get: { model.shownOn(model.settings.magsafeIndicatesLimit, feature: "MagSafe LED") },
                                                           set: { model.settings.magsafeIndicatesLimit = $0 }))

@@ -395,7 +395,7 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | Also remove the logs | `sudo scripts/uninstall-helper.sh --purge-logs` |
 | Also remove app data | `sudo scripts/uninstall-helper.sh --user-data` |
 | Remove the app | Quit it, delete `build/Plateau.app` (or wherever you copied it) |
-| Put macOS's Charge Limit back as it was | **Put back original** in Charge Control, or `--reset` (above). Or set it by hand in System Settings → Battery |
+| Put macOS's Charge Limit back as it was | **Undo Plateau's change** in Charge Control (formerly Put back original), or `--reset` (above). Or set it by hand in System Settings → Battery |
 | Last resort | Restart the Mac. With the helper installed, its startup rollback runs; without it, SMC behaviour after reboot is firmware-defined (unverified). |
 
 ## 6. What was and wasn't run during development

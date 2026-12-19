@@ -22,6 +22,10 @@ for this code, not copied).
   - Charts have a name and a summary: first and last value, lowest, highest, limit or threshold.
   - Page and section titles are headings, for the heading rotor.
   - Settings rows read title, badge and explanation as one; the control stays separate.
+  - A feature badge is a button: it reads its words ("Needs helper"), with the feature's explanation and
+    "Opens Hardware & Safety" as its hint. The popover footer's helper status reads the full status
+    ("Helper not installed") with the same hint. The banner's "See why in Hardware & Safety" is its own
+    button inside the banner.
   - History's Hour/Day/Week group is named "Time range", with the selected one marked.
   - Icons that only decorate are hidden: chips, notices, banners, warnings, keep awake.
 - **Gauge**: VoiceOver's increment and decrement move the limit within what can be set now. Its hint

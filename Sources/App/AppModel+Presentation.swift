@@ -48,8 +48,12 @@ extension AppModel {
     /// The status chip's words when it's enforced (otherwise the chip says "Not enforced").
     var statusTitle: String { observed?.title ?? displayMode.displayTitle }
 
-    /// macOS's time to 100% means something only when the battery is headed there.
-    var timeToFullMeaningful: Bool { limitInForce >= 100 || requested.mode == .topUp }
+    /// macOS's time to 100% means something only when the battery is headed there: no lower limit,
+    /// Top up, calibration's charge, or a limit nothing holds (the battery charges past it).
+    var timeToFullMeaningful: Bool {
+        limitInForce >= 100 || requested.mode == .topUp || requested.mode == .calibrating
+            || !(canUse("Charge limit") || limitHeldByMacOS)
+    }
 
     /// The mode to show: Plateau's when it's enforced and true, otherwise what the battery is physically doing.
     var displayMode: ControlMode {
@@ -70,8 +74,10 @@ extension AppModel {
 
     /// The reason line, unless it would only repeat the readout above it (on battery, or the battery
     /// helping a weak charger: the readout already says so, and the limit has nothing to add).
+    /// Plateau's own "On battery" mode counts too: it's true on battery, so `observed` is nil there.
     var reasonLineUnderGauge: String? {
-        observed == .onBattery || observed == .batteryAssisting ? nil : reasonLine
+        if physical?.pluggedIn == false || observed == .batteryAssisting { return nil }
+        return reasonLine
     }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.

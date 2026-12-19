@@ -59,7 +59,8 @@ struct HelperLinkTests {
         #expect(!link.statusPollDue(lastCheck: t0, now: t0 + 20), "all well: every 30 s")
         #expect(link.statusPollDue(lastCheck: t0, now: t0 + 31))
         link.absorbFailure("no answer", notInstalled: false)
-        #expect(link.statusPollDue(lastCheck: t0 + 20, now: t0 + 21), "after a failure: at the next tick")
+        #expect(link.statusPollDue(lastCheck: t0 + 20, now: t0 + 25), "after a failure: at the next tick 5 s on")
+        #expect(!link.statusPollDue(lastCheck: t0 + 20, now: t0 + 22), "not faster: a hung helper would collect a queue")
     }
 
     @Test func heldOffOnlyWhenTheHelperConfirmsIt() {
@@ -654,6 +655,18 @@ struct AppHelperWiringTests {
         #expect(model.helper == .connected)
         #expect(model.controller.manualDischargeTarget == 77)
         #expect(mac.chargerOff && mac.watchdogActions.isEmpty)
+    }
+
+    @Test func aHelperDownForMinutesIsAskedAtMostEveryFiveSeconds() {
+        let mac = FakeMac()
+        let model = start(mac)
+        mac.helperDown = true
+        mac.run(5, every: 1, model: model)          // the first failure
+        let before = mac.sent.filter { $0 == .status }.count
+        mac.run(300, every: 1, model: model)        // ticks every second for five minutes
+        let polls = mac.sent.filter { $0 == .status }.count - before
+        #expect(polls <= 61 && polls >= 55, "\(polls) status requests in 300 s")
+        #expect(model.helper != .connected)
     }
 
     /// At a 20 s update interval, one failed request at any point in the cycle is made up before the

@@ -83,6 +83,11 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-on-battery-dark", to: url, dark: true)
         model.popoverLayout = PopoverLayout()
 
+        // No reading at all (the battery can't be read): the popover says why instead of "Reading the battery…".
+        model.snapshot = nil
+        model.notices = ["Battery status unreadable."]
+        render(PopoverView(), model: model, width: 348, name: "popover-unreadable", to: url)
+
         model.sim = SimulatedBattery(charge: 93, pluggedIn: true, temperatureC: 31)
         model.controller = ChargeController()
         model.tick(advanceSimulation: false)

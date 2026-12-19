@@ -288,7 +288,9 @@ struct HistoryPage: View {
                 .accessibilityValue(Spoken.chart("Maximum capacity", span: span, values: health.map { ($0 * 10).rounded() / 10 }, unit: "percent"))
                 .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
             }
-            Text("\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
+            Text(model.simulation
+                 ? "\(model.history.samples.count) pretend samples, kept in memory only: the simulation saves nothing."
+                 : "\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
                 .font(TypeScale.footnote).foregroundStyle(Theme.muted)
         }
     }
