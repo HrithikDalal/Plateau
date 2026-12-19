@@ -479,7 +479,7 @@ reinstall from the latest commit.
 - UX 12's stall warning on one page: unchanged; the Calibrate confirmation covers the one-click start.
 
 **Results:** 461 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
-35 commits after the review commit, nothing pushed. Deliberate breakages: 35 of 35 caught (29 in the first
+all night's commits are `git log b533317..HEAD` (34 at the last count), nothing pushed. Deliberate breakages: 35 of 35 caught (29 in the first
 pass, after tests were added for the 2 that first survived; 6 in the second). Not broken on purpose:
 the schedule hint, notification availability, the Calibrate confirmation, the copy and layout changes. The trial recorder ran all night: helper
 PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 80% whenever on the
