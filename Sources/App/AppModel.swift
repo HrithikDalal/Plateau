@@ -48,10 +48,11 @@ final class AppModel {
     var probe: HardwareProbe = .none
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit?
-    /// True while on battery, when `systemLimit` is the last reading taken on the charger. macOS reports
-    /// its Charge Limit only while the charger is connected: on battery `pmset -g battlimit` says "No
-    /// battery level limits set" although the limit is still set (seen on this Mac on 2026-12-19: none
-    /// from 00:40 on battery, 80% again as soon as the charger went back in).
+    /// True while on battery, when `systemLimit` is the last reading taken on the charger. macOS doesn't
+    /// always report its Charge Limit on battery: `pmset -g battlimit` can say "No battery level limits
+    /// set" although the limit is still set. Seen on this Mac on 2026-12-19: silent from 00:40 to 20:20
+    /// after a night unplugged and asleep, 80% again as soon as the charger went in. Unplugged while
+    /// awake at 20:58 the same day, it kept reporting 80%. What starts the silence isn't known.
     private(set) var macOSLimitFromLastCharge = false
     /// Renderer-only: the macOS limit to pretend with `previewProbe`.
     var previewMacOSLimit: Int?
@@ -461,7 +462,7 @@ final class AppModel {
         }
     }
 
-    static let limitNotReportedOnBattery = "macOS reports its Charge Limit only while the charger is connected"
+    static let limitNotReportedOnBattery = "macOS isn't reporting its Charge Limit on battery right now"
 
     /// "No limit" on battery is macOS saying nothing, not a limit switched off. Keep the last reading
     /// taken on the charger, and let a limit Plateau sent wait for the charger instead of failing.
@@ -506,7 +507,7 @@ final class AppModel {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false))
         }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
-            n.append("macOS will show the \(a.value)% Charge Limit once the charger is connected: it reports its limit only on the charger.")
+            n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau will check for the \(a.value)% once the charger is connected.")
         } else if let a = macOSLimitAwaitingNextPercent {
             n.append("macOS switches to the \(a.value)% Charge Limit when the battery's percentage next changes: it doesn't change the limit mid-charge. Until then it keeps \(Self.shown(macOSLimit)).")
         }

@@ -271,18 +271,22 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
 - Goal (user, 2026-12-19): a local app for this Mac, maybe shared with friends. No selling, no
   open-sourcing, no Xcode for now.
 
-### macOS's limit isn't reported on battery (found and fixed 2026-12-19, app only)
+### macOS's limit can go unreported on battery (found and fixed 2026-12-19, app only)
 - Seen in the trial recorder: on battery `pmset -g battlimit` says "No battery level limits set" (from
   00:40 on 2026-12-19). The charger went back in at about 20:20 and it reported `manualChargeLimit`,
-  80% straight away. The limit was never off; macOS only reports it on the charger.
+  80% straight away. The limit was never off. But unplugged while awake at 20:58 the same day, macOS
+  kept reporting 80% for the 4 minutes watched. The silent stretch followed a night unplugged and
+  asleep (last reading on the charger 22:21, next 00:40); whether the sleep, the unplug or something
+  else starts it isn't known.
 - Plateau read that silence as "no limit": on battery it would have said "macOS isn't limiting the
   charge", planned around 100%, and reported a limit sent on battery as failed.
 - Fix (`AppModel.absorbSystemLimit`): on battery a "no limit" reading keeps the last reading (shown as
   "from the last charge" internally, `macOSLimitFromLastCharge`); started on battery with nothing read
-  yet, it says macOS reports the limit only on the charger. A limit sent on battery waits for the
+  yet, it says macOS isn't reporting its limit on battery right now. A limit sent while it's silent
+  waits for the
   charger (no failure, a notice says so), and its grace and cap restart when the charger is back. The
   limit is now read after the battery on each tick. Tests: the fake Mac now reports nothing on battery
-  like this Mac; 6 new tests; 357 pass, 0 warnings, strict concurrency 0. Deliberate breakages: 9 of 9
+  like this Mac; 7 new tests (one with macOS still reporting on battery); 358 pass, 0 warnings, strict concurrency 0. Deliberate breakages: 9 of 9
   caught (two others showed a check that could never decide anything, so it was removed).
 - Not changed (helper, after the trial): the helper's own `--macos-limit` prints "macOS isn't limiting
   the charge" on battery too. `--verify-macos-limit` already needs the charger on every reading.
