@@ -18,6 +18,8 @@ struct AppHooks {
     var scanOtherApps: (() -> OtherBatteryApps)? = nil
     /// Replaces macOS's login items. Nil: launch at login is unavailable in this test.
     var loginItem: LoginItemControl? = nil
+    /// Receives notifications instead of macOS. Nil: nothing is posted in this test.
+    var notifier: NotificationPort? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -153,6 +155,7 @@ final class AppModel {
     var settings = ChargeSettings() { didSet { if settings != oldValue { save(); scheduleReevaluate() } } }
     var catchUpMissed = false { didSet { save() } }
     var lowPowerRules = LowPowerRules() { didSet { if lowPowerRules != oldValue { save() } } }
+    var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
     var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
     var updateInterval: Double = 5 { didSet { save(); restartTimer() } }
@@ -168,6 +171,7 @@ final class AppModel {
             // isn't continued on the synthetic battery). A real lift of macOS's limit stays on record:
             // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
             // a relaunch keeps what was running.
+            lastNotificationState = nil   // the other side's state is not a transition to post
             if !isLoading {
                 controller.stopDischarge()
                 controller.stopTopUp()
@@ -207,6 +211,13 @@ final class AppModel {
     private let defaults: StateStore?
     private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
     private let hooks: AppHooks?
+    /// Nil while rendering screenshots and in tests that don't supply one: nothing is posted then.
+    private let notifier: NotificationPort?
+    private var notificationPlanner = NotificationPlanner()
+    private var lastNotificationState: NotificationState?
+    /// The helper answered at least once since launch; only then can contact be "lost".
+    private var helperWasConnected = false
+    private var helperUnreachableSince: Date?
 
     /// Where saved state lives. Tests pass a temporary suite and folder, never the real ones.
     struct Storage {
@@ -221,6 +232,8 @@ final class AppModel {
         self.launchMode = launchMode
         self.hooks = hooks
         self.storageOverride = storage
+        // The real notification centre only in the real app: renders don't persist, tests pass hooks.
+        self.notifier = hooks?.notifier ?? ((hooks == nil && storage == nil && persist) ? SystemNotificationPort() : nil)
         if let storage {
             self.defaults = storage.defaults
         } else {
@@ -392,8 +405,81 @@ final class AppModel {
         }
         let neededFeature = out.adapterEnabled ? "Charge limit" : "Discharge / automatic discharge"
         updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && isUsable(neededFeature))
+        updateNotifications(s, out: out, now: now)
         if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
         runSchedule(now: now)
+    }
+
+    // MARK: Notifications
+
+    /// Compares this reading with the last and posts what changed (planner: `Notifications.swift`).
+    private func updateNotifications(_ s: BatterySnapshot, out: ControlOutput, now: Date) {
+        let state = NotificationState(
+            mode: out.mode, percent: s.percent, chargeLimit: limitInForce,
+            dischargeTarget: controller.manualDischargeTarget,
+            lastCalibrationCompleted: controller.lastCalibrationCompleted,
+            helperProblem: simulation ? nil : helperProblem(now: now),
+            limitEnforced: simulation || macOSPausesCharging(at: s.percent) || (canPauseCharging && isEnforced))
+        defer { lastNotificationState = state }
+        guard let notifier else { return }
+        let before = notificationPlanner
+        for note in notificationPlanner.plan(previous: lastNotificationState, current: state, settings: notificationSettings,
+                                             isSimulation: simulation, now: now) {
+            notifier.post(note)
+        }
+        if notificationPlanner != before { save() }
+    }
+
+    /// What is wrong with the helper, as far as a notification goes. Contact counts as lost only after
+    /// the helper answered once this session and has then been unreachable for a minute: one dropped
+    /// reply, or a helper that was never installed, isn't news.
+    func helperProblem(now: Date) -> HelperProblem? {
+        switch helper {
+        case .connected:
+            helperWasConnected = true
+            helperUnreachableSince = nil
+            return nil
+        case .incompatible:
+            helperUnreachableSince = nil
+            return .protocolMismatch
+        case .error, .notInstalled:
+            guard helperWasConnected else { return nil }
+            let since = helperUnreachableSince ?? now
+            helperUnreachableSince = since
+            return now.timeIntervalSince(since) >= Self.helperLostAfter ? .lostContact : nil
+        }
+    }
+    static let helperLostAfter: TimeInterval = 60
+
+    /// Whether macOS lets Plateau post (nil: not asked yet, or not known).
+    private(set) var notificationPermission: Bool?
+    /// False while rendering screenshots and in tests without a port.
+    var canPostNotifications: Bool { notifier != nil }
+
+    func refreshNotificationPermission() {
+        guard notifier is SystemNotificationPort else { return }
+        NotificationPermissionRelay.model = self
+        SystemNotificationPort.permission { allowed in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { NotificationPermissionRelay.deliver(allowed) }
+            }
+        }
+    }
+
+    /// Hands the permission back to whichever model asked (the app has one), without capturing it
+    /// in the notification centre's background callback.
+    @MainActor enum NotificationPermissionRelay {
+        static weak var model: AppModel?
+        static func deliver(_ allowed: Bool?) { model?.notificationPermission = allowed }
+    }
+
+    /// Posts a sample, which also makes macOS ask for permission the first time.
+    func sendTestNotification() {
+        notifier?.post(PlateauNotification(kind: .limitReached, title: "Plateau",
+                                           body: "Notifications from Plateau look like this."))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            MainActor.assumeIsolated { self?.refreshNotificationPermission() }
+        }
     }
 
     /// Re-reads macOS's charge limit at most once a minute. Read-only (`pmset -g battlimit`).
@@ -1114,6 +1200,8 @@ final class AppModel {
         var lowPowerRules: LowPowerRules
         /// Optional so state saved by an older Plateau still loads.
         var lastReportedLimit: ReportedLimit?
+        var notificationSettings: NotificationSettings?
+        var notificationPlanner: NotificationPlanner?
     }
 
     private var historyURL: URL? {
@@ -1146,6 +1234,8 @@ final class AppModel {
             simSpeed = s.simSpeed
             lowPowerRules = s.lowPowerRules
             lastReportedLimit = s.lastReportedLimit
+            notificationSettings = s.notificationSettings ?? NotificationSettings()
+            notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
             history = h
@@ -1158,7 +1248,8 @@ final class AppModel {
                        updateInterval: updateInterval,
                        showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,
                        menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,
-                       lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit)
+                       lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit,
+                       notificationSettings: notificationSettings, notificationPlanner: notificationPlanner)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
 
@@ -1212,6 +1303,8 @@ extension AppModel.Stored {
         simSpeed = field(.simSpeed, 60.0)
         lowPowerRules = field(.lowPowerRules, LowPowerRules())
         lastReportedLimit = (try? c.decodeIfPresent(AppModel.ReportedLimit.self, forKey: .lastReportedLimit)) ?? nil
+        notificationSettings = (try? c.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings)) ?? nil
+        notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
     }
 }
 

@@ -417,6 +417,15 @@ struct SettingsPage: View {
         return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
     }
 
+    private var notificationPermissionDetail: String {
+        guard model.canPostNotifications else { return "Not in this window: screenshots and tests post nothing." }
+        switch model.notificationPermission {
+        case nil: return "Not asked yet. macOS asks the first time Plateau has something to tell you, or when you send a test."
+        case true?: return "Allowed. Change how they look in System Settings → Notifications → Plateau."
+        case false?: return "Turned off in System Settings → Notifications → Plateau, so nothing is shown."
+        }
+    }
+
     private var loginDetail: String {
         switch model.loginItemState {
         case .needsApproval:
@@ -475,6 +484,27 @@ struct SettingsPage: View {
                     PopoverSectionRow(entry: entry)
                 }
             }
+
+            PageSection(title: "Notifications") {
+                SettingRow(title: "Permission", detail: notificationPermissionDetail) {
+                    Button("Send a test") { model.sendTestNotification() }
+                        .disabled(!model.canPostNotifications)
+                }
+                ForEach(NotificationKind.allCases, id: \.self) { kind in
+                    Hairline()
+                    SettingRow(title: kind.title, detail: kind.detail) {
+                        Toggle(kind.title, isOn: Binding(get: { model.notificationSettings.isOn(kind) },
+                                                         set: { model.notificationSettings.set(kind, on: $0) }))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                }
+                Hairline()
+                SettingRow(title: "In the simulator too", detail: "Off: the simulator's pretend events only show on screen.") {
+                    Toggle("Notify in the simulator", isOn: $model.notificationSettings.notifyInSimulation)
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+            .onAppear { model.refreshNotificationPermission() }
 
             PageSection(title: "Keep awake") {
                 SettingRow(title: "Keep the Mac awake",
