@@ -498,7 +498,8 @@ struct SettingsPage: View {
                            : "The charge, the status and any warnings always show at the top.") {
                     Segmented(options: PopoverLayout.Preset.allCases.map { ($0.title, Optional($0)) },
                               selection: Binding(get: { model.popoverLayout.preset },
-                                                 set: { if let p = $0 { model.popoverLayout.apply(p) } }))
+                                                 set: { if let p = $0 { model.popoverLayout.apply(p) } }),
+                              label: "Popover layout")
                 }
                 ForEach(model.popoverLayout.entries, id: \.section) { entry in
                     Hairline()
@@ -558,16 +559,18 @@ struct SettingsPage: View {
                 if model.lowPowerRules.enabled {
                     Hairline()
                     SettingRow(title: "On the charger", detail: "When you plug in.") {
-                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onCharger)
+                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onCharger,
+                                  label: "Low Power Mode on the charger")
                     }
                     Hairline()
                     SettingRow(title: "On battery", detail: "When you unplug.") {
-                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onBattery)
+                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onBattery,
+                                  label: "Low Power Mode on battery")
                     }
                     Hairline()
                     SettingRow(title: "Turn it on at low battery", detail: "On battery, at or below this level.") {
                         Segmented(options: [("Never", nil), ("10%", 10), ("20%", 20), ("30%", 30)] as [(String, Int?)],
-                                  selection: $model.lowPowerRules.lowPercent)
+                                  selection: $model.lowPowerRules.lowPercent, label: "Low Power Mode at low battery")
                     }
                 }
             }
@@ -581,7 +584,7 @@ struct SettingsPage: View {
                 if model.simulation {
                     Hairline()
                     SettingRow(title: "Speed", detail: "Simulated seconds per real second.") {
-                        Segmented(options: [("1×", 1.0), ("60×", 60.0), ("600×", 600.0)], selection: $model.simSpeed)
+                        Segmented(options: [("1×", 1.0), ("60×", 60.0), ("600×", 600.0)], selection: $model.simSpeed, label: "Simulator speed")
                     }
                     Hairline()
                     SettingRow(title: "Charger connected", detail: "Plug or unplug the pretend charger.") {
@@ -589,7 +592,8 @@ struct SettingsPage: View {
                     }
                     Hairline()
                     SettingRow(title: "Charger rating", detail: "The pretend Mac draws about 9 W. A 5 W phone charger can't keep up: after a minute Plateau warns that it's too weak.") {
-                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW)
+                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW,
+                                  label: "Simulated charger rating")
                     }
                     Hairline()
                     SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {

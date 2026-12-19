@@ -243,13 +243,18 @@ struct CalibrationPage: View {
                 if state == 2 {
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                 } else {
-                    Text("\(phase.rawValue + 1)").font(TypeScale.smallValue).foregroundStyle(state == 1 ? Theme.dusk : .secondary)
+                    Text("\(phase.rawValue + 1)").font(TypeScale.smallValue)
+                        .foregroundStyle(state == 1 ? AnyShapeStyle(Theme.ink(Theme.dusk)) : AnyShapeStyle(Theme.muted))
                 }
             }
             .frame(width: 32, height: 32)
             Text(phase.title).font(TypeScale.caption.weight(state == 1 ? .semibold : .regular))
-                .foregroundStyle(state == 0 ? .secondary : .primary)
+                .foregroundStyle(state == 0 ? AnyShapeStyle(Theme.muted) : AnyShapeStyle(Color.primary))
                 .multilineTextAlignment(.center).frame(width: 100, height: 32, alignment: .top)
         }
+        // One element per step: "Step 2 of 4, Discharge to low, in progress".
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Spoken.step(phase.rawValue + 1, of: CalibrationRun.Phase.allCases.count - 1, phase.title,
+                                        state: state == 2 ? "done" : state == 1 ? "in progress" : nil))
     }
 }

@@ -70,7 +70,7 @@ struct PlateauGauge: View {
                 } : nil)
             .help(editable ? "Drag along the bar to change the limit (\(range.lowerBound)% to \(range.upperBound)%)" : "")
             .accessibilityElement()
-            .accessibilityLabel("Charge limit")
+            .accessibilityLabel("Charge limit gauge")
             .accessibilityValue("Limit \(shown) percent\(enforced ? "" : ", not enforced"). Battery \(percent) percent.")
             .modifier(AdjustableLimit(enabled: editable, limit: limit, range: range, step: step, onLimitChange: onLimitChange))
             .accessibilityHint(Spoken.gaugeHint(editable: editable, range: range))
@@ -682,5 +682,7 @@ struct KeepAwakeMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "Simulation-only mode: nothing is held")
+        .accessibilityLabel("Keep awake")
+        .accessibilityValue(control.status(now: model.snapshot?.timestamp ?? Date()))
     }
 }
