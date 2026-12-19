@@ -261,7 +261,9 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   watch, which can't decide anything (the battery never reads above 100%). Two others survived at first
   and their tests were strengthened: charging *at* the limit for minutes, and Top up while Plateau's
   reading of macOS's limit is stale. The right-click menu's AppKit part (event monitor, menu drawing)
-  has no unit tests; only its list of actions does: check it by hand.
+  has no unit tests; only its list of actions does. **Hand check 2026-12-19 19:52 (build `2f27135`): the
+  user reports a left click opens the popover and a right click opens the menu.** Open at login not
+  flipped.
 - Open item: `writingToAVanishedPeerFailsInsteadOfKillingTheProcess` (socket test) failed once in nine
   runs; unexplained.
 - Repo: pushed to the private GitHub repo `HrithikDalal/Plateau` on 2026-12-18 at the user's request.
