@@ -236,8 +236,10 @@ struct HelperReviewFixTests {
         let ctl = SMCController(smc: smc, probe: probe, policy: WritePolicy(adapterControl: true), policyNote: "test",
                                 store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false),
                                 batteryPercent: { 80 })
+        smc.unreadableKeys = ["CHIE"]             // still can't be read at rollback time
         ctl.rollBack(why: "startup")
         #expect(ctl.outstandingChanges == ["adapter"], "CHIE exists, so the record stays for the next try")
+        smc.unreadableKeys = []
         smc.keys["CHIE"] = nil                    // now truly missing
         ctl.rollBack(why: "startup")
         #expect(!ctl.hasOutstandingChanges)

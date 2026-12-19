@@ -182,8 +182,10 @@ struct AdapterVerification {
             report.outcome = .restoreFailed(report.restoredReadBack)
             return report
         }
-        ctl.confirmRestored("adapter")   // read back at the default, so the record can go
         env.log("  restored: \(key) reads \(hex(onBytes)) again")
+        if !ctl.confirmRestored("adapter") {   // read back at the default, so the record can go
+            env.log("  NOTE: the charger is back on, but the rollback record couldn't be cleared: run --reset to clear it.")
+        }
         if let stopped {
             report.outcome = .interrupted(stopped)
             return report

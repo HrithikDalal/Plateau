@@ -185,7 +185,7 @@ struct RollbackRecordVersionTests {
         let ctl = controller(smc, store)
         #expect(ctl.recordWasUnreadable && !ctl.current.adapterEnabled, "taken to mean the charger may be off")
         let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
-        #expect(restored.first?.hasPrefix("rollback record unreadable") == true)
+        #expect(restored.contains { $0.hasPrefix("rollback record unreadable (a copy is kept at") })
         #expect(String(data: FileManager.default.contents(atPath: store.corruptCopyPath) ?? Data(), encoding: .utf8) == "garbage")
         #expect(!ctl.hasOutstandingChanges && smc.keys["CHIE"]!.bytes == [0x00])
     }

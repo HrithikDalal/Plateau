@@ -408,8 +408,9 @@ final class SMCController {
         }
     }
 
-    private func writeAdapter(enabled: Bool) throws {
-        guard let m = probe.adapterControl else { throw HelperError.unsupported("No adapter-control key on this Mac") }
+    /// `using` names a key found by a fresh probe; only a rollback passes one, and only to switch on.
+    private func writeAdapter(enabled: Bool, using method: AdapterControlMethod? = nil) throws {
+        guard let m = method ?? probe.adapterControl else { throw HelperError.unsupported("No adapter-control key on this Mac") }
         if !enabled {
             let p = batteryPercent()
             guard let p, p > HelperIPC.adapterOffFloorPercent else { throw HelperError.belowFloor(p) }
@@ -420,8 +421,8 @@ final class SMCController {
         if enabled { try? record("adapter", dirty: false) }
     }
 
-    private func writeInhibit(_ inhibit: Bool) throws {
-        guard let m = probe.chargeInhibit else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
+    private func writeInhibit(_ inhibit: Bool, using method: ChargeInhibitMethod? = nil) throws {
+        guard let m = method ?? probe.chargeInhibit else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
         if inhibit { try record("inhibit", dirty: true) }
         switch m {
         case .chte:
@@ -588,12 +589,31 @@ final class SMCController {
 
     /// Re-enables the adapter if the battery has reached the floor. Returns true if it acted.
     @discardableResult
-    func enforceFloor() -> Bool {
-        guard !current.adapterEnabled else { return false }
+    func enforceFloor(now: Date = Date()) -> Bool {
+        guard !current.adapterEnabled else { floorFailures = 0; return false }
         if let p = batteryPercent(), p > HelperIPC.adapterOffFloorPercent { return false }
-        if (try? writeAdapter(enabled: true)) != nil { current.adapterEnabled = true; return true }
-        return false
+        do {
+            try writeAdapter(enabled: true)
+        } catch {
+            floorFailures += 1
+            // The watchdog retries every 15 s: log the first failure, then at most every 5 minutes.
+            if floorFailures == 1 || lastFloorFailureLog.map({ now.timeIntervalSince($0) >= Self.floorFailureLogInterval }) ?? true {
+                log("battery at the floor but the charger could NOT be re-enabled (try \(floorFailures)): \(error). Retrying every watchdog tick.")
+                lastFloorFailureLog = now
+            }
+            return false
+        }
+        if floorFailures > 0 { log("charger re-enabled at the floor after \(floorFailures) failed tries") }
+        floorFailures = 0
+        lastFloorFailureLog = nil
+        current.adapterEnabled = true
+        return true
     }
+
+    /// Failed floor re-enables since the last success, and when one was last logged.
+    private(set) var floorFailures = 0
+    private var lastFloorFailureLog: Date?
+    static let floorFailureLogInterval: TimeInterval = 300
 
     /// Before system sleep: never leave the Mac draining on its charger while nothing can supervise it.
     /// Returns whether the charger is confirmed on afterwards (or had nothing to restore).
@@ -622,7 +642,13 @@ final class SMCController {
         if let m = probe.adapterControl, !dirty.contains("adapter") {
             let key = m == .chie ? SMCKeys.chie : SMCKeys.ch0i
             let on = SMCKeys.adapterBytes(enabled: true, method: m)
-            if let got = try? smc.read(key).bytes, got != on {
+            let got: [UInt8]
+            do { got = try smc.read(key).bytes }
+            catch {
+                found.append("\(key) couldn't be read (\(error)), so whether another app changed it can't be told. Plateau won't touch it on its own; check it with --status, and see docs/SAFETY.md §5.")
+                return found
+            }
+            if got != on {
                 found.append("\(key) reads \(got.map { String(format: "%02x", $0) }.joined(separator: " ")), not its default \(on.map { String(format: "%02x", $0) }.joined(separator: " ")), and the rollback record lists no change: Plateau won't touch it on its own. Check that no other battery app is running; to restore it see docs/SAFETY.md §5.")
             }
         }
@@ -644,9 +670,7 @@ final class SMCController {
         // may have cleared the record between this one's recording a change and making it.
         let heldOff = (adapter: !current.adapterEnabled, inhibit: !current.allowCharging)
         reload()   // another process (e.g. --verify-*) may have recorded changes
-        if recordWasUnreadable {
-            restored.append("rollback record unreadable (a copy is kept at \(store.corruptCopyPath)): charger defaults restored; if Plateau had changed macOS's Charge Limit, check it in System Settings")
-        }
+        let recordWasCorrupt = recordWasUnreadable
         var dirty = state.dirty
         if heldOff.adapter && probe.adapterControl != nil { dirty.insert("adapter") }
         if heldOff.inhibit && probe.chargeInhibit != nil { dirty.insert("inhibit") }
@@ -658,13 +682,30 @@ final class SMCController {
                                    ("inhibit", probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]),
                                    ("led", probe.magsafeLED, [SMCKeys.aclc])] where dirty.contains(m) && !present {
             guard definitelyAbsent(keys) else {
-                log("\(m) is recorded as changed but its key couldn't be read just now: left on record for the next try")
                 dirty.remove(m)
+                // The key couldn't be read when the helper started. Probe again: if it reads now, restore
+                // through it (only ever towards the default: this path never switches anything off).
+                let fresh = HardwareProber.examine(smc: smc).probe
+                do {
+                    if m == "adapter", let fm = fresh.adapterControl {
+                        try writeAdapter(enabled: true, using: fm); restored.append("adapter re-enabled (key found on a fresh probe)"); continue
+                    }
+                    if m == "inhibit", let fm = fresh.chargeInhibit {
+                        try writeInhibit(false, using: fm); restored.append("charging allowed (key found on a fresh probe)"); continue
+                    }
+                } catch {
+                    log("\(m) found on a fresh probe but NOT restored: \(error). Left on record for the next try")
+                    continue
+                }
+                log("\(m) is recorded as changed but its key couldn't be read just now: left on record for the next try")
                 continue
             }
-            try? record(m, dirty: false)
             dirty.remove(m)
-            restored.append("\(m): no such key on this Mac, record cleared")
+            if (try? record(m, dirty: false)) != nil {
+                restored.append("\(m): no such key on this Mac, record cleared")
+            } else {
+                log("\(m): no such key on this Mac, but the record couldn't be saved: still listed")
+            }
         }
         var stillOff = (adapter: false, inhibit: false)
         if dirty.contains("adapter") {
@@ -685,6 +726,11 @@ final class SMCController {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)
         }
         reload()
+        if recordWasCorrupt {
+            let copy = FileManager.default.fileExists(atPath: store.corruptCopyPath)
+                ? "a copy is kept at \(store.corruptCopyPath)" : "no copy of it could be kept"
+            restored.append("rollback record unreadable (\(copy)): charger defaults restored; if Plateau had changed macOS's Charge Limit, check it in System Settings")
+        }
         current = Self.derive(from: state, previous: current)
         // A restore that failed keeps counting as "off" here even if the record no longer lists it
         // (cleared by another process), so every later rollback, floor check and sleep tries again.
@@ -695,7 +741,9 @@ final class SMCController {
         return restored
     }
 
-    private func log(_ s: String) { fputs("[plateau-helper] \(s)\n", stderr) }
+    /// Where the controller's own log lines go (stderr, so the launchd log, by default; tests capture them).
+    var logSink: (String) -> Void = { fputs("[plateau-helper] \($0)\n", stderr) }
+    private func log(_ s: String) { logSink(s) }
 
     /// True if the on-disk record lists any mechanism Plateau changed and hasn't restored.
     var hasOutstandingChanges: Bool { !store.read().state.dirty.isEmpty }
@@ -703,10 +751,13 @@ final class SMCController {
     /// The mechanisms the on-disk record still lists.
     var outstandingChanges: [String] { store.read().state.dirty.sorted() }
 
-    /// Clears a mechanism's record once its key has been read back at the default value.
-    func confirmRestored(_ m: String) {
-        try? record(m, dirty: false)
+    /// Clears a mechanism's record once its key has been read back at the default value. Returns
+    /// false if the record couldn't be saved (it then stays listed, and the next rollback clears it).
+    @discardableResult
+    func confirmRestored(_ m: String) -> Bool {
+        let saved = (try? record(m, dirty: false)) != nil
         current = Self.derive(from: state, previous: current)
+        return saved
     }
 
     /// Used by --verify-*: records a mechanism as dirty before a supervised write.

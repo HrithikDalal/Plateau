@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+
+private func batchStore() -> HelperStateStore {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-batch-\(UUID().uuidString)").path
+    var s = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+    s.lockTimeout = 0.5
+    return s
+}
+
+private func ctl(_ smc: FakeSMC, _ store: HelperStateStore, battery: @escaping () -> Int? = { 80 },
+                 logs: LogBox? = nil) -> SMCController {
+    let c = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: WritePolicy(adapterControl: true),
+                          policyNote: "test", store: store, batteryPercent: battery)
+    if let logs { c.logSink = { logs.lines.append($0) } }
+    return c
+}
+
+final class LogBox { var lines: [String] = [] }
+
+private func folder(of store: HelperStateStore) -> String { (store.path as NSString).deletingLastPathComponent }
+
+/// The charger was switched off by one helper run; the next one started while CHIE couldn't be read.
+private func recordedOffThenUnreadableAtStart(_ smc: FakeSMC, _ store: HelperStateStore, logs: LogBox? = nil) throws -> SMCController {
+    try ctl(smc, store).apply(AppliedState(adapterEnabled: false))
+    #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    smc.unreadableKeys = ["CHIE"]
+    let c = ctl(smc, store, logs: logs)
+    #expect(c.probe.adapterControl == nil)
+    return c
+}
+
+@Suite("Helper batch: rollback probes again before giving up")
+struct RollbackReprobeTests {
+    @Test func aKeyThatReadsAgainIsRestoredThroughTheFreshProbe() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore()
+        let c = try recordedOffThenUnreadableAtStart(smc, store)
+        smc.unreadableKeys = []
+        smc.writes = []
+        let restored = c.rollBack(why: "test")
+        #expect(restored.contains("adapter re-enabled (key found on a fresh probe)"))
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && !c.hasOutstandingChanges)
+        #expect(smc.writes.allSatisfy { $0.key == "CHIE" && $0.bytes == [0x00] }, "this path only ever switches on")
+    }
+
+    @Test func aKeyStillUnreadableStaysOnRecordUntouched() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
+        let c = try recordedOffThenUnreadableAtStart(smc, store, logs: logs)
+        smc.writes = []
+        #expect(c.rollBack(why: "test").isEmpty)
+        #expect(smc.writes.isEmpty && c.outstandingChanges == ["adapter"])
+        #expect(logs.lines.contains { $0.contains("couldn't be read just now: left on record") })
+    }
+
+    @Test func aFreshlyFoundKeyThatWontSwitchOnStaysOnRecord() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
+        let c = try recordedOffThenUnreadableAtStart(smc, store, logs: logs)
+        smc.unreadableKeys = []
+        smc.failingKeys = ["CHIE"]
+        #expect(!c.rollBack(why: "test").contains { $0.hasPrefix("adapter re-enabled") })
+        #expect(c.outstandingChanges == ["adapter"] && smc.keys["CHIE"]!.bytes == [0x08])
+        #expect(logs.lines.contains { $0.contains("found on a fresh probe but NOT restored") })
+    }
+}
+
+@Suite("Helper batch: floor failures are logged, not silent")
+struct FloorLoggingTests {
+    @Test func failuresAreLoggedFirstThenEveryFiveMinutesAndRecoveryIsLogged() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
+        var level: Int? = 80
+        let c = ctl(smc, store, battery: { level }, logs: logs)
+        try c.apply(AppliedState(adapterEnabled: false))
+        level = 5
+        smc.failingKeys = ["CHIE"]
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        for i in 0..<20 { #expect(!c.enforceFloor(now: t + Double(i) * 15)) }   // 0…285 s
+        #expect(logs.lines.filter { $0.contains("could NOT be re-enabled") }.count == 1)
+        #expect(!c.enforceFloor(now: t + 300))
+        #expect(logs.lines.filter { $0.contains("could NOT be re-enabled") }.count == 2)
+        #expect(c.floorFailures == 21)
+        smc.failingKeys = []
+        #expect(c.enforceFloor(now: t + 315))
+        #expect(logs.lines.contains("charger re-enabled at the floor after 21 failed tries"))
+        #expect(c.floorFailures == 0 && c.current.adapterEnabled)
+    }
+}
+
+@Suite("Helper batch: an unreadable charger key is reported")
+struct UnreadableChargerKeyTests {
+    @Test func anUnreadableChargerKeyIsReportedAndBlocksAPlainReset() {
+        let smc = FakeSMC.thisMac(); let store = batchStore()
+        let c = ctl(smc, store)
+        smc.failRead = { $0 == "CHIE" }
+        let found = c.unrecordedChanges()
+        #expect(found.count == 1 && found[0].hasPrefix("CHIE couldn't be read"))
+        #expect(HelperExit.reset(outstanding: [], unrecorded: !found.isEmpty) == 4)
+        #expect(smc.writes.isEmpty)
+    }
+}
+
+@Suite("Helper batch: a record is said to be cleared only once it's saved")
+struct RecordSavedTests {
+    @Test func confirmRestoredSaysWhenTheRecordCouldNotBeSaved() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore()
+        let c = ctl(smc, store)
+        try c.recordForVerification("adapter")
+        let dir = folder(of: store)
+        chmod(dir, 0o555)
+        defer { chmod(dir, 0o755) }
+        #expect(!c.confirmRestored("adapter"))
+        #expect(c.outstandingChanges == ["adapter"])
+        chmod(dir, 0o755)
+        #expect(c.confirmRestored("adapter") && c.outstandingChanges.isEmpty)
+    }
+
+    @Test func theCorruptCopyIsMentionedOnlyWhenItExists() throws {
+        let smc = FakeSMC.thisMac(); let store = batchStore()
+        let dir = folder(of: store)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try Data("garbage".utf8).write(to: URL(fileURLWithPath: store.path))
+        let c = ctl(smc, store)
+        chmod(dir, 0o555)   // nothing can be saved, so no copy can be made either
+        defer { chmod(dir, 0o755) }
+        let restored = c.rollBack(why: "test")
+        #expect(restored.contains { $0.hasPrefix("rollback record unreadable (no copy of it could be kept)") })
+        #expect(!FileManager.default.fileExists(atPath: store.corruptCopyPath))
+    }
+}

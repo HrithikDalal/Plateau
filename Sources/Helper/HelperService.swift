@@ -200,7 +200,7 @@ final class HelperService {
     func watchdogTick(now: Date) -> [WatchdogAction] {
         guard let controller else { return [] }
         var acted: [WatchdogAction] = []
-        if controller.enforceFloor() {
+        if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
             acted.append(.floor)
         }
