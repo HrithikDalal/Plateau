@@ -377,7 +377,7 @@ final class AppModel {
     private func helperInstalled() -> Bool { hooks?.helperInstalled() ?? HelperClient.isInstalled() }
 
     /// Refused outside normal mode: simulation-only never reaches the helper, whatever asks.
-    struct NotInNormalMode: Error, CustomStringConvertible { var description: String { "Simulation-only mode: nothing is sent to the helper." } }
+    struct NotInNormalMode: Error, CustomStringConvertible { var description: String { "Nothing is sent to the helper in the simulation." } }
 
     private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
@@ -1049,7 +1049,7 @@ final class AppModel {
     private(set) var loginItemState: LoginItemState = .off
 
     func refreshLoginItem() {
-        loginItemState = loginItem?.state ?? .unavailable("Not in simulation-only mode: it would change a real setting.")
+        loginItemState = loginItem?.state ?? .unavailable("Off in the simulation, because it would change a real setting.")
     }
 
     /// Only ever called from the switch in Settings: it changes the user's login items.

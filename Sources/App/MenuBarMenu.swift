@@ -49,12 +49,12 @@ final class MenuBarMenu: NSObject {
         let menu = NSMenu()
         menu.autoenablesItems = false
         if let s = model.snapshot {
-            let status = NSMenuItem(title: "\(s.percent)%: \(model.reasonLine)", action: nil, keyEquivalent: "")
+            let status = NSMenuItem(title: "\(s.percent)%, \(model.reasonLine.lowercasedFirst)", action: nil, keyEquivalent: "")
             status.isEnabled = false
             menu.addItem(status)
         }
         if model.isPureSimulation {
-            let sim = NSMenuItem(title: "Simulation: no real battery control", action: nil, keyEquivalent: "")
+            let sim = NSMenuItem(title: "Simulation, with no real battery control", action: nil, keyEquivalent: "")
             sim.isEnabled = false
             menu.addItem(sim)
         }

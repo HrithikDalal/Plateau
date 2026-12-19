@@ -203,7 +203,7 @@ struct CalibrationPage: View {
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
                 if run == nil, !model.calibrationBlockers.isEmpty {
-                    NoticeBox(lines: model.calibrationBlockers.map { "Can't start: \($0.prefix(1).lowercased() + $0.dropFirst())." })
+                    NoticeBox(lines: model.calibrationBlockers.map { "Calibration can't start. \($0.hasSuffix(".") ? String($0.dropLast()) : $0)." })
                 }
             }
 

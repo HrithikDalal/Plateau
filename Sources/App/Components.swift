@@ -714,7 +714,7 @@ struct KeepAwakeMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "Simulation-only mode: nothing is held")
+        .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "In the simulation nothing is held")
         .accessibilityLabel("Keep awake")
         .accessibilityValue(control.status(now: model.snapshot?.timestamp ?? Date()))
     }

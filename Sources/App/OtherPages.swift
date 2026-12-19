@@ -82,7 +82,7 @@ struct SchedulePage: View {
                         Text("\(formatDateTime(date)), \(date.formatted(.relative(presentation: .named)))")
                             .font(TypeScale.body).foregroundStyle(Theme.muted)
                         if upcoming.count > 1 {
-                            Text("Then: \(upcoming[1].0.action.title), \(formatDateTime(upcoming[1].1))")
+                            Text("After that, \(upcoming[1].0.action.title.lowercasedFirst), \(formatDateTime(upcoming[1].1))")
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                     }
@@ -438,7 +438,7 @@ struct HardwarePage: View {
     ]
 
     private var legend: some View {
-        Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented: Plateau doesn't do it yet.")
+        Text("Works, Approximate and Held by macOS mean it does its job here. No verified way here means Plateau has no documented, checked way to do it on this Mac, though other software may still manage it. Off until checked (dashed) means it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented means Plateau doesn't do it yet.")
             .font(TypeScale.footnote).foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, Space.xs)
@@ -486,7 +486,7 @@ struct SettingsPage: View {
             PageSection(title: "Simulator") {
                 SettingRow(title: "Use the simulator", detail: model.hardwareAvailable
                            ? "Drive a pretend battery instead of the real one. While it's on, the real battery is left entirely to macOS."
-                           : "Plateau was opened in simulation-only mode, so the real battery is never touched.") {
+                           : "Plateau was opened for the simulation only, so the real battery is never touched.") {
                     Toggle("Use the simulator", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
                 }
                 if model.simulation {
@@ -590,7 +590,7 @@ struct SettingsPage: View {
                 SettingRow(title: "Keep the Mac awake",
                            detail: model.sleepControlIsReal
                            ? "Stops the Mac sleeping when idle, with a standard macOS power assertion (like caffeinate). Closing the lid or choosing Sleep still sleeps it. Ends when the time is up or Plateau quits."
-                           : "Simulation-only mode: nothing is held. This only shows how it works.") {
+                           : "In the simulation nothing is held. This only shows how it works.") {
                     KeepAwakeMenu()
                 }
                 Hairline()

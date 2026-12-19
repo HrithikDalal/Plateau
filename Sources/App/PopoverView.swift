@@ -78,7 +78,7 @@ struct ModeBannerView: View {
         } else if !model.canUse("Charge limit") && !model.canUse("Discharge / automatic discharge") {
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: model.limitHeldByMacOS
-                           ? "macOS's own Charge Limit holds \(model.limitInForce)%. Plateau reads the battery and changes nothing."
+                           ? "macOS's own Charge Limit is set to \(model.limitInForce)%. Plateau reads the battery and changes nothing."
                            : "Plateau reads the battery and changes nothing.",
                        link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil)
         }
