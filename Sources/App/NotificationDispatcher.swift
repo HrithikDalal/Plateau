@@ -1,6 +1,23 @@
 import Foundation
 import UserNotifications
 
+/// Shows Plateau's notifications while Plateau is the active app too. Without a delegate macOS drops
+/// them silently then, which is exactly when someone presses "Send a test" in Settings.
+final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = ForegroundNotificationPresenter()
+
+    /// Installs the presenter. Call once at launch, before anything is posted.
+    static func install() { UNUserNotificationCenter.current().delegate = shared }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(Self.options)
+    }
+
+    /// A banner and a place in Notification Centre; no sound, as when Plateau isn't active.
+    static let options: UNNotificationPresentationOptions = [.banner, .list]
+}
+
 /// Posts through macOS's notification centre. Permission is asked on the first post, not at launch:
 /// someone who never gets a notification is never asked. If it's refused, nothing is posted (and the
 /// Settings page says so).

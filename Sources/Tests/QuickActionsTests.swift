@@ -28,6 +28,36 @@ struct QuickActionsTests {
         #expect(!mac.chargerOff)
     }
 
+    /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
+    @Test func linksPassTheSameChecksAsTheButtons() throws {
+        let (mac, model) = start(policy: WritePolicy())
+        model.confirmLink = { _ in true }
+        model.handle(url: try #require(URL(string: "plateau://discharge/60")))
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(model.lastActionMessage == "Discharge didn't start: off until the charger control has been checked on this Mac.")
+        model.handle(url: try #require(URL(string: "plateau://topup")))
+        #expect(!model.controller.topUpActive)
+        #expect(model.lastActionMessage?.hasPrefix("Top up didn't start: ") == true)
+        model.handle(url: try #require(URL(string: "plateau://calibrate")))
+        #expect(model.controller.calibration == nil)
+        #expect(model.lastActionMessage?.hasPrefix("Calibration didn't start: ") == true)
+        mac.run(10, model: model)
+        #expect(!mac.chargerOff)
+    }
+
+    @Test func aDischargeLinkMayNameATargetBelowTheLimit() throws {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 79)
+        model.confirmLink = { _ in true }
+        #expect(model.dischargeBlocker?.short == "At the limit")
+        model.handle(url: try #require(URL(string: "plateau://discharge/60")))
+        #expect(model.controller.manualDischargeTarget == 60)
+        mac.cablePluggedIn = false
+        model.stopDischarge()
+        mac.run(10, model: model)
+        model.handle(url: try #require(URL(string: "plateau://discharge/50")))
+        #expect(model.controller.manualDischargeTarget == nil, "unplugged: nothing to discharge from")
+    }
+
     @Test func dischargeStartsAndBecomesStop() {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true))
         #expect(model.quickItems.first == AppModel.QuickItem(title: "Discharge to 80%", action: .discharge))

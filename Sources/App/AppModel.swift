@@ -1013,6 +1013,12 @@ final class AppModel {
         if let p = snapshot?.percent, p <= limitInForce { return ("Already at or below the \(limitInForce)% limit", "At the limit") }
         return nil
     }
+    /// Why a discharge link can't start one: the button's reasons, less "at the limit" (a link names
+    /// its own target, which the controller checks against the charge).
+    private var linkDischargeBlocker: String? {
+        guard let b = dischargeBlocker, b.short != "At the limit" else { return nil }
+        return b.full
+    }
     var topUpBlocker: (full: String, short: String)? {
         if !canUse("Top Up") { return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
@@ -1055,7 +1061,7 @@ final class AppModel {
     }
 
     func startCalibration() {
-        if limitHeldByMacOS && !canSetMacOSLimit { lastActionMessage = calibrationBlocker; return }
+        if let why = calibrationBlocker { lastActionMessage = "Calibration didn't start: \(why.lowercasedFirst)."; return }
         controller.startCalibration(now: currentDate(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
     }
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
@@ -1201,8 +1207,15 @@ final class AppModel {
         }
         switch parts[0] {
         case "limit": if let v = value { setLimit(v) }
-        case "discharge": if let v = value { startDischarge(to: v) }
-        case "topup": if !controller.topUpActive { toggleTopUp() }
+        // The same checks as the buttons: a link can't start what the button wouldn't.
+        case "discharge":
+            guard let v = value else { break }
+            if let why = linkDischargeBlocker { lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)."; break }
+            startDischarge(to: v)
+        case "topup":
+            guard !controller.topUpActive else { break }
+            if let why = topUpBlocker?.full { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)."; break }
+            toggleTopUp()
         case "calibrate": startCalibration()
         case "pause": pauseChargingNow()
         case "stop": stopDischarge(); controller.stopTopUp(); stopCalibration()
@@ -1380,4 +1393,9 @@ struct LossyArray<Element: Decodable>: Decodable {
 private struct MainActorCallback: @unchecked Sendable {
     let call: @MainActor (Result<HelperResponse, Error>) -> Void
     init(_ call: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) { self.call = call }
+}
+
+extension String {
+    /// The string with its first letter in lower case, to follow a colon mid-sentence.
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }

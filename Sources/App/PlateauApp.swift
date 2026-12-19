@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        ForegroundNotificationPresenter.install()
         model.start()
         // SIGTERM (kill, logout scripts) quits like ⌘Q, so the helper gets "back to normal" and state is saved.
         signal(SIGTERM, SIG_IGN)

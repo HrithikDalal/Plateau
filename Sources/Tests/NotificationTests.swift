@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 
 private let n0 = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -178,5 +179,15 @@ struct AppNotificationTests {
         mac.level.percent = 77
         mac.run(10, model: again)
         #expect(port.posted.count == 1, "the second discharge within 10 minutes is held back across the relaunch")
+    }
+}
+
+@Suite("Notifications while Plateau is active")
+struct ForegroundNotificationTests {
+    /// Without a presenter macOS drops them while Plateau is frontmost, e.g. "Send a test" in Settings.
+    @Test func bannersShowWhilePlateauIsActive() {
+        #expect(ForegroundNotificationPresenter.options.contains(.banner))
+        #expect(ForegroundNotificationPresenter.options.contains(.list))
+        #expect(!ForegroundNotificationPresenter.options.contains(.sound))
     }
 }
