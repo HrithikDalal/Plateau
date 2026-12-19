@@ -160,7 +160,7 @@ struct OverviewPage: View {
                         StatValue(title: "Gauge reading", value: s.hardwarePercent.map { String(format: "%.1f%%", $0) } ?? "–",
                                   detail: "macOS shows \(s.percent)%", symbol: "gauge.with.needle")
                         StatValue(title: "Voltage", value: String(format: "%.2f V", Double(s.voltageMV) / 1000), symbol: "bolt")
-                        StatValue(title: "Current", value: "\(s.amperageMA) mA", symbol: "waveform.path")
+                        StatValue(title: "Current", value: formatMilliamps(s.amperageMA), symbol: "waveform.path")
                         StatValue(title: "Charger", value: model.chargerHeldOff ? "Switched off" : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
                                   detail: model.chargerHeldOff ? "by Plateau" : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
                         StatValue(title: "Low Power Mode", value: s.lowPowerMode ? "On" : "Off", symbol: "leaf")

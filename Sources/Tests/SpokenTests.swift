@@ -46,3 +46,14 @@ struct SpokenTests {
         #expect(Spoken.gaugeHint(editable: true, range: 80...100).hasSuffix("from 80 to 100 percent."))
     }
 }
+
+@Suite("Signed numbers")
+struct SignedNumberTests {
+    @Test func aMinusIsATrueMinus() {
+        #expect(signed("-9.0 W") == "\u{2212}9.0 W")
+        #expect(signed("-693 mA") == "\u{2212}693 mA")
+        #expect(signed("9.0 W") == "9.0 W")
+        #expect(signed("-0.0 W") == "0.0 W", "no sign on zero")
+        #expect(Spoken.words(signed("-4.2 W")) == "minus 4.2 watts", "VoiceOver still hears the sign")
+    }
+}

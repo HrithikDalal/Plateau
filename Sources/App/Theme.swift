@@ -87,14 +87,15 @@ enum Theme {
 
     static func symbol(_ mode: ControlMode) -> String {
         switch mode {
-        case .holding, .full: return "battery.100percent.bolt"
+        // Not battery glyphs: those draw a fill level, which would disagree with the percentage beside them.
+        case .holding, .full: return "equal.circle"
         case .sailing: return "sailboat"
         case .charging, .topUp: return "bolt.fill"
         case .discharging: return "arrow.down.right.circle"
         case .heatPaused: return "thermometer.high"
         case .calibrating: return "dial.medium"
         case .sleepPaused, .pausedByUser: return "pause.circle"
-        case .onBattery: return "battery.75percent"
+        case .onBattery: return "bolt.slash"
         }
     }
 
@@ -176,8 +177,12 @@ func formatDuration(_ minutes: Int) -> String {
 
 func formatWatts(_ w: Double?) -> String {
     guard let w else { return "–" }
-    return String(format: abs(w) < 10 ? "%.1f W" : "%.0f W", w)
+    return signed(String(format: abs(w) < 10 ? "%.1f W" : "%.0f W", w))
 }
+
+/// Milliamps, signed like watts: "−693 mA".
+func formatMilliamps(_ ma: Int) -> String { signed("\(ma) mA") }
+
 
 /// The one way a date and time is written in Plateau's text: "Sat 19 Dec, 01:00" (locale order).
 func formatDateTime(_ d: Date) -> String {

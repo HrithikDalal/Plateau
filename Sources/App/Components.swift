@@ -488,10 +488,14 @@ struct StatValue: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Space.xs) {
-                Label(title, systemImage: symbol)
-                    .font(TypeScale.caption)
-                    .foregroundStyle(Theme.muted)
-                    .accessibilityHidden(true)
+                // Icons in a fixed-width column, so titles start in line whatever the symbol's width.
+                HStack(spacing: Space.xs) {
+                    Image(systemName: symbol).frame(width: 16, alignment: .center)
+                    Text(title)
+                }
+                .font(TypeScale.caption)
+                .foregroundStyle(Theme.muted)
+                .accessibilityHidden(true)
                 if let info { InfoButton(text: info, about: title) }
             }
             Text(value).font(TypeScale.value)
@@ -553,7 +557,8 @@ struct PowerFlowView: View {
         HStack(spacing: 0) {
             node("powerplug.fill", "Charger", chargerHeldOff ? (compact ? "Off" : "Switched off") : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
                  active: snapshot.isPluggedIn && adapterEnabled)
-            flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.plateau)
+            // Neutral: power from the charger is just power. The battery leg's colour says charging or draining.
+            flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.slate)
             node("laptopcomputer", "Mac", formatWatts(macW), active: true)
             flow(active: abs(batteryW) > 0.5, forward: batteryW > 0, color: batteryW > 0 ? Theme.meadow : Theme.ochre)
             node("battery.75percent", "Battery", batteryW > 0.5 ? "+" + formatWatts(batteryW) : (batteryW < -0.5 ? formatWatts(batteryW) : "Resting"), active: abs(batteryW) > 0.5)
@@ -584,10 +589,11 @@ struct PowerFlowView: View {
     /// Solid line with an arrow = power flowing. Dashed = no flow on this leg.
     private func flow(active: Bool, forward: Bool, color: Color) -> some View {
         ZStack {
-            Rectangle()
-                .stroke(active ? Theme.line(color, 0.65) : Theme.primary(0.15),
-                        style: StrokeStyle(lineWidth: active ? 2.5 : 1.2, dash: active ? [] : [3, 3]))
-                .frame(height: 0.5)
+            // A single line, so the dashes of "no flow" read as one dashed leg (a stroked rectangle drew two).
+            FlowLine()
+                .stroke(active ? Theme.line(color, 0.65) : Theme.line(Theme.slate, 0.7),
+                        style: StrokeStyle(lineWidth: active ? 2.5 : 1.2, lineCap: .round, dash: active ? [] : [4, 3]))
+                .frame(height: active ? 2.5 : 1.2)
             if active {
                 Image(systemName: forward ? "chevron.right" : "chevron.left")
                     .font(.system(size: 9, weight: .heavy))
@@ -599,6 +605,16 @@ struct PowerFlowView: View {
         .frame(maxWidth: .infinity)
         .padding(.bottom, compact ? 30 : 34)
         .accessibilityHidden(true)   // the nodes say which way power goes
+    }
+}
+
+/// A horizontal line through the middle of its frame.
+struct FlowLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }
 

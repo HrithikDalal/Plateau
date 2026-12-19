@@ -302,7 +302,7 @@ struct PopoverView: View {
             GridRow {
                 StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
                 StatValue(title: "Battery power", value: formatWatts(s.batteryPowerW),
-                          detail: "\(s.amperageMA) mA at \(String(format: "%.2f V", Double(s.voltageMV) / 1000))", symbol: "bolt.horizontal")
+                          detail: "\(formatMilliamps(s.amperageMA)) at \(String(format: "%.2f V", Double(s.voltageMV) / 1000))", symbol: "bolt.horizontal")
             }
         }
     }
