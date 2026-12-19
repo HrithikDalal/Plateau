@@ -57,6 +57,23 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-charging", to: url)
 
+        // A 5 W charger against the pretend Mac's 9 W: a minute of readings, given straight to the watch.
+        model.sim = SimulatedBattery(charge: 70, pluggedIn: true, temperatureC: 31)
+        model.sim.adapterW = 5
+        model.controller = ChargeController()
+        model.popoverLayout.move(.powerFlow, by: -2)
+        var watch = WeakChargerWatch()
+        for ago in stride(from: 75.0, through: 0, by: -15) {   // readings 15 s apart: one unbroken run
+            watch.update(adapterWatts: 5, systemPowerW: model.sim.systemLoadW, now: Date().addingTimeInterval(-ago))
+        }
+        model.weakCharger = watch
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-weak-charger", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-weak-charger-dark", to: url, dark: true)
+        render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-weak-charger", to: url)
+        model.popoverLayout = PopoverLayout()
+        model.weakCharger = WeakChargerWatch()
+
         // On battery, with the power flow moved up so the unplugged charger shows.
         model.sim = SimulatedBattery(charge: 75, pluggedIn: false, temperatureC: 30)
         model.controller = ChargeController()

@@ -179,6 +179,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.l) {
             if let s = model.snapshot {
                 readout(s).reportsBlockBottom()
+                WarningBox(lines: model.warnings).reportsBlockBottom()
                 NoticeBox(lines: model.notices).reportsBlockBottom()
                 ForEach(model.popoverLayout.visibleSections, id: \.self) { section in
                     self.section(section, s).reportsBlockBottom()

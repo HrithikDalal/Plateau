@@ -461,6 +461,11 @@ final class FakeMac {
     /// Whether the battery reports charging (only while the charger is connected and on).
     var charging = false
     var temperatureC: Double? = nil
+    /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
+    var adapterWatts: Double? = nil
+    var systemPowerW: Double? = nil
+    /// Some Macs keep saying "plugged in" with the charger switched off (Mac16,7 doesn't).
+    var reportsPluggedWhileChargerOff = false
     var now = t0
     var installed = true
     /// While true, every send fails as if the helper weren't answering.
@@ -483,7 +488,9 @@ final class FakeMac {
                  readBattery: { [unowned self] at in
                      BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
                                      isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
-                                     temperatureC: temperatureC) },
+                                     temperatureC: temperatureC,
+                                     adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
+                                     systemPowerW: systemPowerW) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in
                      sent.append(req.command)

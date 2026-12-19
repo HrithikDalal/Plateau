@@ -220,6 +220,33 @@ struct NoticeBox: View {
     }
 }
 
+/// Real conditions that need attention. Solid, in the colour of the state they describe (a weak
+/// charger means the battery is spending stored energy: ochre), unlike the dashed `NoticeBox`.
+struct WarningBox: View {
+    let lines: [String]
+    var color: Color = Theme.ochre
+    var symbol = "powerplug"
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(lines, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink(color))
+                            .accessibilityHidden(true)
+                        Text(line).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Warning: \(line)")
+                }
+            }
+            .padding(Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(color.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(color.opacity(0.75), lineWidth: 1))
+        }
+    }
+}
+
 /// States plainly how much control Plateau has: simulation, preview, or monitoring only.
 struct ModeBanner: View {
     let symbol: String

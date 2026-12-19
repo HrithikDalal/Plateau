@@ -558,6 +558,10 @@ struct SettingsPage: View {
                         Toggle("Charger connected", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
                     }
                     Hairline()
+                    SettingRow(title: "Charger rating", detail: "The pretend Mac draws about 9 W. A 5 W phone charger can't keep up: after a minute Plateau warns that it's too weak.") {
+                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW)
+                    }
+                    Hairline()
                     SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {
                         HStack(spacing: Space.s) {
                             Text(String(format: "%.0f °C", model.sim.ambientC)).font(TypeScale.smallValue)

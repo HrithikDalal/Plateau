@@ -43,6 +43,11 @@ final class AppModel {
     var snapshot: BatterySnapshot?
     var requested: ControlOutput = .passthrough
     var notices: [String] = []
+    /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
+    var warnings: [String] { weakCharger.ratedWatts.map { [WeakChargerWatch.notice(watts: $0)] } ?? [] }
+    /// The charger is rated below what the Mac draws (held for a minute; see `WeakChargerWatch`).
+    /// Settable within the app only for screenshots, which can't wait a minute.
+    var weakCharger = WeakChargerWatch()
     var controller = ChargeController()
     var history = BatteryHistory()
     var tasks: [ScheduledTask] = []
@@ -172,6 +177,7 @@ final class AppModel {
             // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
             // a relaunch keeps what was running.
             lastNotificationState = nil   // the other side's state is not a transition to post
+            weakCharger = WeakChargerWatch()   // nor is the other side's charger
             if !isLoading {
                 controller.stopDischarge()
                 controller.stopTopUp()
@@ -405,6 +411,8 @@ final class AppModel {
         }
         let neededFeature = out.adapterEnabled ? "Charge limit" : "Discharge / automatic discharge"
         updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && isUsable(neededFeature))
+        // Judged by the charger Plateau has confirmed off, not by what it asked for.
+        weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
         if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
         runSchedule(now: now)
@@ -418,6 +426,7 @@ final class AppModel {
             mode: out.mode, percent: s.percent, chargeLimit: limitInForce,
             dischargeTarget: controller.manualDischargeTarget,
             lastCalibrationCompleted: controller.lastCalibrationCompleted,
+            weakCharger: weakCharger.active,
             helperProblem: simulation ? nil : helperProblem(now: now),
             limitEnforced: simulation || macOSPausesCharging(at: s.percent) || (canPauseCharging && isEnforced))
         defer { lastNotificationState = state }

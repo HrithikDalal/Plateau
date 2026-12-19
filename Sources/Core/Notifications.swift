@@ -3,7 +3,7 @@ import Foundation
 /// The things Plateau can notify about. Each is one switch in Settings.
 /// (Design after Aryan Jasala's planner on origin/main, rebuilt for this code.)
 public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable {
-    case limitReached, topUpDone, dischargeDone, calibrationDone, tooWarm, helperProblem
+    case limitReached, topUpDone, dischargeDone, calibrationDone, tooWarm, weakCharger, helperProblem
 
     public var title: String {
         switch self {
@@ -12,6 +12,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
         case .dischargeDone: return "Discharge done"
         case .calibrationDone: return "Calibration done"
         case .tooWarm: return "Battery too warm"
+        case .weakCharger: return "Charger too weak"
         case .helperProblem: return "Helper problem"
         }
     }
@@ -23,6 +24,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
         case .dischargeDone: return "When a discharge reaches its target."
         case .calibrationDone: return "When a calibration run finishes."
         case .tooWarm: return "When heat protection pauses charging."
+        case .weakCharger: return "When the charger is rated below what the Mac draws, for over a minute."
         case .helperProblem: return "When Plateau loses its helper for over a minute, or the helper is a different version."
         }
     }
@@ -34,7 +36,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
     /// The least time between two posts of this kind, so a state that flaps doesn't repeat itself.
     public var minimumInterval: TimeInterval {
         switch self {
-        case .limitReached: return 3600
+        case .limitReached, .weakCharger: return 3600
         case .topUpDone, .dischargeDone, .calibrationDone: return 600
         case .tooWarm, .helperProblem: return 1800
         }
@@ -82,18 +84,21 @@ public struct NotificationState: Equatable, Sendable {
     /// Where the discharge in progress stops. Nil when none is.
     public var dischargeTarget: Int?
     public var lastCalibrationCompleted: Date?
+    public var weakCharger: Bool
     public var helperProblem: HelperProblem?
     /// Something really pauses charging at this level: Plateau's helper, macOS's own limit, or the
     /// simulator. Without it, "holding" is only what Plateau asked for, and the charger keeps going.
     public var limitEnforced: Bool
 
     public init(mode: ControlMode, percent: Int, chargeLimit: Int, dischargeTarget: Int? = nil,
-                lastCalibrationCompleted: Date? = nil, helperProblem: HelperProblem? = nil, limitEnforced: Bool = true) {
+                lastCalibrationCompleted: Date? = nil, weakCharger: Bool = false, helperProblem: HelperProblem? = nil,
+                limitEnforced: Bool = true) {
         self.mode = mode
         self.percent = percent
         self.chargeLimit = chargeLimit
         self.dischargeTarget = dischargeTarget
         self.lastCalibrationCompleted = lastCalibrationCompleted
+        self.weakCharger = weakCharger
         self.helperProblem = helperProblem
         self.limitEnforced = limitEnforced
     }
@@ -176,6 +181,9 @@ public struct NotificationPlanner: Codable, Equatable, Sendable {
         case .tooWarm:
             guard old.mode != .heatPaused, new.mode == .heatPaused else { return nil }
             return note("Charging is paused until the battery cools down.")
+        case .weakCharger:
+            guard !old.weakCharger, new.weakCharger else { return nil }
+            return note("The Mac is drawing more than this charger is rated for, so the battery may lose charge while plugged in.")
         case .helperProblem:
             guard let problem = new.helperProblem, problem != old.helperProblem else { return nil }
             switch problem {

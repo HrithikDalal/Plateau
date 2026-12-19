@@ -53,6 +53,7 @@ struct PageShell: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary)
             ModeBannerView()
+            WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
             switch page {
             case .overview: OverviewPage()
