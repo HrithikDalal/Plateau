@@ -55,6 +55,7 @@ struct PageShell: View {
             ModeBannerView()
             WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
+            ActionMessageBar()
             switch page {
             case .overview: OverviewPage()
             case .history: HistoryPage()

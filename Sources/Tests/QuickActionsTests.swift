@@ -128,3 +128,22 @@ struct OverlappingLimitSendTests {
         #expect(model.lastActionMessage?.hasPrefix("macOS's Charge Limit wasn't changed") == true)
     }
 }
+
+@Suite("Action messages")
+@MainActor
+struct ActionMessageTests {
+    @Test func aMessageClearsAfterFiveMinutesOrWhenDismissed() {
+        let mac = FakeMac(policy: WritePolicy())
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.startCalibration()
+        #expect(model.lastActionMessage?.hasPrefix("Calibration didn't start") == true)
+        mac.run(295, model: model)
+        #expect(model.lastActionMessage != nil)
+        mac.run(5, model: model)
+        #expect(model.lastActionMessage == nil, "gone after five minutes")
+        model.startCalibration()
+        model.dismissActionMessage()
+        #expect(model.lastActionMessage == nil && model.lastActionMessageAt == nil)
+    }
+}

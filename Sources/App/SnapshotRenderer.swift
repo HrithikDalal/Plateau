@@ -92,6 +92,10 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-discharging", to: url)
         render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-discharging", to: url)
         model.stopDischarge()
+        model.tick(advanceSimulation: false)
+        model.lastActionMessage = "Top up didn't start: plug in the charger first."
+        render(PopoverView(), model: model, width: 348, name: "popover-action-message", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-action-message-dark", to: url, dark: true)
         model.lastActionMessage = nil
 
         model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 39.5)

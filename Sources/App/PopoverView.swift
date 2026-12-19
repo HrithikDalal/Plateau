@@ -148,6 +148,7 @@ struct PopoverView: View {
                 readout(s).reportsBlockBottom()
                 WarningBox(lines: model.warnings).reportsBlockBottom()
                 NoticeBox(lines: model.notices).reportsBlockBottom()
+                ActionMessageBar().reportsBlockBottom()
                 ForEach(model.popoverLayout.visibleSections, id: \.self) { section in
                     self.section(section, s).reportsBlockBottom()
                 }

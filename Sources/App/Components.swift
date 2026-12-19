@@ -231,6 +231,34 @@ struct NoticeBox: View {
     }
 }
 
+/// The result of the last action that didn't go as asked. One line, in the neutral notice style, with
+/// a button to dismiss it; the model clears it after five minutes on its own.
+struct ActionMessageBar: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        if let message = model.lastActionMessage {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Image(systemName: "info.circle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
+                    .accessibilityHidden(true)
+                Text(message).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { model.dismissActionMessage() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss message")
+            }
+            .padding(Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(Theme.slate, 0.7), lineWidth: 1))
+            .accessibilityElement(children: .contain)
+        }
+    }
+}
+
 /// Real conditions that need attention. Solid, in the colour of the state they describe (a weak
 /// charger means the battery is spending stored energy: ochre), unlike the dashed `NoticeBox`.
 struct WarningBox: View {

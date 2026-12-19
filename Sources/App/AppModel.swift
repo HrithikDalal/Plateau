@@ -142,7 +142,14 @@ final class AppModel {
     var helper: HelperConnection { link.connection }
     var policy: WritePolicy { link.policy }
     var policyNote: String { link.policyNote }
-    var lastActionMessage: String?
+    /// The result of the last action that didn't go as asked, shown in the popover and on every
+    /// dashboard page until dismissed or for `actionMessageLifetime`.
+    var lastActionMessage: String? {
+        didSet { if lastActionMessage != oldValue { lastActionMessageAt = lastActionMessage == nil ? nil : currentDate() } }
+    }
+    private(set) var lastActionMessageAt: Date?
+    static let actionMessageLifetime: TimeInterval = 300   // long enough to be seen on coming back to the Mac
+    func dismissActionMessage() { lastActionMessage = nil }
     /// the other app, if found running (looked for about every 30 s in normal mode). While the other app
     /// runs, Plateau sends the helper nothing but "back to normal": both changing the charger would
     /// undo each other.
@@ -380,6 +387,9 @@ final class AppModel {
     func tick(advanceSimulation: Bool = true) {
         let now = currentDate()
         sleepControl.expire(now: now)   // before the battery read, which can return early
+        if let at = lastActionMessageAt, now.timeIntervalSince(at) >= Self.actionMessageLifetime || now < at {
+            lastActionMessage = nil
+        }
         let s: BatterySnapshot
         if simulation {
             if advanceSimulation { sim.advance(seconds: updateInterval * simSpeed) }

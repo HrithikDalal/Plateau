@@ -156,9 +156,6 @@ struct ChargeControlPage: View {
                 }
             }
 
-            if let msg = model.lastActionMessage {
-                Label(msg, systemImage: "info.circle").font(TypeScale.caption).foregroundStyle(Theme.muted)
-            }
         }
     }
 }
