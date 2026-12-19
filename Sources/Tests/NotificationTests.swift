@@ -35,7 +35,7 @@ struct NotificationPlannerTests {
     @Test func limitReachedOnlyWhenSomethingReallyPausesCharging() {
         #expect(kinds(st(.charging, 79), st(.holding, 80)) == [.limitReached])
         #expect(kinds(st(.charging, 79), st(.holding, 80, enforced: false)).isEmpty, "the charger keeps going: no claim it stopped")
-        #expect(kinds(st(.charging, 85, limit: 90), st(.holding, 85, limit: 80)).isEmpty, "a limit moved down isn't the battery arriving")
+        #expect(kinds(st(.charging, 79, limit: 90), st(.holding, 80, limit: 80)).isEmpty, "a limit moved down isn't the battery arriving")
         #expect(kinds(st(.charging, 79), st(.holding, 80), settings: NotificationSettings()).isEmpty, "off by default")
     }
 
@@ -143,12 +143,16 @@ struct AppNotificationTests {
         let mac = FakeMac(); let port = FakeNotificationPort()
         let model = launch(mac, port: port)
         model.notificationSettings.notifyInSimulation = true
+        model.settings.heatProtectionEnabled = true
         mac.run(10, model: model)
+        model.sim.temperatureC = 45      // the pretend battery is already too warm when the simulator starts
+        model.sim.ambientC = 45
         model.simulation = true
         mac.run(10, model: model)
+        #expect(model.requested.mode == .heatPaused)
         model.simulation = false
         mac.run(10, model: model)
-        #expect(port.posted.isEmpty)
+        #expect(port.posted.isEmpty, "the simulator's first reading is a baseline, not news")
     }
 
     @Test func settingsAndTheRateLimitSurviveARelaunch() {
