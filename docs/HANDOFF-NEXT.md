@@ -318,8 +318,39 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
     first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
     state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.
-- Not changed (helper, after the trial): the helper's own `--macos-limit` prints "macOS isn't limiting
-  the charge" on battery too. `--verify-macos-limit` already needs the charger on every reading.
+- Helper `--macos-limit`: fixed overnight (below); on battery it now says macOS isn't reporting its
+  limit, not that there is none. `--verify-macos-limit` already needs the charger on every reading.
+
+### Overnight 2026-12-19 → 20: helper batch (code only, fakes; the installed helper is unchanged)
+None of this is installed: the running helper is still `a950ed3b…`. It reaches the Mac only when you
+reinstall from the latest commit (a root step, with you). The other line's fixes were rewritten for this
+code, not copied (it has a different project layout).
+- Probe (`HardwareProber.examine`): a key the SMC says is missing is told apart from one whose read
+  failed for another reason (bf keys without root, a busy SMC). A lower-priority key is used only when
+  every higher one is definitely missing: CH0B+CH0C never past an unreadable CHTE, CH0I never past an
+  unreadable CHIE. The mechanism then stays unknown rather than wrong. (`527c126`, `a8ae04d` in the other line.)
+- Rollback: a change on record whose key couldn't be read at start-up is probed again before giving
+  up; if the key reads now, it's restored through it. This path only ever switches back on.
+  (`6cb1690`.)
+- Battery floor: a failed re-enable is logged (first, then at most every 5 minutes while it keeps
+  failing), and the recovery is logged with the number of failed tries. It used to fail silently.
+  (`1ed2a11`, `0a63610`.)
+- Start-up and `--reset`: a charger key that exists but can't be read is reported, and `--reset` exits
+  4 for it, as for a changed key with no record. (`d64be67`.)
+- "record cleared" is said only once the record is saved; `--verify-adapter` notes when the charger is
+  back on but the record couldn't be cleared; an unreadable record's "a copy is kept at …" is said only
+  when the copy exists. (`859a29e`, `51edb5e`, `1f26b37`.)
+- Socket: one thread per connection (at most 8) instead of Dispatch's shared pool. (`6d6a1af`.) The
+  test that failed 1 run in 9 before passed 30 of 30 after.
+- Low Power Mode: the helper now changes only the power source the rule acts on (`pmset -b` on
+  battery, `-c` on the charger), so the charger's High Power setting isn't overwritten. A request from
+  an older app (no source named) still changes every source, as before. The `lowPowerMode` policy
+  switch stays off, so none of this can run yet.
+- Not ported: the other line's protocol 2 and bf-key fallbacks (`--reset` exits 4 there when bf keys can't
+  be read as root, which could block uninstall). Whether bf keys read as root on this Mac is still unknown:
+  a read-only check as root, with you, would settle it.
+- Tests: 383 pass, strict concurrency 0. Deliberate breakages of the batch: 18 of 18 caught (one
+  survivor first; a test was added for it).
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
