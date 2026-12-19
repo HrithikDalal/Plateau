@@ -51,29 +51,54 @@ public enum SMCKeys {
     }
 }
 
+/// A probe, plus which keys couldn't be read for a reason other than "missing".
+public struct ProbeOutcome: Sendable {
+    public var probe: HardwareProbe
+    /// Keys whose read failed with an error other than "key not found": key -> error.
+    public var unreadable: [String: String]
+
+    /// True only if the SMC itself said the key is missing.
+    public func isAbsent(_ key: String) -> Bool {
+        probe.keyReport[key] == "absent" && unreadable[key] == nil
+    }
+}
+
 public enum HardwareProber {
     /// Read-only probe. Never writes. Works without root.
     public static func probe(smc: SMCAccess?) -> HardwareProbe {
-        guard let smc else { return .none }
+        examine(smc: smc).probe
+    }
+
+    /// The probe, keeping apart a key the SMC says is missing and one whose read failed for another
+    /// reason (both show as "absent" in `keyReport`; only the second is in `unreadable`). A lower-priority
+    /// key is chosen only when every higher-priority one is definitely missing: one that failed to read
+    /// may be the key this Mac uses, so the mechanism then stays unknown rather than wrong.
+    public static func examine(smc: SMCAccess?) -> ProbeOutcome {
+        guard let smc else { return ProbeOutcome(probe: .none, unreadable: [:]) }
         var p = HardwareProbe(smcAvailable: true)
         var report: [String: String] = [:]
         var present: [String: SMC.KeyInfo] = [:]
+        var unreadable: [String: String] = [:]
         for key in SMCKeys.allProbed {
-            if let info = try? smc.keyInfo(key) {
+            do {
+                let info = try smc.keyInfo(key)
                 present[key] = info
                 report[key] = "\(info.type.trimmingCharacters(in: .whitespaces)) / \(info.size) B"
-            } else {
+            } catch SMC.SMCError.keyNotFound {
                 report[key] = "absent"
+            } catch {
+                report[key] = "absent"
+                unreadable[key] = "\(error)"
             }
         }
         if present[SMCKeys.chte] != nil {
             p.chargeInhibit = .chte
-        } else if present[SMCKeys.ch0b] != nil && present[SMCKeys.ch0c] != nil {
+        } else if unreadable[SMCKeys.chte] == nil, present[SMCKeys.ch0b] != nil && present[SMCKeys.ch0c] != nil {
             p.chargeInhibit = .ch0bc
         }
         if present[SMCKeys.chie] != nil {
             p.adapterControl = .chie
-        } else if present[SMCKeys.ch0i] != nil {
+        } else if unreadable[SMCKeys.chie] == nil, present[SMCKeys.ch0i] != nil {
             p.adapterControl = .ch0i
         }
         p.magsafeLED = present[SMCKeys.aclc] != nil
@@ -84,6 +109,6 @@ public enum HardwareProber {
         p.systemPowerKey = SMCKeys.systemPowerCandidates.first { present[$0] != nil && smc.readNumber($0) != nil }
         p.adapterPowerKey = SMCKeys.adapterPowerCandidates.first { present[$0] != nil && smc.readNumber($0) != nil }
         p.keyReport = report
-        return p
+        return ProbeOutcome(probe: p, unreadable: unreadable)
     }
 }

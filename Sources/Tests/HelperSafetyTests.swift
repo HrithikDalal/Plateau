@@ -22,7 +22,11 @@ final class FakeSMC: SMCAccess {
         FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "ACLC": ("ui8 ", [0x02]), "TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])])
     }
 
+    /// Keys whose key-info lookup fails with an error other than "not found" (as bf keys do without root).
+    var unreadableKeys: Set<String> = []
+
     func keyInfo(_ key: String) throws -> SMC.KeyInfo {
+        if unreadableKeys.contains(key) { throw SMC.SMCError.smcResult(0x84) }
         guard let k = keys[key] else { throw SMC.SMCError.keyNotFound(key) }
         return SMC.KeyInfo(size: k.bytes.count, type: k.type)
     }
