@@ -450,7 +450,9 @@ final class AppModel {
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
         if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
-        runSchedule(now: now)
+        // The schedule is the real battery's: it waits while simulating (as if the Mac were asleep), so
+        // a task never runs against pretend data or changes saved settings from the simulator.
+        if !simulation { runSchedule(now: now) }
     }
 
     // MARK: Notifications

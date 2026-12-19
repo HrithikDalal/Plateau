@@ -71,6 +71,18 @@ struct ModelRobustnessTests {
         #expect(again.realHistory.samples.allSatisfy { $0.percent == 80 }, "and nothing pretend was saved")
     }
 
+    /// UX #2: the schedule is the real battery's; it waits while simulating, as if the Mac were asleep.
+    @Test func theScheduleWaitsWhileSimulating() {
+        let mac = FakeMac()
+        let model = launch(mac, storage())
+        model.tasks = [ScheduledTask(action: .pauseCharging, start: mac.now + 60, rule: .once)]
+        model.simulation = true
+        mac.run(120, model: model)
+        #expect(model.taskLog.isEmpty, "nothing ran against pretend data")
+        model.simulation = false
+        #expect(model.taskLog.count == 1, "due within the grace period: it runs on the real battery")
+    }
+
     @Test func simulationOnlyNeverReachesTheHelper() {
         let mac = FakeMac()
         let model = launch(mac, storage(), mode: .simulationOnly)

@@ -71,6 +71,9 @@ struct SchedulePage: View {
             }
         }
         VStack(alignment: .leading, spacing: Space.xl) {
+            if model.isPureSimulation {
+                NoticeBox(lines: ["Your schedule runs on the real battery only, so it waits while the simulator is on. A task that comes due meanwhile is handled as if the Mac had been asleep."])
+            }
             PageSection(title: "Up next") {
                 if let first = upcoming.first {
                     let (task, date) = first
