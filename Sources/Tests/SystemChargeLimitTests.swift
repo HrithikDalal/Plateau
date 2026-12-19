@@ -42,6 +42,9 @@ struct SystemChargeLimitTests {
         let none = SystemChargeLimit.parse("No battery level limits set\n")
         #expect(none.reading == .none && none.effectiveLimit == nil)
         #expect(none.summary == "macOS isn't limiting the charge.")
+        #expect(none.summary(onCharger: true) == "macOS isn't limiting the charge.")
+        #expect(none.summary(onCharger: nil) == "macOS isn't limiting the charge.")
+        #expect(none.summary(onCharger: false).hasPrefix("macOS isn't reporting its Charge Limit on battery right now"))
         for junk in ["", "pmset: unknown option battlimit", "Battery level limits:\n(\n)\n"] {
             let u = SystemChargeLimit.parse(junk)
             guard case .unknown = u.reading else { Issue.record("\(junk.debugDescription) should be unknown"); continue }

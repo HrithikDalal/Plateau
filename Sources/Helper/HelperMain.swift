@@ -46,8 +46,10 @@ struct HelperMain {
         case "--macos-limit":
             // Read-only: what `pmset -g battlimit` reports, as Plateau parses it.
             let l = SystemChargeLimitReader.read()
-            print(l.summary)
-            print("limit in force: \(l.effectiveLimit.map { "\($0)%" } ?? "none"), reason is a manual charge limit: \(l.isManual ? "yes" : "no")")
+            let onCharger = BatteryReader(smc: nil, probe: .none).read()?.isPluggedIn
+            print(l.summary(onCharger: onCharger))
+            let none = onCharger == false ? "not reported on battery" : "none"
+            print("limit in force: \(l.effectiveLimit.map { "\($0)%" } ?? none), reason is a manual charge limit: \(l.isManual ? "yes" : "no")")
         case "--policy":
             let (p, note) = PolicyLoader.load()
             print(note)

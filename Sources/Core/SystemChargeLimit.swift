@@ -103,6 +103,15 @@ public struct SystemChargeLimit: Equatable, Sendable {
     public var isUnknown: Bool { if case .unknown = reading { return true } else { return false } }
 
     /// One line for the UI.
+    /// The summary, knowing the power source: on battery macOS often stops reporting its limit a few
+    /// minutes after unplugging, so "no limit" there means "not reported", not "none set".
+    public func summary(onCharger: Bool?) -> String {
+        if case .none = reading, onCharger == false {
+            return "macOS isn't reporting its Charge Limit on battery right now (it often goes quiet a few minutes after unplugging). Connect the charger to read it."
+        }
+        return summary
+    }
+
     public var summary: String {
         switch reading {
         case .none: return "macOS isn't limiting the charge."
