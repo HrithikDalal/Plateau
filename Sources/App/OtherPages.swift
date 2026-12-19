@@ -125,7 +125,7 @@ struct SchedulePage: View {
                                         Button(Calendar.current.shortWeekdaySymbols[d - 1]) {
                                             if on { weekdays.remove(d) } else { weekdays.insert(d) }
                                         }
-                                        .plateauButton(on ? .secondary : .quiet)
+                                        .plateauButton(on ? .primary : .quiet)
                                         .accessibilityAddTraits(on ? .isSelected : [])
                                     }
                                 }
@@ -154,7 +154,7 @@ struct SchedulePage: View {
                     HStack(spacing: Space.m) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.action.title).font(TypeScale.heading)
-                                .foregroundStyle(t.enabled ? .primary : .secondary)
+                                .foregroundStyle(t.enabled ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
                             Text(t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
                                            : "\(t.rule.title), switched off")
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
@@ -629,7 +629,7 @@ private struct PopoverSectionRow: View {
     var body: some View {
         HStack(spacing: Space.m) {
             Text(entry.section.title).font(TypeScale.body)
-                .foregroundStyle(entry.visible ? .primary : .secondary)
+                .foregroundStyle(entry.visible ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
             Spacer()
             Toggle("Show \(entry.section.title)", isOn: Binding(get: { entry.visible },
                                                                set: { model.popoverLayout.setVisible(entry.section, $0) }))

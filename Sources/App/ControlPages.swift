@@ -104,7 +104,7 @@ struct ChargeControlPage: View {
                     HStack(spacing: Space.s) {
                         let heatOn = model.shownOn(model.settings.heatProtectionEnabled, feature: "Heat protection")
                         Text(String(format: "%.0f °C", model.settings.maxTemperatureC)).font(TypeScale.smallValue)
-                            .foregroundStyle(heatOn ? .primary : .secondary)
+                            .foregroundStyle(heatOn ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
                         Stepper("Heat threshold", value: $model.settings.maxTemperatureC, in: ChargeSettings.temperatureBounds, step: 1).labelsHidden()
                             .disabled(!heatOn)
                         Toggle("Heat protection", isOn: Binding(get: { heatOn }, set: { model.settings.heatProtectionEnabled = $0 }))
@@ -223,7 +223,8 @@ struct CalibrationPage: View {
 
     private func bullet(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Circle().fill(Theme.dusk).frame(width: 5, height: 5).offset(y: -2)
+            // Dusk only while calibration can run here: a colour stands for a state Plateau can reach.
+            Circle().fill(model.canUse("Calibration") ? Theme.dusk : Theme.slate).frame(width: 5, height: 5).offset(y: -2)
             Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
