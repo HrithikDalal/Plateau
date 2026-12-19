@@ -191,3 +191,38 @@ struct PauseChargingTests {
         #expect(model.settings.chargeLimit == max(ChargeSettings.limitRange.lowerBound, p))
     }
 }
+
+@Suite("Schedule form hints")
+@MainActor
+struct ScheduleHintTests {
+    func start(policy: WritePolicy, prefs: FakeMacOSLimit? = FakeMacOSLimit(state: 1, limit: 80)) -> AppModel {
+        let mac = FakeMac(policy: policy, macOSLimit: prefs)
+        var hooks = mac.hooks
+        if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return model
+    }
+
+    /// UX #9: before a task is added, the form says what it would really do on this Mac.
+    @Test func whereMacOSHoldsTheLimitALimitTaskWouldBeSkipped() {
+        let model = start(policy: WritePolicy())
+        #expect(model.scheduleHint(for: .setChargeLimit(70))?.contains("would be skipped") == true)
+        #expect(model.perform(.setChargeLimit(70)).hasPrefix("Skipped"), "and perform agrees")
+        #expect(model.scheduleHint(for: .dischargeTo(50))?.contains("not enforced") == true)
+        #expect(model.scheduleHint(for: .startCalibration)?.hasPrefix("As things stand this would be skipped") == true)
+    }
+
+    @Test func whereMacOSsLimitIsSettableBelow80IsRaised() {
+        let model = start(policy: WritePolicy(macOSChargeLimit: true))
+        #expect(model.canSetMacOSLimit)
+        #expect(model.scheduleHint(for: .setChargeLimit(70)) == "macOS's Charge Limit goes no lower than 80%, so this would set 80%.")
+        #expect(model.scheduleHint(for: .setChargeLimit(85)) == nil)
+        #expect(model.limitInputRange.lowerBound == 80)
+    }
+
+    @Test func noHintWhenItWouldSimplyRun() {
+        let model = start(policy: WritePolicy(adapterControl: true), prefs: nil)
+        #expect(model.scheduleHint(for: .dischargeTo(50)) == nil)
+    }
+}

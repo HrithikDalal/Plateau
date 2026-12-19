@@ -101,7 +101,9 @@ struct SchedulePage: View {
                                     .labelsHidden().fixedSize()
                                 if actionKind == 0 || actionKind == 4 {
                                     Text("\(value)%").font(TypeScale.smallValue)
-                                    Stepper(actionKind == 4 ? "Discharge target" : "Charge limit", value: _value.projectedValue, in: (actionKind == 4 ? ChargeController.minimumDischargeTarget : ChargeSettings.limitRange.lowerBound)...100, step: 5).labelsHidden()
+                                    // A limit task offers only what this Mac's limit takes (80–100% where macOS sets it).
+                                    Stepper(actionKind == 4 ? "Discharge target" : "Charge limit", value: _value.projectedValue,
+                                            in: actionKind == 4 ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }
                             }
                         }
@@ -129,6 +131,9 @@ struct SchedulePage: View {
                                 }
                             }
                         }
+                    }
+                    if let hint = model.scheduleHint(for: builtAction) {
+                        NoticeBox(lines: [hint])
                     }
                     if actionKind == 1 {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")

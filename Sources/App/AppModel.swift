@@ -1222,6 +1222,42 @@ final class AppModel {
         return "Done"
     }
 
+    /// What a task with this action would do on this Mac as things stand, when that isn't simply what
+    /// it says: shown under the schedule form before the task is added. Mirrors `perform(_:)`.
+    func scheduleHint(for action: ScheduleAction) -> String? {
+        if canSetMacOSLimit {
+            switch action {
+            case .setChargeLimit(let v) where v < 80:
+                return "macOS's Charge Limit goes no lower than 80%, so this would set 80%."
+            case .pauseCharging:
+                return "On this Mac only macOS pauses charging, at its Charge Limit, so this task would be skipped."
+            default: break
+            }
+        } else if limitHeldByMacOS {
+            switch action {
+            case .setChargeLimit, .pauseCharging:
+                return "macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac, so this task would be skipped. Change it in System Settings → Battery."
+            default: break
+            }
+        }
+        if case .startCalibration = action, let why = calibrationBlocker {
+            return "As things stand this would be skipped: \(why.lowercasedFirst)."
+        }
+        let needs: String?
+        switch action {
+        case .setChargeLimit, .pauseCharging: needs = "Charge limit"
+        case .startCalibration: needs = "Calibration"
+        case .topUp: needs = "Top Up"
+        case .dischargeTo: needs = "Discharge / automatic discharge"
+        case .lowPowerMode: needs = "Low Power Mode toggle"
+        }
+        if let needs, !isUsable(needs) {
+            let state = feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"
+            return "This Mac can't carry this out as things stand (\(state)): it would be logged as run but not enforced."
+        }
+        return nil
+    }
+
     func addTask(_ t: ScheduledTask) { tasks.append(t); save() }
     func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id }; save() }
     func setTask(_ id: UUID, enabled: Bool) {
