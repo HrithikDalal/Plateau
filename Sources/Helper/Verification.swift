@@ -132,7 +132,7 @@ enum Verification {
             },
             onRestoreAttempted: { sleepGuard.restored.signal() },
             inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } })
-        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-adapter, \(MachineIdentity.current.stamp), source tree \(BuildInfo.short)")
+        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-adapter, \(MachineIdentity.current.stamp), helper source \(BuildInfo.helperShort)")
         if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = AdapterVerification(env: env).run()
         sleepGuard.restored.signal()
@@ -190,7 +190,7 @@ enum Verification {
             readCHLT: { (try? ctl.smc.read("CHLT")).map { hex($0.bytes) } },
             readBattery: { reader.read() },
             onRestored: { sleepGuard.restored.signal() })
-        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(MachineIdentity.current.stamp), source tree \(BuildInfo.short)")
+        env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(MachineIdentity.current.stamp), helper source \(BuildInfo.helperShort)")
         if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = MacOSLimitVerification(env: env).run()
         sleepGuard.restored.signal()

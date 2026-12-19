@@ -126,13 +126,13 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var macOSLimitChanged: Bool?
     /// A conditional `setMacOSLimit` wasn't made: the limit had been changed elsewhere since Plateau set it.
     public var macOSLimitChangedElsewhere: Bool?
-    /// The source tree the helper was built from (`BuildInfo.sourceTree`).
+    /// The helper code it was built from (`BuildInfo.helperSource`: Core, Hardware and Helper).
     public var helperBuild: String?
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
                 macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
-                helperBuild: String? = BuildInfo.sourceTree) {
+                helperBuild: String? = BuildInfo.helperSource) {
         self.ok = ok
         self.error = error
         self.protocolVersion = HelperIPC.protocolVersion

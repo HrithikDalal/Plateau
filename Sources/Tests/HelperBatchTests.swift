@@ -186,7 +186,7 @@ struct RepeatLimiterTests {
         let c = ctl(smc, store, logs: logs)
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         c.clock = { now }
-        try? c.apply(AppliedState(adapterEnabled: false))
+        _ = try? c.apply(AppliedState(adapterEnabled: false))
         smc.failingKeys = ["CHIE"]
         for _ in 0...20 { _ = c.rollBack(why: "tick"); now += 15 }   // 0 to 300 s
         let failures = logs.lines.filter { $0.hasPrefix("adapter NOT re-enabled") }
@@ -203,5 +203,14 @@ struct RepeatLimiterTests {
         #expect(a != .safeDefault && a.sameHardware(as: .safeDefault))
         #expect(!AppliedState(adapterEnabled: false).sameHardware(as: .safeDefault))
         #expect(!AppliedState(allowCharging: false).sameHardware(as: .safeDefault))
+    }
+}
+
+@Suite("Build IDs")
+struct BuildIDTests {
+    /// The helper reports the ID of its own code, which is what the app compares with.
+    @Test func theHelperReportsItsOwnCodesID() {
+        #expect(HelperResponse(ok: true).helperBuild == BuildInfo.helperSource)
+        #expect(BuildInfo.helperShort.count == min(12, BuildInfo.helperSource.count))
     }
 }

@@ -68,12 +68,14 @@ build/Plateau.app/Contents/MacOS/Plateau --render-snapshots /tmp/plateau-shots  
 make helper     # build/com.plateau.helper (not installed)
 build/com.plateau.helper --probe                  # read-only key probe of your Mac
 build/com.plateau.helper --record                 # read-only: what Plateau has changed and not undone
-build/com.plateau.helper --version                # the source tree it was built from
+build/com.plateau.helper --version                # the helper code it was built from
 ```
 
-The build compiles the git tree hash of `Sources/` into the app and the helper (`--version`, and the
-app's Hardware & Safety page), so an installed helper can be traced to the reviewed source. It depends
-on the sources only: committing docs doesn't change the helper's checksum. Version control is a local
+The build compiles two IDs from git hashes of the sources. The helper's covers only the code it is
+built from (`Sources/Core`, `Hardware` and `Helper`): `--version` prints it, and the app's Hardware &
+Safety page compares it with the app's own copy of that code, so a change to the app's screens alone
+doesn't read as "a different helper", and doesn't change the helper's checksum. The app's covers all of
+`Sources/`. Neither changes when only docs are committed. Version control is a local
 git repository; nothing is pushed anywhere.
 
 The helper is installed only by `sudo scripts/install-helper.sh <checksum of your build>` and removed by

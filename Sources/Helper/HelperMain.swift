@@ -55,7 +55,7 @@ struct HelperMain {
             print(note)
             printJSON(p)
         case "--version":
-            print("Plateau helper, source tree \(BuildInfo.sourceTree), protocol \(HelperIPC.protocolVersion)")
+            print("Plateau helper, helper source \(BuildInfo.helperSource), protocol \(HelperIPC.protocolVersion)")
             print("this Mac: \(MachineIdentity.current.stamp)   (what a policy's \"verifiedOn\" entries must name)")
         case "--others":
             // Read-only: whether the other app is running (only process paths containing "otherapp" are looked at).

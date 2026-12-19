@@ -356,14 +356,16 @@ struct HardwarePage: View {
             PageSection(title: "Builds") {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     buildRow("App build", BuildInfo.short)
+                    buildRow("Helper code in this app", BuildInfo.helperShort)
                     if !helperUnused, model.helper == .connected {
                         let helperBuild = model.link.helperBuild.map { String($0.prefix(12)) }
-                        buildRow("Helper build", helperBuild ?? "Not reported")
-                        if let helperBuild, helperBuild != BuildInfo.short {
-                            Text("The helper was built from different source than this app. Reinstall the helper from this build, or rebuild the app from the helper's source.")
+                        buildRow("Installed helper", helperBuild ?? "Not reported")
+                        // Compared on the helper's own code only: a change to the app's screens isn't a difference.
+                        if let helperBuild, helperBuild != BuildInfo.helperShort {
+                            Text("The installed helper was built from different helper code than this app's. Reinstall the helper from this build.")
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         } else if helperBuild != nil {
-                            Text("The helper and the app come from the same source.")
+                            Text("The installed helper matches this app's helper code.")
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                     }
