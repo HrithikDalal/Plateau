@@ -45,7 +45,6 @@ final class HelperSocketServer: @unchecked Sendable {
     private let stateLock = NSLock()
     private var stopping = false
     private var active = 0
-    private let connections = DispatchQueue(label: "com.plateau.helper.connections", attributes: .concurrent)
 
     init(path: String, mode: mode_t = 0o666, group: UInt32? = nil, authorize: @escaping (uid_t?) -> Bool,
          handle: @escaping (HelperRequest, uid_t?) -> HelperResponse) {
@@ -91,11 +90,15 @@ final class HelperSocketServer: @unchecked Sendable {
             // A caller that already hung up can't be protected from SIGPIPE; it gets no reply.
             guard UnixSocket.noSigPipe(client) else { close(client); continue }
             guard takeSlot() else { close(client); continue }
-            connections.async { [self] in
+            // One thread per connection (at most `maxConcurrent`): each blocks on reads with a time
+            // limit, which belongs on a thread of its own rather than in Dispatch's shared pool.
+            let worker = Thread { [self] in
                 serveOne(client)
                 close(client)
                 releaseSlot()
             }
+            worker.name = "com.plateau.helper.connection"
+            worker.start()
         }
     }
 
