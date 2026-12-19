@@ -148,8 +148,11 @@ running, as designed); no power assertion was left behind.
 Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
-build/com.plateau.helper --version            # source tree 26cdd09e… (git rev-parse HEAD:Sources)
-shasum -a 256 build/com.plateau.helper        # expect a950ed3b…2b68ce7e (full value below)
+build/com.plateau.helper --version            # "helper source <id>": the same as
+#   for d in Core Hardware Helper; do git rev-parse HEAD:Sources/$d; done | git hash-object --stdin
+# (builds from before 2026-12-20 printed "source tree", the ID of all of Sources)
+shasum -a 256 build/com.plateau.helper        # was a950ed3b…2b68ce7e for the 2026-12-18 run; a later
+#   commit gives a different value (47039664… at 1093f59's helper code). Note it and compare below.
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-5
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-5/
 shasum -a 256 /var/tmp/plateau-verify-5/com.plateau.helper   # must match the line above
@@ -448,7 +451,8 @@ the heartbeat margin at a 20 s update interval; splitting the macOS-limit logic 
 from badges to their reasons; Settings split into sections; the Hardware & Safety table layout.
 
 **Results:** 453 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
-27 commits after the review commit (this note included), nothing pushed. Deliberate breakages of the night's fixes: 29 of 29
+29 commits after the review commit, nothing pushed. The last one: the Charge limit row no longer says
+"charging stops here" where nothing holds the limit. Deliberate breakages of the night's fixes: 29 of 29
 caught, after tests were added for the 2 that first survived. The trial recorder ran all night: helper
 PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 80% whenever on the
 charger (macOS reports none on battery).

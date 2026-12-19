@@ -20,7 +20,7 @@ struct ChargeControlPage: View {
                                : model.canUse("Charge limit")
                                ? "While plugged in, charging stops here and the Mac runs from the charger. Between 50% and 80% is gentlest on the battery."
                                // Nothing holds a limit here: don't promise that charging stops.
-                               : "Where charging should stop. Nothing holds it on this Mac yet, so the battery charges past it; the notice above says what's missing. Between 50% and 80% is gentlest on the battery.",
+                               : "Where charging should stop. Nothing holds it on this Mac yet, so the battery charges past it; the label on this row says what's missing. Between 50% and 80% is gentlest on the battery.",
                            feature: f("Charge limit"), disableWhenUnavailable: false) {
                     if model.canSetMacOSLimit {
                         HStack(spacing: Space.s) {
