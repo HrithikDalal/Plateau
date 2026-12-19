@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+
+/// Every colour pair the app draws, against WCAG: text 4.5:1, graphics (fills, lines, ticks) 3:1.
+/// Backgrounds are the worst cases in `Palette` (window grey, and the instrument surface over it).
+@Suite("Contrast: every token pair meets WCAG")
+struct ContrastTests {
+    @Test(arguments: [false, true])
+    func textOnSurfacesAndTints(dark: Bool) {
+        for (name, c) in Palette.tokens {
+            let ink = Palette.ink(c, dark: dark)
+            #expect(RGB.contrast(ink, Palette.surface(dark: dark)) >= 4.5, "\(name) ink on the surface, dark \(dark)")
+            #expect(RGB.contrast(ink, Palette.window(dark: dark)) >= 4.5, "\(name) ink on the window, dark \(dark)")
+            #expect(RGB.contrast(ink, Palette.tint(c, dark: dark)) >= 4.5, "\(name) ink on its own tint, dark \(dark)")
+        }
+    }
+
+    @Test func whiteOnEveryStrongFill() {
+        for (name, c) in Palette.tokens { #expect(RGB.contrast(.white, Palette.strong(c)) >= 4.5, "white on \(name)") }
+    }
+
+    @Test(arguments: [false, true])
+    func fillsAndLinesAreVisibleGraphics(dark: Bool) {
+        // Stone is never a fill (only text and outlines of "unavailable").
+        for (name, c) in Palette.tokens where name != "stone" {
+            #expect(RGB.contrast(c, Palette.surface(dark: dark)) >= 3.0, "\(name) as a fill, dark \(dark)")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func mutedTextAndItsIncreasedContrastVersion(dark: Bool) {
+        for bg in [Palette.surface(dark: dark), Palette.window(dark: dark)] {
+            let normal = RGB.contrast(Palette.muted(dark: dark, increasedContrast: false), bg)
+            let high = RGB.contrast(Palette.muted(dark: dark, increasedContrast: true), bg)
+            #expect(normal >= 4.5)
+            #expect(high >= 7.0 && high > normal)
+        }
+    }
+
+    @Test func theArithmeticMatchesKnownValues() {
+        #expect(abs(RGB.contrast(.white, .black) - 21) < 0.01)
+        #expect(abs(RGB.contrast(RGB(hex: 0x777777), .white) - 4.48) < 0.01)
+        #expect(RGB(hex: 0x1F8A84).blended(0.5, with: .white) == RGB(r: (0x1F / 255.0 + 1) / 2, g: (0x8A / 255.0 + 1) / 2, b: (0x84 / 255.0 + 1) / 2))
+    }
+}

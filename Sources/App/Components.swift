@@ -39,7 +39,7 @@ struct PlateauGauge: View {
             let labelColor: Color = enforced ? .primary : Theme.ink(Theme.slate)
             ZStack(alignment: .topLeading) {
                 // Track and fill.
-                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(Theme.primary(0.08, increasedAlpha: 0.2))
                     .frame(width: w, height: barH).offset(y: barTop)
                 Capsule().fill(color)
                     .frame(width: max(barH, x(percent)), height: barH).offset(y: barTop)
@@ -140,7 +140,7 @@ struct PageSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .center) {
-                Text(title).font(TypeScale.heading).foregroundStyle(.secondary)
+                Text(title).font(TypeScale.heading).foregroundStyle(Theme.muted)
                 Spacer()
                 accessory
             }
@@ -157,7 +157,7 @@ extension PageSection where Accessory == EmptyView {
 }
 
 struct Hairline: View {
-    var body: some View { Rectangle().fill(Color.primary.opacity(0.09)).frame(height: 1) }
+    var body: some View { Rectangle().fill(Theme.primary(0.09)).frame(height: 1) }
 }
 
 struct PageHeader: View {
@@ -166,7 +166,7 @@ struct PageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(title).font(TypeScale.title)
-            Text(summary).font(TypeScale.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(summary).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -189,7 +189,7 @@ struct Chip: View {
         .foregroundStyle(Theme.ink(color))
         .background {
             if dashed {
-                Capsule().strokeBorder(color.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                Capsule().strokeBorder(Theme.line(color, 0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             } else {
                 Capsule().fill(color.opacity(0.14))
             }
@@ -215,7 +215,7 @@ struct NoticeBox: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill))
             .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-                .strokeBorder(Theme.slate.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .strokeBorder(Theme.line(Theme.slate, 0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
     }
 }
@@ -242,7 +242,7 @@ struct WarningBox: View {
             .padding(Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(color.opacity(0.10)))
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(color.opacity(0.75), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(color, 0.75), lineWidth: 1))
         }
     }
 }
@@ -269,7 +269,7 @@ struct ModeBanner: View {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(color.opacity(0.10))
         })
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-            .strokeBorder(color.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
+            .strokeBorder(Theme.line(color, 0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
         .accessibilityElement(children: .combine)
     }
 }
@@ -338,7 +338,7 @@ struct PlateauButtonStyle: ButtonStyle {
             configuration.label
                 .font(TypeScale.button)
                 .padding(.horizontal, Space.m).padding(.vertical, 6)
-                .foregroundStyle(!isEnabled ? AnyShapeStyle(.secondary) : kind == .primary ? AnyShapeStyle(Color.white) : (kind == .quiet ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.ink(tint))))
+                .foregroundStyle(!isEnabled ? AnyShapeStyle(Theme.muted) : kind == .primary ? AnyShapeStyle(Color.white) : (kind == .quiet ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.ink(tint))))
                 .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .contentShape(Rectangle())
@@ -370,7 +370,7 @@ struct DisabledAwareBackground: View {
         } else {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .strokeBorder(Theme.slate.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .strokeBorder(Theme.line(Theme.slate, 0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
     }
 }
@@ -405,7 +405,7 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
                 if disabled, let disabledCaption {
-                    Text(disabledCaption).font(TypeScale.footnote).foregroundStyle(.secondary)
+                    Text(disabledCaption).font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -417,7 +417,7 @@ struct ActionTile: View {
                     DisabledAwareBackground(enabled: false, fill: .clear)
                 } else {
                     RoundedRectangle(cornerRadius: Theme.controlRadius).fill(tint.opacity(0.12))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(tint.opacity(0.55), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.55), lineWidth: 1))
                 }
             }
             .contentShape(Rectangle())
@@ -447,12 +447,12 @@ struct StatValue: View {
             HStack(spacing: Space.xs) {
                 Label(title, systemImage: symbol)
                     .font(TypeScale.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 if let info { InfoButton(text: info, about: title) }
             }
             Text(value).font(TypeScale.value)
             HStack(spacing: Space.xs) {
-                Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(.secondary)   // placeholder keeps rows aligned
+                Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(Theme.muted)   // placeholder keeps rows aligned
                 if let detail, let detailInfo { InfoButton(text: detailInfo, about: detail) }
             }
         }
@@ -475,7 +475,7 @@ struct InfoButton: View {
             Image(systemName: "info.circle").font(TypeScale.footnote)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.muted)
         .accessibilityLabel("About \(about)")
         .popover(isPresented: _shown.projectedValue, arrowEdge: .bottom) {
             Text(text)
@@ -522,7 +522,7 @@ struct PowerFlowView: View {
                 .frame(width: compact ? 34 : 44, height: compact ? 34 : 44)
                 .background(Circle().fill(Color.primary.opacity(active ? 0.09 : 0.04)))
                 .foregroundStyle(active ? .primary : .tertiary)
-            Text(title).font(TypeScale.footnote).foregroundStyle(.secondary)
+            Text(title).font(TypeScale.footnote).foregroundStyle(Theme.muted)
             // One line, never split mid-word ("Unplugg / ed"): the flow lines beside it give up the room.
             Text(value).font(TypeScale.smallValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }
@@ -533,7 +533,7 @@ struct PowerFlowView: View {
     private func flow(active: Bool, forward: Bool, color: Color) -> some View {
         ZStack {
             Rectangle()
-                .stroke(active ? color.opacity(0.65) : Color.primary.opacity(0.15),
+                .stroke(active ? Theme.line(color, 0.65) : Theme.primary(0.15),
                         style: StrokeStyle(lineWidth: active ? 2.5 : 1.2, dash: active ? [] : [3, 3]))
                 .frame(height: 0.5)
             if active {
@@ -572,7 +572,7 @@ struct SettingRow<Control: View>: View {
                     FeatureBadge(status: feature)
                 }
                 if !detail.isEmpty {
-                    Text(detail).font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: Space.m)

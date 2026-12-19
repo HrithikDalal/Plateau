@@ -9,43 +9,70 @@ import SwiftUI
 // 4. Colour always means a state, never decoration.
 
 enum Theme {
-    // MARK: Palette (semantic)
+    // MARK: Palette (semantic). The numbers live in `Palette` (Core), where ContrastTests checks them.
     /// Brand; holding at the limit; sailing; control tint.               #1F8A84
-    static let plateau = Color(red: 0.122, green: 0.541, blue: 0.518)
+    static let plateau = color(Palette.plateau)
     /// Charging.                                                          #4E9F5A
-    static let meadow = Color(red: 0.306, green: 0.624, blue: 0.353)
-    /// Discharging (spending stored energy).                              #C98A2B
-    static let ochre = Color(red: 0.788, green: 0.541, blue: 0.169)
+    static let meadow = color(Palette.meadow)
+    /// Discharging (spending stored energy).                              #C0831F
+    static let ochre = color(Palette.ochre)
     /// Heat (too warm, the heat threshold). Nothing else.                  #C8553D
-    static let ember = Color(red: 0.784, green: 0.333, blue: 0.239)
+    static let ember = color(Palette.ember)
     /// Calibration; simulation.                                           #6B5FD3
-    static let dusk = Color(red: 0.420, green: 0.373, blue: 0.827)
+    static let dusk = color(Palette.dusk)
     /// On battery; idle; inactive or not enforced.                        #6E7B88
-    static let slate = Color(red: 0.431, green: 0.482, blue: 0.533)
+    static let slate = color(Palette.slate)
     /// Unavailable: Plateau has no verified way to do it on this Mac.     #8A7968
-    static let stone = Color(red: 0.541, green: 0.475, blue: 0.408)
+    static let stone = color(Palette.stone)
 
-    /// Text and icon version of a palette colour: darker in light mode, lighter in dark mode, so labels
-    /// on tinted or translucent backgrounds stay readable (about 4.5:1 or better on white/near-black).
-    static func ink(_ c: Color) -> Color {
-        let base = NSColor(c).usingColorSpace(.sRGB) ?? .gray
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return (dark ? base.blended(withFraction: 0.35, of: .white) : base.blended(withFraction: 0.38, of: .black)) ?? base
-        })
+    static func color(_ c: RGB) -> Color { Color(.sRGB, red: c.r, green: c.g, blue: c.b) }
+    private static func ns(_ c: RGB) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1) }
+    private static func rgb(_ c: Color) -> RGB {
+        let n = NSColor(c).usingColorSpace(.sRGB) ?? .gray
+        return RGB(r: n.redComponent, g: n.greenComponent, b: n.blueComponent)
     }
 
-    /// Fill behind white text (primary buttons, the selected segment): the palette colour darkened in
-    /// both appearances, so white text keeps at least 4.5:1 (5.4:1 or better for every token).
-    static func strong(_ c: Color) -> Color {
-        let base = NSColor(c).usingColorSpace(.sRGB) ?? .gray
-        return Color(nsColor: base.blended(withFraction: 0.3, of: .black) ?? base)
+    /// How an appearance is drawn: dark or light, and whether Increase Contrast is on (macOS gives
+    /// those their own appearance names, so dynamic colours follow the setting without any plumbing).
+    static func looks(_ appearance: NSAppearance) -> (dark: Bool, increased: Bool) {
+        let m = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+        return (m == .darkAqua || m == .accessibilityHighContrastDarkAqua,
+                m == .accessibilityHighContrastAqua || m == .accessibilityHighContrastDarkAqua)
+    }
+
+    private static func dynamic(_ make: @escaping @Sendable (_ dark: Bool, _ increased: Bool) -> NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in let l = looks(appearance); return make(l.dark, l.increased) })
+    }
+
+    /// Text and icon version of a palette colour: darker in light mode, lighter in dark mode, so labels
+    /// on tinted or translucent backgrounds stay readable (4.5:1 or better: ContrastTests).
+    static func ink(_ c: Color) -> Color {
+        let base = rgb(c)
+        return dynamic { dark, _ in ns(Palette.ink(base, dark: dark)) }
+    }
+
+    /// Fill behind white text (primary buttons, the selected segment): 4.5:1 or better for white.
+    static func strong(_ c: Color) -> Color { color(Palette.strong(rgb(c))) }
+
+    /// Secondary text (captions, details, footnotes): 6.5:1 on a surface; darker still with Increase Contrast.
+    static let muted = dynamic { dark, increased in ns(Palette.muted(dark: dark, increasedContrast: increased)) }
+
+    /// An outline or line in a token colour at `alpha`; at full strength with Increase Contrast.
+    static func line(_ c: Color, _ alpha: Double) -> Color {
+        let base = rgb(c)
+        return dynamic { _, increased in ns(base).withAlphaComponent(increased ? 1 : alpha) }
+    }
+
+    /// The primary text colour at `alpha` (hairlines, tracks, quiet outlines); at least `increasedAlpha`
+    /// with Increase Contrast.
+    static func primary(_ alpha: Double, increasedAlpha: Double = 0.5) -> Color {
+        dynamic { dark, increased in (dark ? NSColor.white : NSColor.black).withAlphaComponent(increased ? max(alpha, increasedAlpha) : alpha) }
     }
 
     /// Fill for instrument surfaces: close to the window colour, so it reads cleanly over the
     /// translucent menu-bar window whatever the desktop behind it.
     static let surfaceFill = Color(nsColor: .controlBackgroundColor).opacity(0.88)
-    static let surfaceStroke = Color.primary.opacity(0.08)
+    static let surfaceStroke = primary(0.08)
 
     static func color(_ mode: ControlMode) -> Color {
         switch mode {

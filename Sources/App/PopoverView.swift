@@ -185,7 +185,7 @@ struct PopoverView: View {
                     self.section(section, s).reportsBlockBottom()
                 }
             } else {
-                Text("Reading the battery…").font(TypeScale.body).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
+                Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)
             }
         }
         .coordinateSpace(name: Self.middleSpace)
@@ -207,7 +207,7 @@ struct PopoverView: View {
                                  range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
                         .frame(height: 52)
                         .padding(.top, Space.xs)
-                    Text(model.reasonLine).font(TypeScale.caption).foregroundStyle(.secondary)
+                    Text(model.reasonLine).font(TypeScale.caption).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -236,9 +236,9 @@ struct PopoverView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.percent)%").font(TypeScale.readout)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, compact: true)).font(TypeScale.caption).foregroundStyle(.secondary)
+                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 if let t = s.timeDescription {
-                    Text(t).font(TypeScale.caption).foregroundStyle(.secondary)
+                    Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
@@ -262,7 +262,7 @@ struct PopoverView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Charge limit").font(TypeScale.heading)
                 if model.limitHeldByMacOS || model.canSetMacOSLimit {
-                    Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(.secondary)
+                    Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
@@ -352,7 +352,7 @@ struct PopoverView: View {
                 .help("Open the dashboard")
             Spacer(minLength: 0)
             Text(footerStatus)
-                .font(TypeScale.footnote).foregroundStyle(.secondary)
+                .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 .lineLimit(1).truncationMode(.tail)
                 .help(model.simulation && !asNormal ? "Synthetic data" : model.helper.label)
             Spacer(minLength: 0)

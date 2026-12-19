@@ -119,13 +119,13 @@ struct OverviewPage: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Text("\(s.percent)%").font(TypeScale.display)
-                                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff)).font(TypeScale.body).foregroundStyle(.secondary)
-                                if let t = s.timeDescription { Text(t).font(TypeScale.caption).foregroundStyle(.secondary) }
+                                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff)).font(TypeScale.body).foregroundStyle(Theme.muted)
+                                if let t = s.timeDescription { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: Space.s) {
                                 model.statusChip
-                                Text(model.limitHeldByMacOS ? "macOS limit \(model.limitInForce)%" : "Limit \(model.limitInForce)%").font(TypeScale.smallValue).foregroundStyle(.secondary)
+                                Text(model.limitHeldByMacOS ? "macOS limit \(model.limitInForce)%" : "Limit \(model.limitInForce)%").font(TypeScale.smallValue).foregroundStyle(Theme.muted)
                             }
                         }
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
@@ -134,7 +134,7 @@ struct OverviewPage: View {
                                      range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
-                        Text(model.reasonLine).font(TypeScale.body).foregroundStyle(.secondary)
+                        Text(model.reasonLine).font(TypeScale.body).foregroundStyle(Theme.muted)
                     }
                 }
 
@@ -143,7 +143,7 @@ struct OverviewPage: View {
                         PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
                     }
                     Text("Battery power is voltage times current. The Mac's draw comes from a read-only sensor; a breakdown by component isn't available.")
-                        .font(TypeScale.footnote).foregroundStyle(.secondary)
+                        .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
 
                 PageSection(title: "Battery") {
@@ -171,7 +171,7 @@ struct OverviewPage: View {
                 }
             }
         } else {
-            Text("Reading the battery…").font(TypeScale.body).foregroundStyle(.secondary)
+            Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted)
         }
     }
 }
@@ -189,7 +189,7 @@ struct LevelChart: View {
     var body: some View {
         if samples.count < 2 {
             Text("Not enough history yet. Plateau records one sample a minute while it runs.")
-                .font(TypeScale.caption).foregroundStyle(.secondary)
+                .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Chart {
@@ -204,7 +204,7 @@ struct LevelChart: View {
                     .foregroundStyle(Color.primary.opacity(0.55))
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
                     .annotation(position: .top, alignment: .leading) {
-                        Text("Limit \(limit)%").font(TypeScale.footnote).foregroundStyle(.secondary)
+                        Text("Limit \(limit)%").font(TypeScale.footnote).foregroundStyle(Theme.muted)
                     }
             }
             .chartYScale(domain: 0...100)

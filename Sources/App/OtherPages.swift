@@ -27,7 +27,7 @@ struct SchedulePage: View {
     private let ruleNames = ["Once", "Every day", "Weekdays", "Chosen days", "Every 2 weeks", "Every month", "Every year"]
 
     private func formLabel(_ text: String) -> some View {
-        Text(text).font(TypeScale.body).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+        Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).gridColumnAlignment(.leading)
     }
 
     private var builtAction: ScheduleAction {
@@ -77,14 +77,14 @@ struct SchedulePage: View {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text(task.action.title).font(TypeScale.value)
                         Text("\(formatDateTime(date)), \(date.formatted(.relative(presentation: .named)))")
-                            .font(TypeScale.body).foregroundStyle(.secondary)
+                            .font(TypeScale.body).foregroundStyle(Theme.muted)
                         if upcoming.count > 1 {
                             Text("Then: \(upcoming[1].0.action.title), \(formatDateTime(upcoming[1].1))")
-                                .font(TypeScale.caption).foregroundStyle(.secondary)
+                                .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                     }
                 } else {
-                    Text("Nothing scheduled. Add a task below.").font(TypeScale.body).foregroundStyle(.secondary)
+                    Text("Nothing scheduled. Add a task below.").font(TypeScale.body).foregroundStyle(Theme.muted)
                 }
             }
 
@@ -129,7 +129,7 @@ struct SchedulePage: View {
                     }
                     if actionKind == 1 {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
-                            .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
                         .plateauButton(.primary)
@@ -140,7 +140,7 @@ struct SchedulePage: View {
                 Toggle("Run missed tasks on wake", isOn: $model.catchUpMissed).toggleStyle(.switch).controlSize(.small).font(TypeScale.caption)
             }) {
                 if model.tasks.isEmpty {
-                    Text("No tasks yet. Add one above.").font(TypeScale.body).foregroundStyle(.secondary)
+                    Text("No tasks yet. Add one above.").font(TypeScale.body).foregroundStyle(Theme.muted)
                 }
                 ForEach(ordered) { t in
                     HStack(spacing: Space.m) {
@@ -149,7 +149,7 @@ struct SchedulePage: View {
                                 .foregroundStyle(t.enabled ? .primary : .secondary)
                             Text(t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
                                            : "\(t.rule.title), switched off")
-                                .font(TypeScale.caption).foregroundStyle(.secondary)
+                                .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                         Toggle(t.action.title, isOn: Binding(get: { t.enabled }, set: { model.setTask(t.id, enabled: $0) }))
@@ -167,7 +167,7 @@ struct SchedulePage: View {
                 }
                 if let gone = recentlyDeleted {
                     HStack(spacing: Space.s) {
-                        Text("Deleted \(gone.action.title).").font(TypeScale.caption).foregroundStyle(.secondary)
+                        Text("Deleted \(gone.action.title).").font(TypeScale.caption).foregroundStyle(Theme.muted)
                         Button("Undo") {
                             model.addTask(gone)
                             recentlyDeleted = nil
@@ -177,14 +177,14 @@ struct SchedulePage: View {
                     }
                 }
                 Text("Tasks run while Plateau is open and the Mac is awake, up to one update late. A task noticed more than 10 minutes late is skipped unless missed tasks run on wake.")
-                    .font(TypeScale.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(TypeScale.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
 
             PageSection(title: "Task history") {
-                if model.taskLog.isEmpty { Text("Nothing has run yet.").font(TypeScale.body).foregroundStyle(.secondary) }
+                if model.taskLog.isEmpty { Text("Nothing has run yet.").font(TypeScale.body).foregroundStyle(Theme.muted) }
                 ForEach(model.taskLog.prefix(30)) { e in
                     HStack {
-                        Text(formatDateTime(e.ranAt)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(formatDateTime(e.ranAt)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(Theme.muted)
                             .frame(width: 160, alignment: .leading)
                         Text(e.action.title).font(TypeScale.body)
                         Spacer()
@@ -270,7 +270,7 @@ struct HistoryPage: View {
                 .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
             }
             Text("\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
-                .font(TypeScale.footnote).foregroundStyle(.secondary)
+                .font(TypeScale.footnote).foregroundStyle(Theme.muted)
         }
     }
 
@@ -284,7 +284,7 @@ struct HistoryPage: View {
     private func chart<C: View>(_ title: String, note: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
         PageSection(title: title) {
             Surface { content().frame(height: 140) }
-            if let note { Text(note).font(TypeScale.footnote).foregroundStyle(.secondary) }
+            if let note { Text(note).font(TypeScale.footnote).foregroundStyle(Theme.muted) }
         }
     }
 }
@@ -303,7 +303,7 @@ struct HardwarePage: View {
             PageSection(title: model.isPureSimulation ? "In the simulator" : "What works on this Mac") {
                 if model.isPureSimulation {
                     Text("Features marked Simulated run against a pretend battery, so they say nothing about this Mac. Open Plateau normally to see its real status.")
-                        .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(model.features) { f in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
@@ -319,9 +319,9 @@ struct HardwarePage: View {
                         .frame(width: 180, alignment: .leading)
                         if !simulated {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(f.detail).font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Text(f.detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                                 if let tech = f.technical {
-                                    Text(tech).font(TypeScale.code).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -336,10 +336,10 @@ struct HardwarePage: View {
                 Label(helperUnused ? "Not used by the simulator" : model.helper.label, systemImage: "lock.shield").font(TypeScale.body)
                 if !helperUnused {
                     Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
-                        .font(TypeScale.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
                 Text("Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Checking, removal and undo steps are in docs/SAFETY.md.")
-                    .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
 
             PageSection(title: "Builds") {
@@ -350,10 +350,10 @@ struct HardwarePage: View {
                         buildRow("Helper build", helperBuild ?? "Not reported")
                         if let helperBuild, helperBuild != BuildInfo.short {
                             Text("The helper was built from different source than this app. Reinstall the helper from this build, or rebuild the app from the helper's source.")
-                                .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         } else if helperBuild != nil {
                             Text("The helper and the app come from the same source.")
-                                .font(TypeScale.caption).foregroundStyle(.secondary)
+                                .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -363,11 +363,11 @@ struct HardwarePage: View {
             if (!model.simulation || asNormal) && !keys.isEmpty {
                 PageSection(title: "Battery keys found (read only)") {
                     Text("Technical detail: the System Management Controller keys this Mac reported when Plateau looked, without changing any.")
-                        .font(TypeScale.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     ForEach(keys.keys.sorted(), id: \.self) { k in
                         HStack {
                             Text(k).font(TypeScale.code).frame(width: 60, alignment: .leading)
-                            Text(keys[k] ?? "").font(TypeScale.code).foregroundStyle(.secondary)
+                            Text(keys[k] ?? "").font(TypeScale.code).foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -399,7 +399,7 @@ struct HardwarePage: View {
 
     private var legend: some View {
         Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented: Plateau doesn't do it yet.")
-            .font(TypeScale.footnote).foregroundStyle(.secondary)
+            .font(TypeScale.footnote).foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, Space.s)
     }
@@ -573,7 +573,7 @@ struct SettingsPage: View {
 
             PageSection(title: "Shortcuts") {
                 Text("In the Shortcuts app, use the Open URL action with one of these links.")
-                    .font(TypeScale.body).foregroundStyle(.secondary)
+                    .font(TypeScale.body).foregroundStyle(Theme.muted)
                 VStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(["plateau://limit/80", "plateau://discharge/50", "plateau://topup", "plateau://calibrate",
                              "plateau://pause", "plateau://stop", "plateau://lowpower/1", "plateau://awake/60",

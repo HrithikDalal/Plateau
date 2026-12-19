@@ -56,7 +56,7 @@ struct ChargeControlPage: View {
                     HStack(spacing: Space.s) {
                         let sailingOn = model.shownOn(model.settings.sailingEnabled, feature: "Sailing mode")
                         Text("\(model.settings.sailingRange)% band").font(TypeScale.smallValue)
-                            .foregroundStyle(sailingOn ? .primary : .secondary)
+                            .foregroundStyle(sailingOn ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.muted))
                         Stepper("Sailing band", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
                             .disabled(!sailingOn)
                         Toggle("Sailing", isOn: Binding(get: { sailingOn }, set: { model.settings.sailingEnabled = $0 }))
@@ -157,7 +157,7 @@ struct ChargeControlPage: View {
             }
 
             if let msg = model.lastActionMessage {
-                Label(msg, systemImage: "info.circle").font(TypeScale.caption).foregroundStyle(.secondary)
+                Label(msg, systemImage: "info.circle").font(TypeScale.caption).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -195,9 +195,9 @@ struct CalibrationPage: View {
                 }
                 if let run {
                     Text("This step started at \(run.phaseStartedAt.formatted(date: .omitted, time: .shortened)).")
-                        .font(TypeScale.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
                     Text("Calibration started \(formatDateTime(run.startedAt)).")
-                        .font(TypeScale.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
                     if run.isStalled(now: Date()) {
                         NoticeBox(lines: ["No progress for 4 hours. If macOS's Charge Limit, Optimized Charging or another battery app stops charging at 80%, this step can't finish. Turn it off or stop calibration."])
                     }
@@ -206,7 +206,7 @@ struct CalibrationPage: View {
                         .font(TypeScale.caption).foregroundStyle(Theme.ink(Theme.meadow))
                 } else {
                     Text("Keep the Mac plugged in throughout. A full run takes several hours.")
-                        .font(TypeScale.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
                 if run == nil, !model.calibrationBlockers.isEmpty {
                     NoticeBox(lines: model.calibrationBlockers.map { "Can't start: \($0.prefix(1).lowercased() + $0.dropFirst())." })
@@ -227,7 +227,7 @@ struct CalibrationPage: View {
     private func bullet(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Circle().fill(Theme.dusk).frame(width: 5, height: 5).offset(y: -2)
-            Text(text).font(TypeScale.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
