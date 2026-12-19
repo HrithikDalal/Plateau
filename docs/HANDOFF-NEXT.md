@@ -297,7 +297,10 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   - The "Plateau wants to pause charging…" notices no longer show on battery (nothing charges there).
   - Popover: grows to fit the screen (up to 900 pt; screenshots keep 640 so they stay repeatable), and
     when the middle still doesn't fit, the visible part ends in the gap after the last whole block
-    (`ScrollFit`), so action tiles are never cut in half. Checked in off-screen renders, not yet by hand.
+    (`ScrollFit`), so action tiles are never cut in half. Checked by hand at 21:33 (user screenshot):
+    tiles whole, no pause notice on battery. It showed the power-flow panel's "Unplugged" splitting
+    mid-word; each value now stays on one line, checked in a new render (`popover-on-battery*.png`;
+    no screenshot state had the Mac on battery before).
   - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
     first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
     state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.

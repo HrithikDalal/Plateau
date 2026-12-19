@@ -57,6 +57,15 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-charging", to: url)
 
+        // On battery, with the power flow moved up so the unplugged charger shows.
+        model.sim = SimulatedBattery(charge: 75, pluggedIn: false, temperatureC: 30)
+        model.controller = ChargeController()
+        model.popoverLayout.move(.powerFlow, by: -2)
+        model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-on-battery", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-on-battery-dark", to: url, dark: true)
+        model.popoverLayout = PopoverLayout()
+
         model.sim = SimulatedBattery(charge: 93, pluggedIn: true, temperatureC: 31)
         model.controller = ChargeController()
         model.tick(advanceSimulation: false)

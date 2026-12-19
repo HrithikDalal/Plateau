@@ -459,7 +459,8 @@ struct PowerFlowView: View {
                 .background(Circle().fill(Color.primary.opacity(active ? 0.09 : 0.04)))
                 .foregroundStyle(active ? .primary : .tertiary)
             Text(title).font(TypeScale.footnote).foregroundStyle(.secondary)
-            Text(value).font(TypeScale.smallValue)
+            // One line, never split mid-word ("Unplugg / ed"): the flow lines beside it give up the room.
+            Text(value).font(TypeScale.smallValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }
         .frame(minWidth: compact ? 58 : 80)
     }
