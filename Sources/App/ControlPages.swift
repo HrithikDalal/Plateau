@@ -144,17 +144,11 @@ struct ChargeControlPage: View {
                 }
             }
 
-            PageSection(title: "Indicators") {
+            PageSection(title: "Charger light") {
                 SettingRow(title: "MagSafe light", detail: "Shows the limit: green at the limit, orange while charging or discharging. Off until the light's values are checked on this Mac.",
                            feature: f("MagSafe LED")) {
                     Toggle("MagSafe light", isOn: Binding(get: { model.shownOn(model.settings.magsafeIndicatesLimit, feature: "MagSafe LED") },
                                                           set: { model.settings.magsafeIndicatesLimit = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
-                }
-                Hairline()
-                SettingRow(title: "Low Power Mode", detail: "Shows the current state. Changing it from Plateau has to be allowed first.",
-                           feature: f("Low Power Mode toggle")) {
-                    Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }
             }

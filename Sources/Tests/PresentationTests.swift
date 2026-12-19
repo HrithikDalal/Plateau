@@ -95,6 +95,17 @@ struct PresentationTests {
         #expect(MenuBarStyle.iconAndTime.text(for: model.snapshot, toFullMeaningful: true) == "0:18")
     }
 
+    @Test func anUnreadableBatterySaysSoInsteadOfReadingForever() {
+        let mac = FakeMac()
+        var hooks = mac.hooks
+        hooks.readBattery = { _ in nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        #expect(model.snapshot == nil)
+        #expect(model.notices == ["Battery status unreadable."], "the popover shows this in place of \"Reading the battery…\"")
+    }
+
     @Test func theLimitInputFollowsWhoSetsTheLimit() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)

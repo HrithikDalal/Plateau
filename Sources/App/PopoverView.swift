@@ -177,6 +177,10 @@ struct PopoverView: View {
                 ForEach(model.popoverLayout.visibleSections, id: \.self) { section in
                     self.section(section, s).reportsBlockBottom()
                 }
+            } else if !model.notices.isEmpty {
+                // No reading, and the model has said why (such as "Battery status unreadable."): say it,
+                // rather than "Reading the battery…" forever.
+                NoticeBox(lines: model.notices).reportsBlockBottom()
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)
             }

@@ -223,7 +223,7 @@ struct HistoryPage: View {
                       label: "Time range")
 
             chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, enforced: model.isEnforced, span: span) }
-            chart("Battery temperature", note: heatNote) {
+            chart("Battery temperature", note: heatNote, empty: samples.filter { $0.temperatureC != nil }.count < 2) {
                 Chart {
                     ForEach(samples.filter { $0.temperatureC != nil }) { s in
                         LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
@@ -246,7 +246,7 @@ struct HistoryPage: View {
                 .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
                                     + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
             }
-            chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.") {
+            chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.", empty: samples.count < 2) {
                 Chart {
                     ForEach(samples) { s in
                         // Status colours only where they mean their state: charging (meadow), battery power (ochre).
@@ -275,7 +275,8 @@ struct HistoryPage: View {
                 .accessibilityValue(Spoken.chart("Battery power, positive while charging", span: span,
                                                  values: samples.map { ($0.batteryPowerW * 10).rounded() / 10 }, unit: "watts"))
             }
-            chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.") {
+            chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.",
+                  empty: samples.filter { $0.healthPercent != nil }.count < 2) {
                 let health = samples.compactMap(\.healthPercent)
                 let lo = ((health.min() ?? 90) - 2).rounded(.down), hi = min(100, ((health.max() ?? 95) + 2).rounded(.up))
                 Chart(samples.filter { $0.healthPercent != nil }) { s in
@@ -301,9 +302,18 @@ struct HistoryPage: View {
         heatRuns ? "Above the dashed line, heat protection stops charging." : nil
     }
 
-    private func chart<C: View>(_ title: String, note: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+    private func chart<C: View>(_ title: String, note: String? = nil, empty: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
         PageSection(title: title) {
-            Surface { content().frame(height: 140) }
+            Surface {
+                if empty {
+                    Text("Not enough history yet. Plateau records one sample a minute while it runs.")
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(height: 140)
+                } else {
+                    content().frame(height: 140)
+                }
+            }
             if let note { Text(note).font(TypeScale.footnote).foregroundStyle(Theme.muted) }
         }
     }
@@ -473,6 +483,36 @@ struct SettingsPage: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Simulator") {
+                SettingRow(title: "Use the simulator", detail: model.hardwareAvailable
+                           ? "Drive a pretend battery instead of the real one. While it's on, the real battery is left entirely to macOS."
+                           : "Plateau was opened in simulation-only mode, so the real battery is never touched.") {
+                    Toggle("Use the simulator", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
+                }
+                if model.simulation {
+                    Hairline()
+                    SettingRow(title: "Speed", detail: "Simulated seconds per real second.") {
+                        Segmented(options: [("1×", 1.0), ("60×", 60.0), ("600×", 600.0)], selection: $model.simSpeed, label: "Simulator speed")
+                    }
+                    Hairline()
+                    SettingRow(title: "Charger connected", detail: "Plug or unplug the pretend charger.") {
+                        Toggle("Charger connected", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
+                    SettingRow(title: "Charger rating", detail: "The pretend Mac draws about 9 W. A 5 W phone charger can't keep up: after a minute Plateau warns that it's too weak.") {
+                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW,
+                                  label: "Simulated charger rating")
+                    }
+                    Hairline()
+                    SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {
+                        HStack(spacing: Space.s) {
+                            Text(String(format: "%.0f °C", model.sim.ambientC)).font(TypeScale.smallValue)
+                            Stepper("Room temperature", value: $model.sim.ambientC, in: 15...40).labelsHidden()
+                        }
+                    }
+                }
+            }
+
             PageSection(title: "Startup") {
                 SettingRow(title: "Open at login", detail: loginDetail) {
                     Toggle("Open Plateau at login",
@@ -562,6 +602,12 @@ struct SettingsPage: View {
             }
 
             PageSection(title: "Low Power Mode") {
+                SettingRow(title: "Low Power Mode now", detail: "For the power source in use. Shows the current state; changing it from Plateau has to be allowed first.",
+                           feature: model.feature("Low Power Mode toggle")) {
+                    Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                Hairline()
                 SettingRow(title: "Switch it automatically", detail: lowPowerDetail) {
                     Toggle("Switch Low Power Mode automatically", isOn: $model.lowPowerRules.enabled).labelsHidden().toggleStyle(.switch)
                 }
@@ -580,36 +626,6 @@ struct SettingsPage: View {
                     SettingRow(title: "Turn it on at low battery", detail: "On battery, at or below this level.") {
                         Segmented(options: [("Never", nil), ("10%", 10), ("20%", 20), ("30%", 30)] as [(String, Int?)],
                                   selection: $model.lowPowerRules.lowPercent, label: "Low Power Mode at low battery")
-                    }
-                }
-            }
-
-            PageSection(title: "Simulator") {
-                SettingRow(title: "Use the simulator", detail: model.hardwareAvailable
-                           ? "Drive a pretend battery instead of the real one. While it's on, the real battery is left entirely to macOS."
-                           : "Plateau was opened in simulation-only mode, so the real battery is never touched.") {
-                    Toggle("Use the simulator", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
-                }
-                if model.simulation {
-                    Hairline()
-                    SettingRow(title: "Speed", detail: "Simulated seconds per real second.") {
-                        Segmented(options: [("1×", 1.0), ("60×", 60.0), ("600×", 600.0)], selection: $model.simSpeed, label: "Simulator speed")
-                    }
-                    Hairline()
-                    SettingRow(title: "Charger connected", detail: "Plug or unplug the pretend charger.") {
-                        Toggle("Charger connected", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
-                    }
-                    Hairline()
-                    SettingRow(title: "Charger rating", detail: "The pretend Mac draws about 9 W. A 5 W phone charger can't keep up: after a minute Plateau warns that it's too weak.") {
-                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW,
-                                  label: "Simulated charger rating")
-                    }
-                    Hairline()
-                    SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {
-                        HStack(spacing: Space.s) {
-                            Text(String(format: "%.0f °C", model.sim.ambientC)).font(TypeScale.smallValue)
-                            Stepper("Room temperature", value: $model.sim.ambientC, in: 15...40).labelsHidden()
-                        }
                     }
                 }
             }
