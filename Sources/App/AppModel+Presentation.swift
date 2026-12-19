@@ -19,6 +19,38 @@ extension AppModel {
         return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
     }
 
+    /// What the battery is doing when Plateau's own mode isn't what's happening. Worded so it claims
+    /// nothing about who caused it: "Not charging", not "Charging paused".
+    enum Observed: Equatable {
+        case onBattery, charging, notCharging
+        /// Plugged in, but the charger can't cover the Mac (a weak charger), or something else is drawing
+        /// on the battery. Not a discharge Plateau started.
+        case batteryAssisting
+
+        var title: String {
+            switch self {
+            case .onBattery: return "On battery"
+            case .charging: return "Charging"
+            case .notCharging: return "Not charging"
+            case .batteryAssisting: return "Battery assisting"
+            }
+        }
+    }
+
+    /// nil while Plateau's mode is true (or nothing has been read yet).
+    var observed: Observed? {
+        guard !requestedIsTrue, let p = physical else { return nil }
+        if !p.pluggedIn { return .onBattery }
+        if p.drawingOnBattery { return .batteryAssisting }
+        return p.charging ? .charging : .notCharging
+    }
+
+    /// The status chip's words when it's enforced (otherwise the chip says "Not enforced").
+    var statusTitle: String { observed?.title ?? displayMode.displayTitle }
+
+    /// macOS's time to 100% means something only when the battery is headed there.
+    var timeToFullMeaningful: Bool { limitInForce >= 100 || requested.mode == .topUp }
+
     /// The mode to show: Plateau's when it's enforced and true, otherwise what the battery is physically doing.
     var displayMode: ControlMode {
         if requestedIsTrue { return requested.mode }
@@ -34,6 +66,12 @@ extension AppModel {
     var reasonLine: String {
         guard let p = physical else { return requested.reason }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
+    }
+
+    /// The reason line, unless it would only repeat the readout above it (on battery, or the battery
+    /// helping a weak charger: the readout already says so, and the limit has nothing to add).
+    var reasonLineUnderGauge: String? {
+        observed == .onBattery || observed == .batteryAssisting ? nil : reasonLine
     }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.

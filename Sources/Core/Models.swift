@@ -120,6 +120,9 @@ public enum ControlMode: String, Codable, Sendable {
     case sleepPaused = "Paused for sleep"
     case pausedByUser = "Charging paused"
     case full = "Full"
+
+    /// Display words. Raw values stay unchanged because they're saved and sent to the helper.
+    public var displayTitle: String { self == .heatPaused ? "Too warm, paused" : rawValue }
 }
 
 /// What the controller wants the hardware to do. The backend decides whether it can.

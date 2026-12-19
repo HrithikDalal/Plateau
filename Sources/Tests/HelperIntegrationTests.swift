@@ -460,6 +460,10 @@ final class FakeMac {
     var cablePluggedIn = true
     /// Whether the battery reports charging (only while the charger is connected and on).
     var charging = false
+    /// Battery current: negative while the battery helps power the Mac.
+    var amperageMA = 0
+    /// macOS's time to 100% while plugged in.
+    var minutesToFull: Int? = nil
     var temperatureC: Double? = nil
     /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
     var adapterWatts: Double? = nil
@@ -499,9 +503,9 @@ final class FakeMac {
                  readBattery: { [unowned self] at in
                      BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
                                      isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
-                                     temperatureC: temperatureC,
+                                     amperageMA: amperageMA, temperatureC: temperatureC,
                                      adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
-                                     systemPowerW: systemPowerW,
+                                     systemPowerW: systemPowerW, minutesToFull: minutesToFull,
                                      lowPowerMode: lowPower[cablePluggedIn && !chargerOff ? .charger : .battery] ?? false) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in

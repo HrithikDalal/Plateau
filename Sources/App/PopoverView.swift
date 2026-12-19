@@ -4,17 +4,17 @@ struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        let text = model.menuBarStyle.text(for: model.snapshot)
+        let text = model.menuBarStyle.text(for: model.snapshot, toFullMeaningful: model.timeToFullMeaningful)
         HStack(spacing: 3) {
             // The simulator's flask always shows, so pretend data is never mistaken for real.
             if model.isPureSimulation || model.menuBarStyle.showsIcon(text: text) {
-                Image(systemName: model.isPureSimulation ? "flask" : Theme.symbol(model.displayMode))
+                Image(systemName: model.isPureSimulation ? "flask" : model.statusSymbol)
             }
             if let text { Text(text).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Spoken.menuBar(percent: model.snapshot?.percent,
-                                           state: model.snapshot == nil ? nil : (model.isEnforced ? Theme.title(model.displayMode) : "not enforced"),
+                                           state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
                                            simulated: model.isPureSimulation))
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
@@ -25,7 +25,7 @@ extension AppModel {
     /// Status chip shared by the popover and the dashboard.
     @ViewBuilder var statusChip: some View {
         if isEnforced {
-            Chip(text: Theme.title(displayMode), color: Theme.color(displayMode), symbol: Theme.symbol(displayMode))
+            Chip(text: statusTitle, color: statusColor, symbol: statusSymbol)
         } else {
             Chip(text: "Not enforced", color: Theme.slate, symbol: "circle.dashed", dashed: true)
         }
@@ -33,17 +33,40 @@ extension AppModel {
 
     /// The readout and its status chip as one sentence for VoiceOver.
     func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
-        Spoken.readout(percent: s.percent, state: isEnforced ? Theme.title(displayMode) : "Not enforced",
-                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, compact: compact), time: s.timeDescription)
+        Spoken.readout(percent: s.percent, state: isEnforced ? statusTitle : "Not enforced",
+                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, compact: compact),
+                       time: s.timeDescription(toFullMeaningful: timeToFullMeaningful))
     }
 
-    var gaugeColor: Color { isEnforced ? Theme.color(displayMode) : Theme.slate }
+    /// Plateau's colours are for what Plateau is doing; what merely happens is slate (charging stays meadow).
+    var statusColor: Color {
+        switch observed {
+        case nil: return Theme.color(displayMode)
+        case .charging?: return Theme.meadow
+        case .onBattery?, .notCharging?, .batteryAssisting?: return Theme.slate
+        }
+    }
+
+    var statusSymbol: String {
+        switch observed {
+        case nil: return Theme.symbol(displayMode)
+        case .charging?: return Theme.symbol(.charging)
+        case .onBattery?: return Theme.symbol(.onBattery)
+        case .notCharging?: return "minus.circle"
+        case .batteryAssisting?: return "arrow.down.right.circle"
+        }
+    }
+
+    var gaugeColor: Color { isEnforced ? statusColor : Theme.slate }
 }
 
 /// How much control Plateau has, stated on every screen so simulation is never mistaken for control.
 struct ModeBannerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
+    @Environment(\.openWindow) private var openWindow
+    /// Off on Hardware & Safety itself, where the link would lead nowhere.
+    var linksToHardware = true
 
     var body: some View {
         if model.isPureSimulation {
@@ -56,7 +79,8 @@ struct ModeBannerView: View {
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: model.limitHeldByMacOS
                            ? "macOS's own Charge Limit holds \(model.limitInForce)%. Plateau reads the battery and changes nothing."
-                           : "Plateau reads the battery and changes nothing. Hardware & Safety says what's missing.")
+                           : "Plateau reads the battery and changes nothing.",
+                       link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil)
         }
     }
 }
@@ -176,8 +200,10 @@ struct PopoverView: View {
                                  range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
                         .frame(height: 52)
                         .padding(.top, Space.xs)
-                    Text(model.reasonLine).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let reason = model.reasonLineUnderGauge {
+                        Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         case .actions:
@@ -206,7 +232,7 @@ struct PopoverView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.percent)%").font(TypeScale.readout)
                 Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                if let t = s.timeDescription {
+                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
             }
@@ -246,9 +272,9 @@ struct PopoverView: View {
                     .help("macOS's own Charge Limit, set through Plateau's helper (80% to 100%)")
             } else if model.limitHeldByMacOS {
                 Text("\(model.limitInForce)%").font(TypeScale.smallValue)
-                Button("Change") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                    .fixedSize()
                     .help("Opens System Settings → Battery, where macOS's Charge Limit is set (80% to 100%)")
-                    .accessibilityLabel("Change the charge limit in System Settings")
             } else {
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
                 Stepper("Charge limit", value: Binding(get: { model.settings.chargeLimit }, set: { model.setLimit($0) }),
@@ -325,11 +351,21 @@ struct PopoverView: View {
                 .fixedSize()
                 .help("Open the dashboard")
             Spacer(minLength: 0)
-            Text(footerStatus)
-                .font(TypeScale.footnote).foregroundStyle(Theme.muted)
-                .lineLimit(1).truncationMode(.tail)
-                .help(model.simulation && !asNormal ? "" : model.helper.label)
-                .accessibilityHidden(footerStatus.isEmpty)
+            if footerStatus.isEmpty {
+                Text("").accessibilityHidden(true)
+            } else {
+                Button { openDashboard(openWindow, page: .hardware) } label: {
+                    Text(footerStatus)
+                        .font(TypeScale.footnote)
+                        .foregroundStyle(model.helper == .connected ? Theme.muted : Theme.ink(Theme.slate))
+                        .underline(model.helper != .connected, color: Theme.line(Theme.slate, 0.6))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .buttonStyle(.plain)
+                .help("\(model.helper.label) Click for Hardware & Safety.")
+                .accessibilityLabel(model.helper.label)
+                .accessibilityHint("Opens Hardware & Safety")
+            }
             Spacer(minLength: 0)
             Button { openDashboard(openWindow, page: .settings) } label: { Image(systemName: "gearshape") }
                 .plateauButton(.quiet)

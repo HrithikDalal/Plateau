@@ -73,6 +73,11 @@ public struct FeatureStatus: Identifiable, Sendable {
     public let detail: String
     /// Key names and mechanisms, shown as secondary detail on Hardware & Safety.
     public var technical: String? = nil
+    /// Badge words for this feature when the state's general words would mislead (nil: the state's).
+    public var label: String? = nil
+
+    /// The words its badge shows.
+    public var title: String { label ?? state.displayTitle }
 }
 
 public enum FeatureMatrix {
@@ -93,12 +98,12 @@ public enum FeatureMatrix {
             if !helperConnected {
                 return FeatureStatus(name: name, state: .needsHelper,
                                      detail: allowed ? "Allowed, but Plateau's helper isn't running."
-                                         : "This Mac has the switch. It needs Plateau's helper, and then a passing check on this Mac before it's allowed (docs/SAFETY.md).",
+                                         : "This Mac has the switch. It needs Plateau's helper, and then a passing check on this Mac before it's allowed (the safety guide, below, has the steps).",
                                      technical: technical)
             }
             if !allowed {
                 return FeatureStatus(name: name, state: .writeDisabled,
-                                     detail: "This Mac has the switch. It stays off until it's allowed in the helper's root-owned policy, which needs a passing check on this Mac first (docs/SAFETY.md).",
+                                     detail: "This Mac has the switch. It stays off until it's allowed in the helper's root-owned policy, which needs a passing check on this Mac first (the safety guide, below, has the steps).",
                                      technical: technical.map { "\($0). Writing it is off in the root-owned policy." } ?? "Writing it is off in the root-owned policy.")
             }
             return FeatureStatus(name: name, state: .works, detail: detail, technical: technical)
@@ -175,7 +180,7 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(name: "Low Power Mode toggle",
                                   state: !policy.lowPowerMode ? .writeDisabled : (helperConnected ? .works : .needsHelper),
                                   detail: "Plateau switches it through its helper, only once that's allowed. The current state always shows.",
-                                  technical: "pmset -a lowpowermode, run by the helper"))
+                                  technical: "pmset -b or -c lowpowermode (one power source), run by the helper"))
         list.append(FeatureStatus(name: "Schedule", state: .works,
                                   detail: "Runs while Plateau is open and the Mac is awake. A task that needs something switched off here is logged as skipped."))
         list.append(FeatureStatus(name: "Power flow", state: .approximate,
@@ -188,7 +193,8 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(name: "Prevent sleep until limit", state: inhibit ? .works : .unsupported,
                                   detail: inhibit ? "Keeps the Mac from idling to sleep, with no special permission. Closing the lid on battery still sleeps."
                                                   : "Only useful with a limit Plateau can hold itself.",
-                                  technical: inhibit ? "IOPM power assertion" : nil))
+                                  technical: inhibit ? "IOPM power assertion" : nil,
+                                  label: inhibit ? nil : "Not needed here"))
         list.append(FeatureStatus(name: "Per-component power breakdown (SoC/display/USB)", state: .notImplemented,
                                   detail: "Not attempted: it needs private macOS interfaces.", technical: "IOReport channels"))
         list.append(FeatureStatus(name: "Apps using significant energy", state: .notImplemented, detail: "macOS has no public way to read each app's energy use."))
@@ -196,7 +202,8 @@ public enum FeatureMatrix {
                                   detail: "No Shortcuts actions of its own (they need full Xcode). Shortcuts can open plateau:// links instead.",
                                   technical: "No App Intents; Open URL"))
         list.append(FeatureStatus(name: "Control while asleep / powered off", state: .unsupported,
-                                  detail: "On Apple silicon nothing runs while the Mac is asleep or off."))
+                                  detail: "On Apple silicon nothing runs while the Mac is asleep or off.",
+                                  label: "Not possible"))
         return list
     }
 }

@@ -126,6 +126,18 @@ struct FeatureMatrixTests {
         #expect(state(off, "Charge limit") == .needsHelper && state(off, "Top Up") == .needsHelper)
     }
 
+    @Test func badgesSayNotPossibleAndNotNeededWhereTheGeneralWordsWouldMislead() {
+        let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
+        func title(_ n: String) -> String? { m.first { $0.name == n }?.title }
+        #expect(title("Control while asleep / powered off") == "Not possible")
+        #expect(title("Prevent sleep until limit") == "Not needed here", "without a pause key there's nothing to stay awake for")
+        #expect(title("Sailing mode") == "No verified way here", "other unsupported rows keep the general words")
+        var probe = thisMac
+        probe.chargeInhibit = .chte
+        let held = FeatureMatrix.evaluate(probe: probe, helperConnected: true)
+        #expect(held.first { $0.name == "Prevent sleep until limit" }?.title == "Works")
+    }
+
     @Test func anInhibitKeyStillTakesPrecedenceOverMacOSsLimit() {
         var probe = thisMac
         probe.chargeInhibit = .chte

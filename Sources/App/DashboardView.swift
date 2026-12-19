@@ -52,7 +52,7 @@ struct PageShell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary)
-            ModeBannerView()
+            ModeBannerView(linksToHardware: page != .hardware)
             WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
@@ -122,7 +122,7 @@ struct OverviewPage: View {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Text("\(s.percent)%").font(TypeScale.display)
                                 Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff)).font(TypeScale.body).foregroundStyle(Theme.muted)
-                                if let t = s.timeDescription { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
+                                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: Space.s) {
@@ -142,7 +142,9 @@ struct OverviewPage: View {
                                      range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
-                        Text(model.reasonLine).font(TypeScale.body).foregroundStyle(Theme.muted)
+                        if let reason = model.reasonLineUnderGauge {
+                            Text(reason).font(TypeScale.body).foregroundStyle(Theme.muted)
+                        }
                     }
                 }
 

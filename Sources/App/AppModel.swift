@@ -700,7 +700,7 @@ final class AppModel {
         }
         if !out.adapterEnabled {
             if probe.adapterControl == nil {
-                n.append("This Mac has no adapter-control key, so it can't discharge while plugged in.")
+                n.append("This Mac has no known switch for the charger, so it can't run from the battery while plugged in.")
             } else if helper != .connected {
                 n.append("Discharge needs the helper, which isn't running.")
             } else if !policy.adapterControl {
@@ -979,7 +979,14 @@ final class AppModel {
         }
     }
 
-    /// Opens System Settings → Battery, where macOS's Charge Limit is changed. Changes nothing itself.
+    /// The project's docs/SAFETY.md when Plateau runs from the folder it was built in (build/Plateau.app);
+    /// nil anywhere else, where the page names the file instead.
+    var safetyGuideURL: URL? {
+        let url = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/SAFETY.md")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// Opens System Settings → Notifications, where Plateau's notifications are allowed. Changes nothing itself.
     func openNotificationSettings() {
         guard hooks == nil, let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
@@ -1000,6 +1007,7 @@ final class AppModel {
         return "Can't happen on this Mac as things stand: \(unavailableReason(feature).short.lowercased())."
     }
 
+    /// Opens System Settings → Battery, where macOS's Charge Limit is changed. Changes nothing itself.
     func openBatterySettings() {
         guard hooks == nil, let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") else { return }
         NSWorkspace.shared.open(url)
@@ -1066,7 +1074,7 @@ final class AppModel {
     // MARK: Quick actions (the popover's buttons and the menu-bar icon's right-click menu)
 
     /// A feature's state as shown on screen ("Needs helper", "Off: write unverified" …).
-    func stateTitle(_ name: String) -> String? { feature(name).map { $0.state.displayTitle } }
+    func stateTitle(_ name: String) -> String? { feature(name).map { $0.title } }
 
     /// Why a feature that needs the helper can't run here, from its state: a sentence and a tile caption.
     func unavailableReason(_ name: String) -> (full: String, short: String) {

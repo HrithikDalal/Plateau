@@ -292,6 +292,8 @@ struct ModeBanner: View {
     let title: String
     let color: Color
     let message: String
+    /// A link under the message, such as "See why in Hardware & Safety".
+    var link: (title: String, action: () -> Void)? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(color))
@@ -299,6 +301,13 @@ struct ModeBanner: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(TypeScale.heading).foregroundStyle(Theme.ink(color))
                 Text(message).font(TypeScale.caption).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                if let link {
+                    Button(link.title, action: link.action)
+                        .buttonStyle(.link)
+                        .font(TypeScale.caption)
+                        .foregroundStyle(Theme.ink(color))
+                        .padding(.top, 2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -310,7 +319,8 @@ struct ModeBanner: View {
         })
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
             .strokeBorder(Theme.line(color, 0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
-        .accessibilityElement(children: .combine)
+        // With a link the button must stay its own element, or VoiceOver can't press it.
+        .accessibilityElement(children: link == nil ? .combine : .contain)
     }
 }
 
@@ -345,13 +355,20 @@ extension EnvironmentValues {
 struct FeatureBadge: View {
     let status: FeatureStatus?
     @Environment(\.plateauSimulated) private var simulated
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         if simulated, let s = status, s.state == .works || s.state == .approximate {
             Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
-            Chip(text: Theme.title(s.state), color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state))
-                .help(s.detail)
+            // A badge says what's missing in a word; the reason is a click away on Hardware & Safety.
+            Button { openDashboard(openWindow, page: .hardware) } label: {
+                Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state))
+            }
+            .buttonStyle(.plain)
+            .help("\(s.detail) Click for Hardware & Safety.")
+            .accessibilityLabel(s.title)
+            .accessibilityHint("\(s.detail) Opens Hardware & Safety.")
         }
     }
 }

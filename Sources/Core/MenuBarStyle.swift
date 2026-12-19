@@ -19,7 +19,9 @@ public enum MenuBarStyle: String, Codable, CaseIterable, Sendable {
 
     /// The text beside the icon, or nil for none.
     /// Time and power fall back to the charge when the battery doesn't report them.
-    public func text(for s: BatterySnapshot?) -> String? {
+    /// `toFullMeaningful`: the battery is headed for 100% (no lower limit, or Top up), so macOS's time
+    /// to full is worth showing; otherwise the time style shows the charge while plugged in.
+    public func text(for s: BatterySnapshot?, toFullMeaningful: Bool = true) -> String? {
         guard let s else { return nil }
         switch self {
         case .iconOnly:
@@ -27,7 +29,7 @@ public enum MenuBarStyle: String, Codable, CaseIterable, Sendable {
         case .iconAndPercent, .percentOnly:
             return "\(s.percent)%"
         case .iconAndTime:
-            let minutes = s.isPluggedIn ? s.minutesToFull : s.minutesToEmpty
+            let minutes = s.isPluggedIn ? (toFullMeaningful ? s.minutesToFull : nil) : s.minutesToEmpty
             guard let m = minutes, m > 0 else { return "\(s.percent)%" }
             return "\(m / 60):" + String(format: "%02d", m % 60)
         case .iconAndPower:

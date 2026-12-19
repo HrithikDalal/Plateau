@@ -25,7 +25,7 @@ struct ChargeControlPage: View {
                     if model.canSetMacOSLimit {
                         HStack(spacing: Space.s) {
                             if model.macOSLimitChangedByPlateau {
-                                Button("Put back original") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
+                                Button("Undo Plateau's change") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .help("Sets macOS's Charge Limit back to what it was before Plateau first changed it")
                             }
                             Slider(value: Binding(get: { Double(model.limitInForce) },
@@ -37,7 +37,7 @@ struct ChargeControlPage: View {
                     } else if model.limitHeldByMacOS {
                         HStack(spacing: Space.s) {
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue)
-                            Button("Open Battery Settings") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                            Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                         }
                     } else {
                         HStack(spacing: Space.s) {
@@ -135,7 +135,7 @@ struct ChargeControlPage: View {
                     SettingRow(title: "Keep the limit after quitting", detail: "Always on here: macOS's own Charge Limit keeps working after Plateau quits.",
                                feature: f("Keep limit when app is closed")) { EmptyView() }
                 } else {
-                    SettingRow(title: "Keep the limit after quitting", detail: "Charging stays stopped after Plateau quits. The charger is always switched back on, and everything resets when the Mac restarts.",
+                    SettingRow(title: "Keep the limit after quitting", detail: "Charging stays paused after Plateau quits, until the Mac restarts. If Plateau had the charger switched off, it's switched back on.",
                                feature: f("Keep limit when app is closed")) {
                         Toggle("Keep the limit after quitting", isOn: Binding(get: { model.shownOn(model.settings.keepLimitWhenAppClosed, feature: "Keep limit when app is closed") },
                                                                               set: { model.settings.keepLimitWhenAppClosed = $0 }))

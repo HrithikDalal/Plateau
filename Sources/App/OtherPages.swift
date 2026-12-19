@@ -324,6 +324,8 @@ struct HardwarePage: View {
                 if model.isPureSimulation {
                     Text("Features marked Simulated run against a pretend battery, so they say nothing about this Mac. Open Plateau normally to see its real status.")
                         .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    legend
                 }
                 ForEach(model.features) { f in
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
@@ -333,7 +335,7 @@ struct HardwarePage: View {
                             if simulated {
                                 Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                             } else {
-                                Chip(text: Theme.title(f.state), color: Theme.color(f.state), symbol: Theme.symbol(f.state), dashed: Theme.isDashed(f.state))
+                                Chip(text: f.title, color: Theme.color(f.state), symbol: Theme.symbol(f.state), dashed: Theme.isDashed(f.state))
                             }
                         }
                         .frame(width: 180, alignment: .leading)
@@ -349,7 +351,6 @@ struct HardwarePage: View {
                     .padding(.vertical, Space.xs)
                     Hairline()
                 }
-                if !model.isPureSimulation { legend }
             }
 
             PageSection(title: "Helper and write permissions") {
@@ -358,8 +359,15 @@ struct HardwarePage: View {
                     Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
-                Text("Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Checking, removal and undo steps are in docs/SAFETY.md.")
+                Text(model.safetyGuideURL == nil
+                     ? "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Checking, removal and undo steps are in docs/SAFETY.md, in the folder Plateau was built from."
+                     : "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. The safety guide has the checking, removal and undo steps.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                if let guide = model.safetyGuideURL {
+                    Button("Open the Safety Guide") { NSWorkspace.shared.open(guide) }
+                        .plateauButton(.secondary, tint: Theme.plateau)
+                        .help(guide.path)
+                }
             }
 
             PageSection(title: "Builds") {
@@ -423,7 +431,7 @@ struct HardwarePage: View {
         Text("Works, Approximate and Held by macOS: it does its job here. No verified way here: Plateau has no documented, checked way to do it on this Mac; other software may still manage it. Off until checked (dashed): it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented: Plateau doesn't do it yet.")
             .font(TypeScale.footnote).foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, Space.s)
+            .padding(.bottom, Space.xs)
     }
 }
 

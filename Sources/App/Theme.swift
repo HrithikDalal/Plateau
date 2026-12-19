@@ -109,9 +109,7 @@ enum Theme {
     }
 
     /// Display names. Raw values stay unchanged because they're saved and sent to the helper.
-    static func title(_ mode: ControlMode) -> String {
-        mode == .heatPaused ? "Too warm, paused" : mode.rawValue
-    }
+    static func title(_ mode: ControlMode) -> String { mode.displayTitle }
 
     static func title(_ state: FeatureState) -> String { state.displayTitle }
 
@@ -163,8 +161,10 @@ extension BatterySnapshot {
         return "Plugged in, not charging"
     }
 
-    var timeDescription: String? {
-        if let m = minutesToFull, isPluggedIn { return "\(formatDuration(m)) until full" }
+    /// macOS's time to 100% is shown only where the battery is headed there (`toFullMeaningful`):
+    /// under a lower limit it would promise a charge that stops early.
+    func timeDescription(toFullMeaningful: Bool) -> String? {
+        if let m = minutesToFull, isPluggedIn, toFullMeaningful { return "\(formatDuration(m)) until 100%" }
         if let m = minutesToEmpty, !isPluggedIn { return "\(formatDuration(m)) left" }
         return nil
     }
