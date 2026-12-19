@@ -211,9 +211,10 @@ struct HistoryPage: View {
     var body: some View {
         let samples = model.history.window(range, endingAt: Date())
         VStack(alignment: .leading, spacing: Space.xl) {
-            Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue)
+            Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue,
+                      label: "Time range")
 
-            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce) }
+            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, span: span) }
             chart("Battery temperature", note: heatNote) {
                 Chart {
                     ForEach(samples.filter { $0.temperatureC != nil }) { s in
@@ -233,6 +234,9 @@ struct HistoryPage: View {
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
                 .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) °C") } } }
+                .accessibilityLabel("Battery temperature chart")
+                .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
+                                    + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
             }
             chart("Power", note: "The battery line is shaded green where it's charging and ochre where it's powering the Mac. Grey is the Mac's own draw.") {
                 Chart {
@@ -258,6 +262,9 @@ struct HistoryPage: View {
                 .chartForegroundStyleScale(["Battery": ChartStyle.neutral, "Mac": Theme.slate,
                                             "Charging": Theme.meadow.opacity(0.45), "Powering the Mac": Theme.ochre.opacity(0.45)])
                 .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) W") } } }
+                .accessibilityLabel("Battery power chart")
+                .accessibilityValue(Spoken.chart("Battery power, positive while charging", span: span,
+                                                 values: samples.map { ($0.batteryPowerW * 10).rounded() / 10 }, unit: "watts"))
             }
             chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.") {
                 let health = samples.compactMap(\.healthPercent)
@@ -267,12 +274,16 @@ struct HistoryPage: View {
                         .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
                 }
                 .chartYScale(domain: lo...hi)
+                .accessibilityLabel("Maximum capacity chart")
+                .accessibilityValue(Spoken.chart("Maximum capacity", span: span, values: health.map { ($0 * 10).rounded() / 10 }, unit: "percent"))
                 .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
             }
             Text("\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
                 .font(TypeScale.footnote).foregroundStyle(Theme.muted)
         }
     }
+
+    private var span: String { range <= 3_600 ? "last hour" : range <= 86_400 ? "last 24 hours" : "last week" }
 
     /// Heat protection is switched on and can act here (or in the simulator).
     private var heatRuns: Bool { model.settings.heatProtectionEnabled && model.canUse("Heat protection") }

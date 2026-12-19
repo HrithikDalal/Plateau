@@ -128,6 +128,9 @@ struct OverviewPage: View {
                                 Text(model.limitHeldByMacOS ? "macOS limit \(model.limitInForce)%" : "Limit \(model.limitInForce)%").font(TypeScale.smallValue).foregroundStyle(Theme.muted)
                             }
                         }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(model.spokenReadout(s, compact: false)
+                                            + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                                      color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
@@ -186,6 +189,8 @@ enum ChartStyle {
 struct LevelChart: View {
     let samples: [HistorySample]
     let limit: Int
+    /// For VoiceOver's summary: "last 24 hours", "last hour", "last week".
+    var span = "last 24 hours"
     var body: some View {
         if samples.count < 2 {
             Text("Not enough history yet. Plateau records one sample a minute while it runs.")
@@ -209,6 +214,9 @@ struct LevelChart: View {
             }
             .chartYScale(domain: 0...100)
             .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
+            .accessibilityLabel("Battery level chart")
+            .accessibilityValue(Spoken.chart("Charge", span: span, values: samples.map { Double($0.percent) }, unit: "percent")
+                                + " Limit \(Spoken.percent(limit)).")
         }
     }
 }

@@ -73,6 +73,16 @@ struct PlateauGauge: View {
             .accessibilityLabel("Charge limit")
             .accessibilityValue("Limit \(shown) percent\(enforced ? "" : ", not enforced"). Battery \(percent) percent.")
             .modifier(AdjustableLimit(enabled: editable, limit: limit, range: range, step: step, onLimitChange: onLimitChange))
+            .accessibilityHint(Spoken.gaugeHint(editable: editable, range: range))
+            // Keyboard: Tab reaches the gauge when it can be changed; left and right move the limit a step.
+            .focusable(editable)
+            .onMoveCommand { direction in
+                guard editable else { return }
+                let by = direction == .left ? -step : (direction == .right ? step : 0)
+                guard by != 0 else { return }
+                let next = LimitInput.snap(Double(limit + by), range: range, step: step)
+                if next != limit { onLimitChange(next) }
+            }
         }
     }
 }
@@ -140,7 +150,7 @@ struct PageSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .center) {
-                Text(title).font(TypeScale.heading).foregroundStyle(Theme.muted)
+                Text(title).font(TypeScale.heading).foregroundStyle(Theme.muted).accessibilityAddTraits(.isHeader)
                 Spacer()
                 accessory
             }
@@ -165,7 +175,7 @@ struct PageHeader: View {
     let summary: String
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(title).font(TypeScale.title)
+            Text(title).font(TypeScale.title).accessibilityAddTraits(.isHeader)
             Text(summary).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -182,7 +192,7 @@ struct Chip: View {
 
     var body: some View {
         HStack(spacing: Space.xs) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+            if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)).accessibilityHidden(true) }
             Text(text).font(TypeScale.label)
         }
         .padding(.horizontal, Space.s).padding(.vertical, 3)
@@ -207,6 +217,7 @@ struct NoticeBox: View {
                 ForEach(lines, id: \.self) { line in
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                         Image(systemName: "circle.dashed").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
+                            .accessibilityHidden(true)
                         Text(line).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -256,6 +267,7 @@ struct ModeBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(color))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(TypeScale.heading).foregroundStyle(Theme.ink(color))
                 Text(message).font(TypeScale.caption).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
@@ -448,11 +460,14 @@ struct StatValue: View {
                 Label(title, systemImage: symbol)
                     .font(TypeScale.caption)
                     .foregroundStyle(Theme.muted)
+                    .accessibilityHidden(true)
                 if let info { InfoButton(text: info, about: title) }
             }
             Text(value).font(TypeScale.value)
+                .accessibilityLabel(Spoken.stat(title: title, value: value, detail: detail))
             HStack(spacing: Space.xs) {
                 Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(Theme.muted)   // placeholder keeps rows aligned
+                    .accessibilityHidden(true)
                 if let detail, let detailInfo { InfoButton(text: detailInfo, about: detail) }
             }
         }
@@ -516,6 +531,12 @@ struct PowerFlowView: View {
     }
 
     private func node(_ symbol: String, _ title: String, _ value: String, active: Bool) -> some View {
+        nodeBody(symbol, title, value, active: active)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Spoken.powerNode(title, display: value, batteryWatts: title == "Battery" ? batteryW : nil))
+    }
+
+    private func nodeBody(_ symbol: String, _ title: String, _ value: String, active: Bool) -> some View {
         VStack(spacing: 3) {
             Image(systemName: symbol)
                 .font(.system(size: compact ? 15 : 20))
@@ -546,6 +567,7 @@ struct PowerFlowView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, compact ? 30 : 34)
+        .accessibilityHidden(true)   // the nodes say which way power goes
     }
 }
 
@@ -575,6 +597,7 @@ struct SettingRow<Control: View>: View {
                     Text(detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: Space.m)
             control.disabled(unavailable)
         }
@@ -586,14 +609,21 @@ struct SettingRow<Control: View>: View {
 struct Segmented<Value: Hashable>: View {
     let options: [(String, Value)]
     @Binding var selection: Value
+    /// Names the group for VoiceOver ("Time range"). In a SettingRow the row's title already does.
+    var label: String? = nil
     var body: some View {
-        HStack(spacing: Space.xs) {
+        let group = HStack(spacing: Space.xs) {
             ForEach(options.indices, id: \.self) { i in
                 let (title, value) = options[i]
                 Button(title) { selection = value }
                     .plateauButton(selection == value ? .primary : .quiet)
                     .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
+        }
+        if let label {
+            group.accessibilityElement(children: .contain).accessibilityLabel(label)
+        } else {
+            group
         }
     }
 }

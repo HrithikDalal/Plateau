@@ -12,6 +12,10 @@ struct MenuBarLabel: View {
             }
             if let text { Text(text).monospacedDigit() }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Spoken.menuBar(percent: model.snapshot?.percent,
+                                           state: model.snapshot == nil ? nil : (model.isEnforced ? Theme.title(model.displayMode) : "not enforced"),
+                                           simulated: model.isPureSimulation))
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
     }
@@ -48,6 +52,12 @@ extension AppModel {
         } else {
             Chip(text: "Not enforced", color: Theme.slate, symbol: "circle.dashed", dashed: true)
         }
+    }
+
+    /// The readout and its status chip as one sentence for VoiceOver.
+    func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
+        Spoken.readout(percent: s.percent, state: isEnforced ? Theme.title(displayMode) : "Not enforced",
+                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, compact: compact), time: s.timeDescription)
     }
 
     /// True in the simulator proper (not the renderer's preview of this Mac).
@@ -245,12 +255,15 @@ struct PopoverView: View {
             model.statusChip
                 .padding(.top, Space.s)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.spokenReadout(s, compact: true))
     }
 
     private var keepAwakeRow: some View {
         HStack(spacing: Space.s) {
             Image(systemName: model.sleepControl.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
-                .foregroundStyle(model.sleepControl.isOn ? Theme.ink(Theme.plateau) : .secondary)
+                .foregroundStyle(model.sleepControl.isOn ? AnyShapeStyle(Theme.ink(Theme.plateau)) : AnyShapeStyle(Theme.muted))
+                .accessibilityHidden(true)
             Text("Keep awake").font(TypeScale.heading)
             Spacer()
             KeepAwakeMenu()
