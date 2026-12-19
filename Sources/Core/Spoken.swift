@@ -16,9 +16,12 @@ public enum Spoken {
     /// Replaces "%" and " W" in a display string with words: "92.0%" → "92.0 percent".
     public static func words(_ display: String) -> String {
         var s = display.replacingOccurrences(of: "%", with: " percent")
-        if let r = s.range(of: #"(-?[0-9.]+) W\b"#, options: .regularExpression) {
-            let number = String(s[r].dropLast(2))
-            if let v = Double(number) { s.replaceSubrange(r, with: watts(v)) }
+        // A signed figure keeps its sign: "−4.2 W" is "minus 4.2 watts" (battery power going out).
+        if let r = s.range(of: #"[-\u{2212}]?[0-9.]+ W\b"#, options: .regularExpression) {
+            var number = String(s[r].dropLast(2))
+            let negative = number.hasPrefix("-") || number.hasPrefix("\u{2212}")
+            if negative { number.removeFirst() }
+            if let v = Double(number) { s.replaceSubrange(r, with: (negative && v != 0 ? "minus " : "") + watts(v)) }
         }
         return s.replacingOccurrences(of: "  ", with: " ")
     }

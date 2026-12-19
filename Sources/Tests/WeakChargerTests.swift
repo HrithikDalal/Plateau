@@ -48,6 +48,18 @@ struct WeakChargerWatchTests {
         #expect(!feed(&w, watts: 0, draw: 40, from: 200, seconds: 120), "a zero rating isn't a rating")
     }
 
+    /// E10: swapping chargers between readings, or a sleep, never leaves the old warning naming the new one.
+    @Test func aDifferentChargerOrALongGapStartsOver() {
+        var w = WeakChargerWatch()
+        #expect(feed(&w, watts: 30, draw: 40, from: 0, seconds: 60))
+        #expect(!feed(&w, watts: 96, draw: 40, from: 65, seconds: 0), "a 96 W charger: the 30 W warning goes")
+        #expect(w.ratedWatts == nil)
+        #expect(!feed(&w, watts: 30, draw: 40, from: 70, seconds: 55), "back on the 30 W one: a fresh minute")
+        #expect(feed(&w, watts: 30, draw: 40, from: 130, seconds: 0))
+        #expect(!feed(&w, watts: 30, draw: 40, from: 400, seconds: 0), "after a sleep-length gap it confirms again")
+        #expect(feed(&w, watts: 30, draw: 40, from: 405, seconds: 60))
+    }
+
     @Test func theNoticeNamesTheRatingOnly() {
         #expect(WeakChargerWatch.notice(watts: 29.6).hasPrefix("This charger is rated 30 W, less than the Mac is drawing."))
     }

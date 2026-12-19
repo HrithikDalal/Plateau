@@ -5,7 +5,8 @@ import Foundation
 ///
 /// The draw (the SMC's system power reading) jumps around, so a change of state has to hold for
 /// `confirmAfter` before it counts, both ways: a brief spike doesn't warn, and a brief lull doesn't
-/// clear a warning. Unplugging, or Plateau holding the charger off, clears it at once.
+/// clear a warning. Unplugging, Plateau holding the charger off, a different charger (another rating)
+/// or a long gap (sleep, when the charger may have been swapped) clears it at once.
 public struct WeakChargerWatch: Equatable, Sendable {
     public private(set) var active = false
     /// The rating the warning names, kept while it's active.
@@ -14,6 +15,8 @@ public struct WeakChargerWatch: Equatable, Sendable {
     private var changeSince: Date?
     /// The previous call. A long gap (sleep) or a clock step breaks the run.
     private var lastUpdate: Date?
+    /// The rating at the previous reading: a different one is a different charger.
+    private var lastRating: Double?
 
     public static let confirmAfter: TimeInterval = 60
     /// The longest gap between readings that still counts as one run (the app reads every 2–20 s).
@@ -30,14 +33,17 @@ public struct WeakChargerWatch: Equatable, Sendable {
         defer { lastUpdate = now }
         if let last = lastUpdate {
             let gap = now.timeIntervalSince(last)
-            if gap > Self.maxGap || gap < 0 { changeSince = nil }
+            if gap > Self.maxGap || gap < 0 { active = false; changeSince = nil }
         }
         guard let watts = adapterWatts, watts > 0 else {
             active = false
             ratedWatts = nil
             changeSince = nil
+            lastRating = nil
             return false
         }
+        if let previous = lastRating, previous != watts { active = false; changeSince = nil }
+        lastRating = watts
         let overdraw = systemPowerW.map { $0 > watts } ?? false
         if overdraw == active {
             changeSince = nil
