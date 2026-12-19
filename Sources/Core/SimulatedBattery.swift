@@ -72,6 +72,7 @@ public struct SimulatedBattery: Codable, Equatable, Sendable {
             adapterInputW: pluggedIn && lastOutput.adapterEnabled ? systemLoadW + max(0, batteryW) : 0,
             minutesToEmpty: drawingFromBattery && !reportedPluggedIn ? Int(charge / 100 * capacityWh / systemLoadW * 60) : nil,
             minutesToFull: isChargingNow ? Int((100 - charge) / 100 * capacityWh / max(1, batteryW) * 60) : nil,
-            lowPowerMode: lowPowerMode)
+            lowPowerMode: lowPowerMode,
+            filteredCapacityMAh: min(designMAh, fullMAh + designMAh * 3 / 100))   // the raw figure reads a little low, as on real Macs
     }
 }

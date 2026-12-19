@@ -88,6 +88,7 @@ public final class BatteryReader {
             minutesToEmpty: plugged ? nil : minutes("AvgTimeToEmpty"),
             minutesToFull: minutes("AvgTimeToFull"),
             lowPowerMode: lowPowerMode,
-            gaugeUpdatedAt: int(prop("UpdateTime")))
+            gaugeUpdatedAt: int(prop("UpdateTime")),
+            filteredCapacityMAh: int(data["NominalChargeCapacity"]))
     }
 }

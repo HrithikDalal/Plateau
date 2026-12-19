@@ -410,16 +410,53 @@ struct StatValue: View {
     let value: String
     var detail: String?
     let symbol: String
+    /// What the title means, behind an info button beside it.
+    var info: String? = nil
+    /// What the detail line means, behind an info button beside it.
+    var detailInfo: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: symbol)
-                .font(TypeScale.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: Space.xs) {
+                Label(title, systemImage: symbol)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(.secondary)
+                if let info { InfoButton(text: info, about: title) }
+            }
             Text(value).font(TypeScale.value)
-            Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(.secondary)   // placeholder keeps rows aligned
+            HStack(spacing: Space.xs) {
+                Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(.secondary)   // placeholder keeps rows aligned
+                if let detail, let detailInfo { InfoButton(text: detailInfo, about: detail) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A small info button that shows a short explanation when clicked (a hover tooltip is easy to miss
+/// in the menu-bar popover).
+struct InfoButton: View {
+    let text: String
+    /// What it explains, for VoiceOver: "About Maximum capacity".
+    let about: String
+
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _shown = State<Bool>(initialValue: false)
+
+    var body: some View {
+        Button { _shown.wrappedValue.toggle() } label: {
+            Image(systemName: "info.circle").font(TypeScale.footnote)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("About \(about)")
+        .popover(isPresented: _shown.projectedValue, arrowEdge: .bottom) {
+            Text(text)
+                .font(TypeScale.caption)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260, alignment: .leading)
+                .padding(Space.m)
+        }
     }
 }
 

@@ -305,6 +305,14 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
     alarming health figure; it was the gauge's raw charge level. It now shows full against design
     capacity ("4,598 of 5,003 mAh", shared with the dashboard, which used to print "of 0 mAh" when the
     design capacity was missing). The gauge reading stays on the dashboard under its own label.
+  - Then, at the user's request: Maximum capacity stays on the raw figure (`AppleRawMaxCapacity` ÷
+    design, 91.6% on this Mac), with the filtered one (`NominalChargeCapacity` ÷ design, 94.5%) as a
+    small "Filtered" line beneath it. macOS's System Settings showed 95%; how Apple gets its figure
+    isn't published, so Plateau doesn't try to match it. Each has an ⓘ button (popover and dashboard)
+    that opens a short explanation with the live mAh numbers; a number not reported is left out of the
+    sentence. The filtered figure moved too (8,095 → 8,105 mAh in about 20 minutes), so its text says
+    it moves far less, not that it never moves. Checked: the real reader gets all three numbers on this
+    Mac; renders show the layout. Not yet checked by hand: clicking ⓘ in the menu-bar popover.
   - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
     first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
     state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.
