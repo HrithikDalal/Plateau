@@ -48,7 +48,9 @@ final class AppModel {
     /// The charger is rated below what the Mac draws (held for a minute; see `WeakChargerWatch`).
     /// Settable within the app only for screenshots, which can't wait a minute.
     var weakCharger = WeakChargerWatch()
-    var controller = ChargeController()
+    /// Saved on every change: a discharge or calibration stopped by hand must not come back after a crash
+    /// or a kill before the next 5-minute save. (It changes on transitions, not every reading.)
+    var controller = ChargeController() { didSet { if controller != oldValue { save() } } }
     var history = BatteryHistory()
     var tasks: [ScheduledTask] = []
     var taskLog: [ScheduleLogEntry] = []
@@ -323,9 +325,13 @@ final class AppModel {
         timer?.invalidate()
         guard hooks == nil else { return }   // tests drive tick() themselves
         guard launchMode == .normal || simulation else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: updateInterval, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: updateInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // Common modes: the loop (and its heartbeat to the helper) keeps running while a menu or an
+        // alert is open. In the default mode alone it would stop, and the helper's watchdog would step in.
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func shutdown() {
@@ -346,7 +352,11 @@ final class AppModel {
 
     private func helperInstalled() -> Bool { hooks?.helperInstalled() ?? HelperClient.isInstalled() }
 
+    /// Refused outside normal mode: simulation-only never reaches the helper, whatever asks.
+    struct NotInNormalMode: Error, CustomStringConvertible { var description: String { "Simulation-only mode: nothing is sent to the helper." } }
+
     private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
+        guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
         if let hooks { hooks.sendToHelper(request, done); return }
         let callback = MainActorCallback(done)
         helperQueue.async {
@@ -1042,7 +1052,7 @@ final class AppModel {
 
     func startCalibration() {
         if limitHeldByMacOS && !canSetMacOSLimit { lastActionMessage = calibrationBlocker; return }
-        controller.startCalibration(now: Date(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
+        controller.startCalibration(now: currentDate(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
     }
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
     func pauseChargingNow() { if let p = snapshot?.percent { settings.chargeLimit = max(ChargeSettings.limitRange.lowerBound, p) } }
@@ -1084,7 +1094,7 @@ final class AppModel {
     }
 
     private func log(_ t: ScheduledTask, occurrence: Date, outcome: String) {
-        taskLog.insert(ScheduleLogEntry(taskID: t.id, action: t.action, occurrence: occurrence, ranAt: Date(), outcome: outcome), at: 0)
+        taskLog.insert(ScheduleLogEntry(taskID: t.id, action: t.action, occurrence: occurrence, ranAt: currentDate(), outcome: outcome), at: 0)
         if taskLog.count > 200 { taskLog.removeLast(taskLog.count - 200) }
     }
 
@@ -1184,8 +1194,8 @@ final class AppModel {
         case "awake":
             let arg = parts.count > 1 ? parts[1] : ""
             if arg == "off" { sleepControl.stop() }
-            else if arg == "on" { sleepControl.start(.untilTurnedOff, now: Date()) }
-            else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: Date()) }
+            else if arg == "on" { sleepControl.start(.untilTurnedOff, now: currentDate()) }
+            else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: currentDate()) }
             else { lastActionMessage = "Keep-awake links take 30, 60, 180, on or off: \(url.absoluteString)" }
         default: lastActionMessage = "Unknown link: \(url.absoluteString)"
         }
@@ -1211,7 +1221,14 @@ final class AppModel {
         var lastReportedLimit: ReportedLimit?
         var notificationSettings: NotificationSettings?
         var notificationPlanner: NotificationPlanner?
+        /// 1 from 2026-12-20. Absent in state saved before then.
+        var schema: Int?
+        static let currentSchema = 1
     }
+
+    /// Where the saved state is copied when some of it couldn't be read (a task or log entry from
+    /// another version), before the next save replaces it.
+    static let unreadableStateKey = "plateau.state.unreadable"
 
     private var historyURL: URL? {
         if let dir = storageOverride?.historyDirectory {
@@ -1230,6 +1247,8 @@ final class AppModel {
         isLoading = true
         defer { isLoading = false }
         if let d = defaults?.data(forKey: "plateau.state"), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+            // Entries that didn't decode were dropped one by one; keep the original for inspection.
+            if Self.droppedEntries(in: d, tasks: s.tasks.count, log: s.taskLog.count) { defaults?.set(d, forKey: Self.unreadableStateKey) }
             settings = s.settings
             controller = s.controller
             controller.sleepPending = false
@@ -1258,13 +1277,14 @@ final class AppModel {
                        showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,
                        menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,
                        lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit,
-                       notificationSettings: notificationSettings, notificationPlanner: notificationPlanner)
+                       notificationSettings: notificationSettings, notificationPlanner: notificationPlanner,
+                       schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
 
     func persist() {
         save()
-        lastPersist = Date()
+        lastPersist = currentDate()
         if let url = historyURL, let d = try? JSONEncoder().encode(history) { try? d.write(to: url, options: .atomic) }
     }
 
@@ -1301,8 +1321,9 @@ extension AppModel.Stored {
         func field<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback }
         settings = field(.settings, ChargeSettings())
         controller = field(.controller, ChargeController())
-        tasks = field(.tasks, [])
-        taskLog = field(.taskLog, [])
+        // Entry by entry: one task or log line from another version is dropped, not the whole schedule.
+        tasks = ((try? c.decodeIfPresent(LossyArray<ScheduledTask>.self, forKey: .tasks)) ?? nil)?.items ?? []
+        taskLog = ((try? c.decodeIfPresent(LossyArray<ScheduleLogEntry>.self, forKey: .taskLog)) ?? nil)?.items ?? []
         catchUpMissed = field(.catchUpMissed, false)
         updateInterval = field(.updateInterval, 5.0)
         showPercentInMenuBar = field(.showPercentInMenuBar, true)
@@ -1314,6 +1335,27 @@ extension AppModel.Stored {
         lastReportedLimit = (try? c.decodeIfPresent(AppModel.ReportedLimit.self, forKey: .lastReportedLimit)) ?? nil
         notificationSettings = (try? c.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings)) ?? nil
         notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
+        schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
+    }
+}
+
+extension AppModel {
+    /// True when the saved JSON holds more tasks or log entries than were decoded.
+    static func droppedEntries(in data: Data, tasks: Int, log: Int) -> Bool {
+        guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return ((raw["tasks"] as? [Any])?.count ?? 0) > tasks || ((raw["taskLog"] as? [Any])?.count ?? 0) > log
+    }
+}
+
+/// Decodes the elements that it can and skips the rest.
+struct LossyArray<Element: Decodable>: Decodable {
+    var items: [Element] = []
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        while !c.isAtEnd {
+            if let item = try? c.decode(Element.self) { items.append(item) } else { _ = try c.decode(Skip.self) }
+        }
     }
 }
 

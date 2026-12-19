@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     private let renderDirectory: String?
     private var menuBarMenu: MenuBarMenu?
+    private var termSource: DispatchSourceSignal?
 
     override init() {
         let args = CommandLine.arguments
@@ -65,6 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.start()
+        // SIGTERM (kill, logout scripts) quits like ⌘Q, so the helper gets "back to normal" and state is saved.
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        termSource = term
         let menu = MenuBarMenu(model: model)
         menu.install()
         menuBarMenu = menu
