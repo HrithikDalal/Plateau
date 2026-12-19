@@ -352,6 +352,34 @@ code, not copied (it has a different project layout).
 - Tests: 383 pass, strict concurrency 0. Deliberate breakages of the batch: 18 of 18 caught (one
   survivor first; a test was added for it).
 
+### Overnight 2026-12-20: the other line's app features, rebuilt one at a time (app only, fakes and renders)
+- **Notifications** (`Core/Notifications.swift`, `App/NotificationDispatcher.swift`): limit reached
+  (off by default: it would come daily), Top up done, discharge done, calibration done, battery too
+  warm, charger too weak, helper problem. One switch each in Settings → Notifications, plus "in the
+  simulator too" (off). Each kind is rate-limited (10 minutes to an hour), and the limit is saved
+  across launches. A condition already true at launch isn't news. "Helper problem" means a helper that
+  answered this session and then went quiet for over a minute, or a version mismatch; a helper that was
+  never installed is never "lost". macOS asks for permission on the first post, or on "Send a test".
+  Not built: its "helper refused a change" (with every policy switch off, refusals are routine and
+  it would nag) and "re-check needed" (this code has no such state).
+- **Weak charger** (`Core/WeakCharger.swift`): when the Mac draws more than the charger's rating for a
+  minute (both ways; a gap over 30 s or a clock step restarts the minute), a solid ochre warning shows
+  in the popover and on every dashboard page, and a notification goes out. It's never shown while
+  Plateau holds the charger off. It uses only the charger's rating and the Mac's draw, which Plateau
+  already read. The simulator's charger now covers the Mac first (a 5 W charger drains a 9 W Mac even
+  "while charging"), and Settings → Simulator has a charger rating to try it.
+  Not built, your call: its charger details (adds its voltage and current, two more numbers read
+  from the charger). Say if you want them.
+- **Accessibility**: see [accessibility.md](accessibility.md). Contrast is computed and tested for every
+  pair; secondary text is darker (6.6:1); Increase Contrast firms up lines and grey text; VoiceOver reads
+  each readout, power-flow node, statistic and chart as one sentence; headings; the gauge takes Tab and
+  arrow keys. Not checked live: VoiceOver and the keyboard by hand (its "Still to check" list).
+- Hand checks for these (simulation-only is enough, `open build/Plateau.app --args --simulation-only`):
+  1. Settings → Notifications → Send a test: macOS asks once, then the sample shows.
+  2. Settings → Simulator → Charger rating 5 W: after about a minute the ochre warning shows, and a
+     "Charger too weak" notification if "In the simulator too" is on.
+  3. VoiceOver (⌘F5) over the popover; Tab to the gauge and press the arrow keys.
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
