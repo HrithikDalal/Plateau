@@ -380,6 +380,90 @@ code, not copied (it has a different project layout).
      "Charger too weak" notification if "In the simulator too" is on.
   3. VoiceOver (⌘F5) over the popover; Tab to the gauge and press the arrow keys.
 
+### Overnight 2026-12-20: the four reviews' fixes (code only, fakes and renders; nothing installed)
+The reviews are in [REVIEW-2026-12-20.md](REVIEW-2026-12-20.md), with what was done about each. The
+installed helper is still `a950ed3b…`; none of the helper changes below reach the Mac until you
+reinstall from the latest commit.
+
+**Helper** (needs a reinstall to take effect):
+- A charger key the start-up probe couldn't read is reported at start, in `--status`, and makes a plain
+  `--reset` exit 4; before, it looked like "this Mac has no charger key" and `--reset` said all clear.
+- A line that repeats (a restore failing on every 15 s watchdog tick) is written once, then at most every
+  5 minutes with a count; the log isn't rotated, so this kept it from filling.
+- When the app goes quiet, the helper compares hardware only: the "keep limit on disconnect" flag no
+  longer made it re-run a no-op rollback every tick.
+- Build ID: the helper now reports an ID of its own code only (`Sources/Core`, `Hardware`, `Helper`). An
+  app-only change no longer alters the helper's checksum (checked: identical before and after an
+  app-only edit) and no longer reads as "a different helper" on Hardware & Safety. Recompute it from
+  a commit with `for d in Core Hardware Helper; do git rev-parse <commit>:Sources/$d; done | git hash-object --stdin`.
+  `--version` now prints "helper source <id>". The installed helper reports the old whole-tree ID, so
+  Hardware & Safety will say it differs until you reinstall (true: it predates these changes).
+- Protocol still 1. The Low Power power-source field was added without a bump, and a protocol-1 helper
+  from before it changes every source. Bump to 2 **at the next reinstall**, not before: the version
+  check is exact, so a bumped app would stop talking to the helper you're trialling.
+
+**App** (in the build now):
+- A stopped discharge or calibration is saved at once, so a crash can't bring it back; the control loop
+  keeps running while a menu or alert is open; one unreadable scheduled task no longer empties the
+  schedule (the readable ones load, and a copy of the original is kept); simulation-only mode can't
+  reach the helper even through the renderer's preview; SIGTERM quits cleanly.
+- Low Power Mode: every change names its power source. The low-battery rule's battery setting is put
+  back at the next plug-in (or when the charge rises above the level unplugged), so the next unplug at
+  90% isn't still in Low Power Mode; a setting you made is never undone. A change the helper couldn't
+  make is reported. A hand toggle goes to the source macOS is using.
+- Notifications show while Plateau is the active app (they were dropped then, including "Send a test");
+  the notification baseline waits for the helper's first answer (a mismatched helper was "news" at
+  every launch); switches for events that can't happen here are off with the reason; when permission
+  is refused, the row offers Notifications Settings instead of a test that shows nothing.
+- `plateau://` Discharge, Top up and Calibrate links pass the same checks as the buttons; Calibrate from
+  a button or the menu asks first (hours, a full cycle of wear).
+- Overlapping macOS-limit sends (arrow keys on the gauge): only the latest reply counts, and a failure
+  puts back the setting from before the burst.
+- The simulator has its own in-memory history (pretend readings used to go into the saved one), and the
+  schedule waits while simulating, as if the Mac were asleep; the Schedule page says so. History
+  already saved by earlier builds may still hold simulator readings: they aren't marked, so they can't
+  be picked out.
+- A discharge counts as enforced while the charger is off. Before, the chip said "Not enforced" during
+  a discharge below macOS's limit, though nothing could charge.
+- Action results show in the popover and on every page, with a dismiss button, and clear after five
+  minutes.
+- Wording: "Needs helper" comes before "Off until checked" when the helper isn't installed; Discharge
+  says "Below the limit" vs "At the limit" and its tile names the target ("To 80%"); calibration gives
+  one reason; "Pause charging" is now "Set limit to the current charge" (what it always did) and never
+  changes a saved limit that has no effect; the schedule form says what a task would really do here
+  before it's added, and its limit stepper offers only 80–100% where macOS sets the limit.
+- VoiceOver: keep-awake menu named with its state; segmented controls in rows named; calibration steps
+  read "Step n of 4"; the gauge is "Charge limit gauge"; battery power keeps its sign.
+- Design: glyphs for holding and on battery no longer draw a battery level; the no-flow leg is one
+  dashed line; the charger leg is neutral; true minus for watts and milliamps; stat icons in a fixed
+  column; tiles top-aligned; dashed kept for "not enforced" only (the Mac's draw is solid, the limit
+  rule is dashed when not enforced, end-of-list arrows hide, another battery app is a solid warning);
+  the simulation footer and the overview's second limit figure are gone.
+- Kept on purpose: the "Simulated" chips on every row in the simulator. The designer wanted fewer;
+  you asked for simulated features to say "Simulated" rather than "Works".
+
+**Not done** (listed in the review file): the helper's "sleeping" latch and a refreshable probe for
+floor and sleep (rollback already re-probes, and nothing can switch the charger off without a probe);
+the heartbeat margin at a 20 s update interval; splitting the macOS-limit logic out of AppModel; links
+from badges to their reasons; Settings split into sections; the Hardware & Safety table layout.
+
+**Results:** 453 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
+27 commits after the review commit (this note included), nothing pushed. Deliberate breakages of the night's fixes: 29 of 29
+caught, after tests were added for the 2 that first survived. The trial recorder ran all night: helper
+PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 80% whenever on the
+charger (macOS reports none on battery).
+
+**Hand checks for these** (simulation-only is enough unless marked):
+1. Settings → Notifications → Send a test, with Plateau's dashboard in front: the banner shows.
+2. Popover → Calibrate: the "Start calibration?" question; Cancel leaves nothing started.
+3. Settings → Simulator → Charger rating 5 W: the ochre warning after about a minute; then 96 W: it
+   goes at once.
+4. Schedule page while simulating: the "waits while the simulator is on" note; pick "Set charge limit"
+   and check the hint and the stepper's range.
+5. VoiceOver (⌘F5) over the popover and a calibration run's steps.
+6. Real Mac, no root: Hardware & Safety → Builds shows "Installed helper … different helper code"
+   (expected until the reinstall).
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
