@@ -152,7 +152,7 @@ build/com.plateau.helper --version            # "helper source <id>": the same a
 #   for d in Core Hardware Helper; do git rev-parse HEAD:Sources/$d; done | git hash-object --stdin
 # (builds from before 2026-12-20 printed "source tree", the ID of all of Sources)
 shasum -a 256 build/com.plateau.helper        # was a950ed3b…2b68ce7e for the 2026-12-18 run; a later
-#   commit gives a different value (47039664… at 1093f59's helper code). Note it and compare below.
+#   commit gives a different value (ab64e323… for helper source a00f3936…, at 2394056). Note it and compare below.
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-5
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-5/
 shasum -a 256 /var/tmp/plateau-verify-5/com.plateau.helper   # must match the line above
@@ -445,19 +445,47 @@ reinstall from the latest commit.
 - Kept on purpose: the "Simulated" chips on every row in the simulator. The designer wanted fewer;
   you asked for simulated features to say "Simulated" rather than "Works".
 
-**Not done** (listed in the review file): the helper's "sleeping" latch and a refreshable probe for
-floor and sleep (rollback already re-probes, and nothing can switch the charger off without a probe);
-the heartbeat margin at a 20 s update interval; splitting the macOS-limit logic out of AppModel; links
-from badges to their reasons; Settings split into sections; the Hardware & Safety table layout.
+**Second pass, same night** (after the advisor's check):
+- Status words: below macOS's limit and not charging, the chip says "Not charging" in slate, not
+  "Charging paused" (nobody paused anything); a weak charger reads "Battery assisting" in slate, not
+  an ochre "Discharging"; Plateau's own modes keep their words and colours. "N min until 100%" (and the
+  menu bar's time) shows only where the limit in force is 100% or Top up is running. The gauge's line
+  is hidden where it only repeats the readout (on battery, battery assisting).
+- A path to the reason: feature badges, the "Monitoring only" banner ("See why in Hardware & Safety")
+  and the popover footer's helper status open Hardware & Safety. Its legend moved above the list, and
+  "docs/SAFETY.md" became an "Open the Safety Guide" button (when Plateau runs from its build folder).
+- One name per thing: "Battery Settings…" in the popover and on Charge Control; "Undo Plateau's change";
+  "Not possible" (control while asleep) and "Not needed here" (stay awake) instead of "No verified way
+  here"; "the simulation" everywhere (no "simulation-only mode", "synthetic"); the banner says macOS's
+  limit "is set to 80%", true even while the battery is above it; "Label: value" run-ons are sentences.
+- Where things live: the Low Power Mode switch joins its rules in Settings; the simulator is first in
+  Settings; Charge Control's "Indicators" is "Charger light"; empty History charts say so; with no
+  reading, the popover shows why ("Battery status unreadable.") instead of "Reading the battery…".
+- Engineer E8: after a failed request, the app asks the helper for its status at the next tick, not
+  after 30 s. At a 20 s update interval the old wait could pass the helper's 90 s timeout and switch the
+  charger back on mid-discharge. The fake helper answers inline, so only the unit test shows the rule;
+  the integration test checks the outcome.
 
-**Results:** 453 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
-29 commits after the review commit, nothing pushed. The last one: the Charge limit row no longer says
-"charging stops here" where nothing holds the limit. Deliberate breakages of the night's fixes: 29 of 29
-caught, after tests were added for the 2 that first survived. The trial recorder ran all night: helper
+**Not done, with reasons:**
+- Helper E5 (refreshable probe for floor and sleep), E6 (sleep latch), E14 (an unreadable record's
+  mechanism kept forever): root code, low severity, and best changed with you before the reinstall.
+  E5 fails safe (it refuses to switch the charger off), E6's window is milliseconds, and E14 can't
+  happen on this Mac (its pause keys are all definitely absent).
+- Architect 8–13 (splitting AppModel's macOS-limit logic, typed feature names): refactors with no
+  change you'd see; the review itself said later.
+- Designer 11 (one surface for the popover readout), 13 (Hardware & Safety grouped by state), 14
+  (Settings split into pages, drag to reorder): layout redesigns marked "consider"; better judged
+  with you on the real screen than from renders.
+- UX 12's stall warning on one page: unchanged; the Calibrate confirmation covers the one-click start.
+
+**Results:** 461 tests pass (383 before the night's work), strict concurrency 0 in app and helper,
+35 commits after the review commit, nothing pushed. Deliberate breakages: 35 of 35 caught (29 in the first
+pass, after tests were added for the 2 that first survived; 6 in the second). Not broken on purpose:
+the schedule hint, notification availability, the Calibrate confirmation, the copy and layout changes. The trial recorder ran all night: helper
 PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 80% whenever on the
 charger (macOS reports none on battery).
 
-**Hand checks for these** (simulation-only is enough unless marked):
+**Hand checks for these** (simulation-only is enough unless marked; none done yet):
 1. Settings → Notifications → Send a test, with Plateau's dashboard in front: the banner shows.
 2. Popover → Calibrate: the "Start calibration?" question; Cancel leaves nothing started.
 3. Settings → Simulator → Charger rating 5 W: the ochre warning after about a minute; then 96 W: it
@@ -467,6 +495,9 @@ charger (macOS reports none on battery).
 5. VoiceOver (⌘F5) over the popover and a calibration run's steps.
 6. Real Mac, no root: Hardware & Safety → Builds shows "Installed helper … different helper code"
    (expected until the reinstall).
+7. Real Mac, no root: click a "Needs helper" badge, the banner's "See why in Hardware & Safety" and the
+   footer's "No helper": each opens Hardware & Safety. "Open the Safety Guide" opens SAFETY.md.
+8. Real Mac: below 80% on the charger, the chip says "Not charging" (slate).
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
