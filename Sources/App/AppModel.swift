@@ -48,12 +48,21 @@ final class AppModel {
     var probe: HardwareProbe = .none
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit?
-    /// True while on battery, when `systemLimit` is the last reading taken on the charger. macOS doesn't
+    /// True while on battery, when `systemLimit` is an earlier report kept through macOS's silence. macOS doesn't
     /// always report its Charge Limit on battery: `pmset -g battlimit` can say "No battery level limits
     /// set" although the limit is still set. Seen on this Mac on 2026-12-19: silent from 00:40 to 20:20
     /// after a night unplugged and asleep, 80% again as soon as the charger went in. Unplugged while
     /// awake at 20:58 the same day, it kept reporting 80%. What starts the silence isn't known.
-    private(set) var macOSLimitFromLastCharge = false
+    private(set) var macOSLimitFromEarlierReport = false
+    /// The last limit macOS reported, saved with Plateau's state, so a launch on battery while macOS is
+    /// silent still knows the limit. Replaced by macOS's next report.
+    struct ReportedLimit: Codable, Equatable {
+        /// The limit macOS held, or nil when it held none.
+        var limit: Int?
+        var reason: String?
+        var at: Date
+    }
+    private(set) var lastReportedLimit: ReportedLimit?
     /// Renderer-only: the macOS limit to pretend with `previewProbe`.
     var previewMacOSLimit: Int?
     /// Renderer-only: pretend the policy lets Plateau set macOS's limit and a change is on record.
@@ -424,13 +433,14 @@ final class AppModel {
             absorbSilenceOnBattery(percent: s.percent, now: now)
             return
         }
-        macOSLimitFromLastCharge = false
+        macOSLimitFromEarlierReport = false
         if reading.isUnknown, let last = systemLimit, !last.isUnknown,
            now.timeIntervalSince(lastGoodSystemLimit) < Self.systemLimitGrace {
             return
         }
         systemLimit = reading
         if !reading.isUnknown { lastGoodSystemLimit = now }
+        if !reading.isUnknown { rememberReportedLimit(reading, now: now) }
         // A sent limit stops being "pending" once macOS reports it, or after the window. Not shown
         // while charging means it's waiting for the next percent, not that it failed.
         if let p = pendingMacOSLimit,
@@ -468,11 +478,18 @@ final class AppModel {
     /// taken on the charger, and let a limit Plateau sent wait for the charger instead of failing.
     private func absorbSilenceOnBattery(percent: Int, now: Date) {
         if let last = systemLimit, !last.isUnknown {
-            macOSLimitFromLastCharge = true
+            macOSLimitFromEarlierReport = true
             lastGoodSystemLimit = now          // still the best knowledge; the helper re-checks before a put-back
+        } else if let saved = lastReportedLimit {
+            // Started on battery while macOS is silent: go by the last report, saved with the state.
+            systemLimit = saved.limit.map {
+                SystemChargeLimit(.limits([.init(soc: $0, reason: saved.reason, terminated: false)]))
+            } ?? SystemChargeLimit(.none)
+            macOSLimitFromEarlierReport = true
+            lastGoodSystemLimit = now
         } else {
             systemLimit = SystemChargeLimit(.unknown(Self.limitNotReportedOnBattery))
-            macOSLimitFromLastCharge = false
+            macOSLimitFromEarlierReport = false
         }
         if let p = pendingMacOSLimit {
             macOSLimitAwaitingNextPercent = MacOSLimitAwaiting(value: p.value, fromPercent: percent, sentAt: now)
@@ -487,6 +504,15 @@ final class AppModel {
     }
 
     static func shown(_ limit: Int?) -> String { limit.map { "\($0)%" } ?? "no limit" }
+
+    /// Saves macOS's latest report, writing Plateau's state only when it differs.
+    private func rememberReportedLimit(_ reading: SystemChargeLimit, now: Date) {
+        let limit = reading.effectiveLimit
+        let reason = reading.isManual ? "manualChargeLimit" : nil
+        let changed = lastReportedLimit?.limit != limit || lastReportedLimit?.reason != reason
+        lastReportedLimit = ReportedLimit(limit: limit, reason: reason, at: now)
+        if changed { save() }
+    }
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
@@ -506,6 +532,9 @@ final class AppModel {
         if macOSFullCharge.active, let limit = macOSLimit {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false))
         }
+        if macOSLimitFromEarlierReport, macOSLimitAwaitingNextPercent == nil {
+            n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
+        }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau will check for the \(a.value)% once the charger is connected.")
         } else if let a = macOSLimitAwaitingNextPercent {
@@ -519,7 +548,8 @@ final class AppModel {
                 : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
             n.append("macOS's Charge Limit is still lifted from Top up or calibration. Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
         }
-        if !out.allowCharging && !macOSPauses {
+        // On battery nothing is charging, so there's nothing to pause.
+        if !out.allowCharging && !macOSPauses && effectivelyPluggedIn {
             if probe.chargeInhibit == nil && limitHeldByMacOS {
                 n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
             } else if probe.chargeInhibit == nil {
@@ -1079,6 +1109,8 @@ final class AppModel {
         var simulation: Bool
         var simSpeed: Double
         var lowPowerRules: LowPowerRules
+        /// Optional so state saved by an older Plateau still loads.
+        var lastReportedLimit: ReportedLimit?
     }
 
     private var historyURL: URL? {
@@ -1110,6 +1142,7 @@ final class AppModel {
             simulation = s.simulation
             simSpeed = s.simSpeed
             lowPowerRules = s.lowPowerRules
+            lastReportedLimit = s.lastReportedLimit
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
             history = h
@@ -1122,7 +1155,7 @@ final class AppModel {
                        updateInterval: updateInterval,
                        showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,
                        menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,
-                       lowPowerRules: lowPowerRules)
+                       lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
 
@@ -1175,6 +1208,7 @@ extension AppModel.Stored {
         simulation = field(.simulation, false)
         simSpeed = field(.simSpeed, 60.0)
         lowPowerRules = field(.lowPowerRules, LowPowerRules())
+        lastReportedLimit = (try? c.decodeIfPresent(AppModel.ReportedLimit.self, forKey: .lastReportedLimit)) ?? nil
     }
 }
 

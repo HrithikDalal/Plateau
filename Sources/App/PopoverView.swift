@@ -106,9 +106,18 @@ struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
+    @Environment(\.plateauPopoverHeightCap) private var renderCap
 
-    /// The popover never grows past this; the middle scrolls, the banner and footer stay put.
-    static let maxHeight: CGFloat = 640
+    /// The popover grows to fit the screen, up to `tallest`; past that the middle scrolls and the
+    /// banner and footer stay put. Screenshots use a fixed cap so they don't depend on the screen.
+    static let tallest: CGFloat = 900
+    static let shortest: CGFloat = 480
+    static let renderHeightCap: CGFloat = 640
+    private var maxHeight: CGFloat {
+        if let renderCap { return renderCap }
+        let screen = NSScreen.main?.visibleFrame.height ?? Self.renderHeightCap
+        return max(Self.shortest, min(Self.tallest, screen - 48))
+    }
 
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
     private let _contentHeight = State<CGFloat>(initialValue: 0)
@@ -117,14 +126,20 @@ struct PopoverView: View {
     private var bannerHeight: CGFloat { get { _bannerHeight.wrappedValue } nonmutating set { _bannerHeight.wrappedValue = newValue } }
     private let _footerHeight = State<CGFloat>(initialValue: 0)
     private var footerHeight: CGFloat { get { _footerHeight.wrappedValue } nonmutating set { _footerHeight.wrappedValue = newValue } }
+    /// Where each block of the middle ends, from its top: the visible part stops only between blocks.
+    private let _blockBottoms = State<[CGFloat]>(initialValue: [])
+    private var blockBottoms: [CGFloat] { get { _blockBottoms.wrappedValue } nonmutating set { _blockBottoms.wrappedValue = newValue } }
 
     /// Room left for the scrolling middle once the banner, footer, padding and gaps are placed.
     private var scrollHeight: CGFloat {
         // Gaps: banner, middle, hairline, footer (the hairline only shows when the middle overflows,
         // and is counted always so the height doesn't jump when it appears).
         let gaps = Space.m * (bannerHeight > 0 ? 3 : 2) + 1
-        let room = Self.maxHeight - 2 * Space.l - gaps - bannerHeight - footerHeight
-        return max(80, min(contentHeight, room))
+        let room = maxHeight - 2 * Space.l - gaps - bannerHeight - footerHeight
+        guard contentHeight > room else { return max(80, contentHeight) }
+        // Stop between blocks, so an action tile (say) never shows cut in half. leading 1: the middle's
+        // outline padding above the first block.
+        return max(80, ScrollFit.visibleHeight(blockBottoms: blockBottoms, room: room, leading: 1, gap: Space.s))
     }
 
     private var overflows: Bool { contentHeight > scrollHeight + 1 }
@@ -145,8 +160,9 @@ struct PopoverView: View {
             .mask {
                 VStack(spacing: 0) {
                     Color.black
+                    // Only over the gap after the last whole block, so nothing visible is faded.
                     LinearGradient(colors: [.black, .black.opacity(overflows ? 0.15 : 1)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: overflows ? 20 : 0)
+                        .frame(height: overflows ? Space.s : 0)
                 }
             }
             if overflows { Hairline() }
@@ -162,16 +178,20 @@ struct PopoverView: View {
     private var middle: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             if let s = model.snapshot {
-                readout(s)
-                NoticeBox(lines: model.notices)
+                readout(s).reportsBlockBottom()
+                NoticeBox(lines: model.notices).reportsBlockBottom()
                 ForEach(model.popoverLayout.visibleSections, id: \.self) { section in
-                    self.section(section, s)
+                    self.section(section, s).reportsBlockBottom()
                 }
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
             }
         }
+        .coordinateSpace(name: Self.middleSpace)
+        .onPreferenceChange(BlockBottomsKey.self) { blockBottoms = $0 }
     }
+
+    static let middleSpace = "popoverMiddle"
 
     @ViewBuilder
     private func section(_ section: PopoverLayout.Section, _ s: BatterySnapshot) -> some View {
@@ -349,6 +369,20 @@ struct PopoverView: View {
 }
 
 /// Reports a view's height (used to size the popover's scrolling middle).
+/// Each block of the popover's middle reports where it ends, so the visible part can stop between them.
+private struct BlockBottomsKey: PreferenceKey {
+    static let defaultValue: [CGFloat] = []
+    static func reduce(value: inout [CGFloat], nextValue: () -> [CGFloat]) { value += nextValue() }
+}
+
+private extension View {
+    func reportsBlockBottom() -> some View {
+        background(GeometryReader { g in
+            Color.clear.preference(key: BlockBottomsKey.self, value: [g.frame(in: .named(PopoverView.middleSpace)).maxY])
+        })
+    }
+}
+
 struct HeightReader: View {
     let onChange: (CGFloat) -> Void
     var body: some View {

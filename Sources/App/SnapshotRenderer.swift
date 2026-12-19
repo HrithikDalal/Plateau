@@ -182,7 +182,8 @@ enum SnapshotRenderer {
                                         name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false) {
         // `busy` approximates the menu-bar window's translucency over a cluttered desktop: a striped,
         // colourful backdrop under a regular material. The real window's blur isn't reproduced exactly.
-        let root = view.environment(model).environment(\.plateauRenderAsNormalMode, asNormal).frame(width: width, height: height)
+        let root = view.environment(model).environment(\.plateauRenderAsNormalMode, asNormal)
+            .environment(\.plateauPopoverHeightCap, PopoverView.renderHeightCap).frame(width: width, height: height)
             .background {
                 if busy {
                     // Off-screen capture doesn't draw materials, so approximate the menu-bar window:

@@ -256,6 +256,15 @@ extension EnvironmentValues {
     }
 }
 
+/// Renderer only: a fixed height cap for the popover, so screenshots don't depend on the screen.
+private struct PopoverHeightCapKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues {
+    var plateauPopoverHeightCap: CGFloat? {
+        get { self[PopoverHeightCapKey.self] }
+        set { self[PopoverHeightCapKey.self] = newValue }
+    }
+}
+
 /// Renderer only: draw a `previewProbe` preview the way normal mode would show it (mode banner, footer,
 /// helper status), to document the state this Mac really runs in. Never set by the app itself.
 private struct RenderAsNormalModeKey: EnvironmentKey { static let defaultValue = false }

@@ -1086,11 +1086,25 @@ struct MacOSLimitOnBatteryTests {
         mac.run(600, model: model)
         #expect(model.systemLimit?.reading != SystemChargeLimit.Reading.none, "silence on battery isn't 'no limit'")
         #expect(model.macOSLimit == 80 && model.limitHeldByMacOS && model.limitInForce == 80)
-        #expect(model.macOSLimitFromLastCharge)
+        #expect(model.macOSLimitFromEarlierReport)
+        #expect(model.notices.contains { $0.contains("goes by the last limit it reported: 80%") })
         #expect(model.lastActionMessage == nil)
         mac.cablePluggedIn = true
         mac.run(70, model: model)
-        #expect(model.macOSLimit == 80 && !model.macOSLimitFromLastCharge)
+        #expect(model.macOSLimit == 80 && !model.macOSLimitFromEarlierReport)
+    }
+
+    @Test func nothingToPauseOnBattery() {
+        let mac = FakeMac(policy: WritePolicy())      // no macOS limit: Plateau's own 80% applies
+        mac.level.percent = 85
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.chargeLimit = 80
+        mac.run(10, model: model)
+        #expect(model.notices.contains { $0.contains("wants to pause charging") }, "on the charger it's worth saying")
+        mac.cablePluggedIn = false
+        mac.run(10, model: model)
+        #expect(!model.notices.contains { $0.contains("wants to pause charging") }, "on battery nothing charges")
     }
 
     @Test func startedOnBatteryItSaysWhyTheLimitIsntKnownYet() {
@@ -1118,6 +1132,7 @@ struct MacOSLimitOnBatteryTests {
         #expect(model.lastActionMessage == nil, "no failure while macOS can't show it")
         #expect(model.macOSLimitAwaitingNextPercent?.value == 90)
         #expect(model.notices.contains { $0.contains("check for the 90% once the charger is connected") })
+        #expect(model.notices.filter { $0.contains("isn't reporting its Charge Limit") }.count == 1, "one notice, not two")
         mac.cablePluggedIn = true
         mac.run(70, model: model)
         #expect(model.macOSLimitAwaitingNextPercent == nil && model.macOSLimit == 90)
@@ -1170,7 +1185,7 @@ struct MacOSLimitOnBatteryTests {
         mac.run(10, model: model)
         mac.cablePluggedIn = false
         mac.run(70, model: model)
-        #expect(model.macOSLimit == 80 && !model.macOSLimitFromLastCharge)
+        #expect(model.macOSLimit == 80 && !model.macOSLimitFromEarlierReport)
         model.setLimit(90)
         mac.run(10, model: model)
         #expect(model.macOSLimit == 90 && model.pendingMacOSLimit == nil)

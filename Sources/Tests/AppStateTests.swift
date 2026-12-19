@@ -141,6 +141,47 @@ struct RelaunchTests {
         #expect(!after.controller.sleepPending)
     }
 
+    /// macOS can stop reporting its Charge Limit on battery. A launch on battery during that silence
+    /// goes by the reading saved at the last charge, and says so.
+    @Test func aLaunchOnBatteryWhileMacOSIsSilentUsesTheLimitSavedOnTheCharger() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let first = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        let before = launch(first, prefs: prefs, storage: storage)
+        first.run(10, model: before)
+        #expect(before.macOSLimit == 80 && before.lastReportedLimit?.limit == 80)
+
+        let second = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        second.cablePluggedIn = false                 // macOS is silent on battery (the fake always is)
+        let after = launch(second, prefs: prefs, storage: storage)
+        second.run(10, model: after)
+        #expect(after.macOSLimit == 80 && after.limitHeldByMacOS && after.macOSLimitFromEarlierReport)
+        #expect(after.notices.contains { $0.contains("goes by the last limit it reported: 80%") })
+        #expect(!after.notices.contains { $0.contains("will read it when you plug in") })
+        second.cablePluggedIn = true
+        second.run(70, model: after)
+        #expect(after.macOSLimit == 80 && !after.macOSLimitFromEarlierReport)
+        #expect(!after.notices.contains { $0.contains("isn't reporting its Charge Limit") })
+        withExtendedLifetime(first) {}
+    }
+
+    @Test func aLimitChangedOnTheChargerReplacesTheSavedOne() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let first = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        let before = launch(first, prefs: prefs, storage: storage)
+        first.run(10, model: before)
+        prefs.values = MCLValues(featureState: 1, limit: 90)
+        prefs.notifyChanged()                         // changed in System Settings
+        first.run(70, model: before)
+        #expect(before.lastReportedLimit?.limit == 90)
+
+        let second = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        second.cablePluggedIn = false
+        let after = launch(second, prefs: prefs, storage: storage)
+        second.run(10, model: after)
+        #expect(after.macOSLimit == 90)
+        withExtendedLifetime(first) {}
+    }
+
     /// B4, app side: one field that doesn't decode doesn't lose the lifted-limit record.
     @Test func aDamagedControllerFieldKeepsTheLiftRecord() throws {
         let json = #"{"controller":{"macOSLimitLiftedFrom":85,"heat":"not an object","futureField":[1,2,3]},"simulation":false}"#

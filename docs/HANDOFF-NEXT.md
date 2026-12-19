@@ -288,6 +288,19 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
   limit is now read after the battery on each tick. Tests: the fake Mac now reports nothing on battery
   like this Mac; 7 new tests (one with macOS still reporting on battery); 358 pass, 0 warnings, strict concurrency 0. Deliberate breakages: 9 of 9
   caught (two others showed a check that could never decide anything, so it was removed).
+- Hands-on, same evening: unplugged at 20:58 (awake), macOS kept reporting 80% until at least 21:02 and
+  was silent by 21:05. So it goes silent a few minutes after unplugging, awake too. The user reopened
+  Plateau at 21:10 (during the silence) and sent a screenshot; follow-up fixes, app only:
+  - The last limit macOS reported is saved with Plateau's state (`lastReportedLimit`, optional, so
+    older state still loads), so a launch on battery during the silence still knows it. A notice says
+    Plateau goes by the last limit macOS reported; plugging in replaces it.
+  - The "Plateau wants to pause charging…" notices no longer show on battery (nothing charges there).
+  - Popover: grows to fit the screen (up to 900 pt; screenshots keep 640 so they stay repeatable), and
+    when the middle still doesn't fit, the visible part ends in the gap after the last whole block
+    (`ScrollFit`), so action tiles are never cut in half. Checked in off-screen renders, not yet by hand.
+  - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
+    first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
+    state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.
 - Not changed (helper, after the trial): the helper's own `--macos-limit` prints "macOS isn't limiting
   the charge" on battery too. `--verify-macos-limit` already needs the charger on every reading.
 
