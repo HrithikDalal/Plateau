@@ -148,7 +148,7 @@ struct OverviewPage: View {
                 PageSection(title: "Battery") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l), count: 4), alignment: .leading, spacing: Space.l) {
                         StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                                  detail: s.fullChargeCapacityMAh.map { "\($0) of \(s.designCapacityMAh ?? 0) mAh" }, symbol: "heart")
+                                  detail: s.capacityDetail(), symbol: "heart")
                         StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
                         StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
                         StatValue(title: "Gauge reading", value: s.hardwarePercent.map { String(format: "%.1f%%", $0) } ?? "–",

@@ -66,6 +66,12 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
         return Double(full) / Double(design) * 100
     }
 
+    /// What the maximum-capacity percentage is made of, e.g. "4,600 of 5,000 mAh". Nil unless both are read.
+    public func capacityDetail(locale: Locale = .current) -> String? {
+        guard let full = fullChargeCapacityMAh, let design = designCapacityMAh, design > 0 else { return nil }
+        return "\(full.formatted(.number.locale(locale))) of \(design.formatted(.number.locale(locale))) mAh"
+    }
+
     /// Battery considered full for calibration purposes.
     public var isFull: Bool { percent >= 100 && (fullyCharged || (isPluggedIn && amperageMA <= 50)) }
 }

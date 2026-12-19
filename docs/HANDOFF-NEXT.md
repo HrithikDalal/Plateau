@@ -301,6 +301,10 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
     tiles whole, no pause notice on battery. It showed the power-flow panel's "Unplugged" splitting
     mid-word; each value now stays on one line, checked in a new render (`popover-on-battery*.png`;
     no screenshot state had the Mac on battery before).
+  - The popover's Maximum capacity showed "Gauge reading 70.8%" beneath it, which read as a second,
+    alarming health figure; it was the gauge's raw charge level. It now shows full against design
+    capacity ("4,598 of 5,003 mAh", shared with the dashboard, which used to print "of 0 mAh" when the
+    design capacity was missing). The gauge reading stays on the dashboard under its own label.
   - Tests: 365 pass, 0 warnings, strict concurrency 0. Deliberate breakages of this round and the
     first: 18 of 19 caught. The survivor drops the immediate save when macOS's report changes; the
     state is also saved on quit, every 5 minutes and on other changes, so tests can't isolate it.

@@ -321,7 +321,7 @@ struct PopoverView: View {
         Grid(alignment: .topLeading, horizontalSpacing: Space.m, verticalSpacing: Space.m) {
             GridRow {
                 StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                          detail: s.hardwarePercent.map { String(format: "Gauge reading %.1f%%", $0) }, symbol: "heart")
+                          detail: s.capacityDetail(), symbol: "heart")
                 StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
             }
             GridRow {
