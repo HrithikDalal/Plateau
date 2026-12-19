@@ -310,7 +310,7 @@ struct PopoverView: View {
 
     /// Short enough for the footer; the full status is the tooltip and on Hardware & Safety.
     private var footerStatus: String {
-        if model.simulation && !asNormal { return "Synthetic data" }
+        if model.simulation && !asNormal { return "" }   // the banner above already says so
         switch model.helper {
         case .notInstalled: return "No helper"
         case .connected: return "Helper connected"
@@ -328,7 +328,8 @@ struct PopoverView: View {
             Text(footerStatus)
                 .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 .lineLimit(1).truncationMode(.tail)
-                .help(model.simulation && !asNormal ? "Synthetic data" : model.helper.label)
+                .help(model.simulation && !asNormal ? "" : model.helper.label)
+                .accessibilityHidden(footerStatus.isEmpty)
             Spacer(minLength: 0)
             Button { openDashboard(openWindow, page: .settings) } label: { Image(systemName: "gearshape") }
                 .plateauButton(.quiet)

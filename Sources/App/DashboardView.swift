@@ -127,7 +127,10 @@ struct OverviewPage: View {
                             Spacer()
                             VStack(alignment: .trailing, spacing: Space.s) {
                                 model.statusChip
-                                Text(model.limitHeldByMacOS ? "macOS limit \(model.limitInForce)%" : "Limit \(model.limitInForce)%").font(TypeScale.smallValue).foregroundStyle(Theme.muted)
+                                // The gauge below names the limit; here only who sets it, when that isn't Plateau.
+                                if model.limitHeldByMacOS {
+                                    Text("Limit set by macOS").font(TypeScale.caption).foregroundStyle(Theme.muted)
+                                }
                             }
                         }
                         .accessibilityElement(children: .ignore)
