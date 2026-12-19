@@ -53,6 +53,15 @@ struct HelperLinkTests {
         #expect(link.stateToSend(dischargeState, now: t0 + 31) != nil)  // change
     }
 
+    @Test func afterAFailureTheStatusIsAskedForAtOnce() {
+        var link = HelperLink()
+        link.absorb(reply(adapterEnabled: true), now: t0)
+        #expect(!link.statusPollDue(lastCheck: t0, now: t0 + 20), "all well: every 30 s")
+        #expect(link.statusPollDue(lastCheck: t0, now: t0 + 31))
+        link.absorbFailure("no answer", notInstalled: false)
+        #expect(link.statusPollDue(lastCheck: t0 + 20, now: t0 + 21), "after a failure: at the next tick")
+    }
+
     @Test func heldOffOnlyWhenTheHelperConfirmsIt() {
         var link = HelperLink()
         link.absorb(reply(adapterEnabled: true), now: t0)
@@ -645,6 +654,28 @@ struct AppHelperWiringTests {
         #expect(model.helper == .connected)
         #expect(model.controller.manualDischargeTarget == 77)
         #expect(mac.chargerOff && mac.watchdogActions.isEmpty)
+    }
+
+    /// At a 20 s update interval, one failed request at any point in the cycle is made up before the
+    /// helper's 90 s heartbeat timeout: the charger is never switched back on mid-discharge.
+    /// The fake answers inline, so the apply goes out in the same tick as the status poll; the real app
+    /// waits a tick for the reply, which is where the old 30 s poll could pass 90 s. This test guards
+    /// the outcome; `afterAFailureTheStatusIsAskedForAtOnce` pins the rule (it fails without it, this doesn't).
+    @Test func oneFailureAtATwentySecondIntervalNeverReachesTheWatchdog() {
+        for failing in 1...6 {
+            let mac = FakeMac()
+            let model = start(mac)
+            mac.level.percent = 95
+            model.startDischarge(to: 60)
+            var tick = 0
+            mac.run(240, every: 20, model: model) {
+                tick += 1
+                mac.helperDown = tick == failing + 2   // down for exactly one tick, then back
+            }
+            #expect(mac.watchdogActions.allSatisfy { $0 != .heartbeatLost }, "failure at tick \(failing + 2)")
+            #expect(mac.chargerOff, "failure at tick \(failing + 2)")
+            #expect(model.helper == .connected)
+        }
     }
 
     @Test func helperSilentPastTheWatchdogEndsInTheChargerOn() {

@@ -43,6 +43,15 @@ public struct HelperLink: Equatable, Sendable {
 
     public init() {}
 
+    /// Whether to ask the helper for its status now. Every 30 s while all is well; after a failed
+    /// request, at every tick, so one dropped reply can't run past the helper's 90 s heartbeat timeout
+    /// (at a 20 s update interval, waiting 30 s more for the poll could, and the charger would come back
+    /// on mid-discharge).
+    public func statusPollDue(lastCheck: Date, now: Date) -> Bool {
+        if case .error = connection { return true }
+        return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
+    }
+
     /// The state to send now, or nil. Sends on any change, and at least every `heartbeatInterval`
     /// so the helper's watchdog never mistakes a steady state for a vanished app.
     public mutating func stateToSend(_ state: AppliedState, now: Date) -> AppliedState? {

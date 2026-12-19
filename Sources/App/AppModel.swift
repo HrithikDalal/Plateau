@@ -745,7 +745,7 @@ final class AppModel {
     func refreshHelper(force: Bool) {
         guard launchMode == .normal else { return }
         let now = currentDate()
-        guard force || now.timeIntervalSince(lastHelperCheck) > 30 else { return }
+        guard force || link.statusPollDue(lastCheck: lastHelperCheck, now: now) else { return }
         lastHelperCheck = now
         guard helperInstalled() else { link.markNotInstalled(); return }
         helperSend(HelperRequest(command: .status)) { [weak self] in self?.absorb($0) }
