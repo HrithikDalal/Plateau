@@ -65,7 +65,9 @@ HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 
 # The app's model (no SwiftUI views): its helper wiring runs in the tests through AppHooks. The real
 # login item is compiled in so the model links, but tests always pass a fake through AppHooks.
-APP_TESTABLE := Sources/App/AppModel.swift Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift
+# Every AppModel*.swift file is compiled in by pattern, so a new part of the model is tested without
+# being listed here.
+APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift
 
 $(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
 	swiftc -target $(TARGET) -swift-version 5 -parse-as-library -module-name PlateauTests \

@@ -296,9 +296,12 @@ final class AppModel {
     }
 
     var isEnforced: Bool {
-        if !requested.allowCharging && !canPauseCharging
+        let chargerOffWorks = canUse("Discharge / automatic discharge")
+        if !requested.adapterEnabled && !chargerOffWorks { return false }
+        // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
+        let chargerHeldOffByRequest = !requested.adapterEnabled && chargerOffWorks
+        if !requested.allowCharging && !chargerHeldOffByRequest && !canPauseCharging
             && !macOSPausesCharging(at: snapshot?.percent ?? 0) { return false }
-        if !requested.adapterEnabled && !canUse("Discharge / automatic discharge") { return false }
         return true
     }
 
