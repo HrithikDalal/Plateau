@@ -58,25 +58,56 @@ public struct LowPowerRules: Codable, Equatable, Sendable {
     }
 }
 
-/// Remembers the last situation, so rules fire only on a change of situation.
+/// One Low Power Mode change, for one power source. macOS keeps the setting per source, so a change
+/// made for the charger leaves the battery's alone and the other way round.
+public struct LowPowerChange: Equatable, Sendable {
+    public var on: Bool
+    public var source: PowerSourceScope
+    public init(_ on: Bool, _ source: PowerSourceScope) { self.on = on; self.source = source }
+}
+
+/// Remembers the last situation, so rules fire only on a change of situation, and whether the
+/// low-battery rule turned the battery's Low Power Mode on.
 public struct LowPowerRuleEngine: Equatable, Sendable {
     public private(set) var lastSituation: LowPowerRules.Situation?
+    /// The low-battery rule turned the battery's setting on. That setting outlives the charge (macOS
+    /// keeps it for the next time on battery), so it is turned off again at the next plug-in, or when
+    /// the battery rises above the low level unplugged. A setting the user made is never undone.
+    public private(set) var lowRuleTurnedOn = false
 
     public init() {}
 
-    /// Returns the Low Power Mode state to switch to now, or nil for no change.
+    /// Returns the changes to make now, battery first; empty for none.
     /// - Parameters:
     ///   - pluggedIn: the charger is connected as far as Plateau can tell (counting a charger Plateau has
     ///     switched off as connected, so Plateau's own discharge doesn't trigger the on-battery rule).
-    ///   - current: Low Power Mode right now.
-    public mutating func step(_ rules: LowPowerRules, pluggedIn: Bool, percent: Int, current: Bool) -> Bool? {
-        guard rules.enabled else { lastSituation = nil; return nil }
+    ///   - current: Low Power Mode right now, for the source in use.
+    public mutating func step(_ rules: LowPowerRules, pluggedIn: Bool, percent: Int, current: Bool) -> [LowPowerChange] {
+        guard rules.enabled else { lastSituation = nil; lowRuleTurnedOn = false; return [] }
         let now = rules.situation(pluggedIn: pluggedIn, percent: percent)
         // The first reading (after launch, turning the rules on, or the helper connecting) only records
         // the situation: it isn't a change, so a state set by hand is left alone.
-        guard let last = lastSituation else { lastSituation = now; return nil }
+        guard let last = lastSituation else { lastSituation = now; return [] }
         lastSituation = now
-        guard now != last, let want = rules.wanted(in: now), want != current else { return nil }
-        return want
+        guard now != last else { return [] }
+        var changes: [LowPowerChange] = []
+        switch now {
+        case .batteryLow:
+            if !current { changes.append(LowPowerChange(true, .battery)); lowRuleTurnedOn = true }
+        case .battery:
+            // Unplugged above the low level, or risen above it unplugged.
+            if let want = rules.wanted(in: .battery) {
+                if want != current { changes.append(LowPowerChange(want, .battery)) }
+            } else if lowRuleTurnedOn, last == .batteryLow, current {
+                changes.append(LowPowerChange(false, .battery))
+            }
+            lowRuleTurnedOn = false
+        case .charger:
+            // Put back the battery's setting first, then the charger rule.
+            if lowRuleTurnedOn, rules.wanted(in: .battery) != true { changes.append(LowPowerChange(false, .battery)) }
+            lowRuleTurnedOn = false
+            if let want = rules.wanted(in: .charger), want != current { changes.append(LowPowerChange(want, .charger)) }
+        }
+        return changes
     }
 }

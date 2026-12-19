@@ -389,9 +389,13 @@ final class AppModel {
         // After the battery read: a "no limit" reading means something different on battery.
         if !simulation { refreshSystemLimit(now: now) }
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
-        if canSwitchLowPowerMode,
-           let want = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode) {
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.setLowPowerMode(want) } }
+        if canSwitchLowPowerMode {
+            let changes = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode)
+            if !changes.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { for c in changes { self?.setLowPowerMode(c.on, source: c.source) } }
+                }
+            }
         }
         var inForce = settings
         inForce.chargeLimit = limitInForce
@@ -1057,17 +1061,29 @@ final class AppModel {
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
     func pauseChargingNow() { if let p = snapshot?.percent { settings.chargeLimit = max(ChargeSettings.limitRange.lowerBound, p) } }
 
-    func setLowPowerMode(_ on: Bool) {
-        if simulation { sim.lowPowerMode = on; tick(advanceSimulation: false); return }
+    /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
+    /// other source's setting (High Power on the charger, say) is the user's. No source: the one in use,
+    /// as macOS reports it (not counting a charger Plateau has switched off as connected).
+    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil) {
+        let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
+        let source = source ?? inUse
+        if simulation {
+            // The simulator keeps one setting: only a change for the source in use shows.
+            if source == inUse { sim.lowPowerMode = on }
+            tick(advanceSimulation: false); return
+        }
         guard policy.lowPowerMode, helper == .connected else {
             lastActionMessage = "Low Power Mode changes are disabled (helper policy)."
             return
         }
-        // Only the source the rule is acting on: macOS keeps Energy Mode per source, and the other
-        // source's setting (High Power on the charger, say) is the user's.
-        let source: PowerSourceScope = effectivelyPluggedIn ? .charger : .battery
         helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on, lowPowerModeSource: source)) { [weak self] r in
-            if case .success(let resp) = r, !resp.ok { self?.lastActionMessage = resp.error }
+            switch r {
+            case .success(let resp) where !resp.ok:
+                self?.lastActionMessage = "Low Power Mode wasn't changed: \(resp.error ?? "the helper refused")."
+            case .failure:
+                self?.lastActionMessage = "Low Power Mode wasn't changed: the helper didn't answer."
+            default: break
+            }
             self?.tick(advanceSimulation: false)
         }
     }

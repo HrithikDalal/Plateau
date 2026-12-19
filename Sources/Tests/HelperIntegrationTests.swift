@@ -471,13 +471,24 @@ final class FakeMac {
     /// While true, every send fails as if the helper weren't answering.
     var helperDown = false
     var sent: [HelperRequest.Command] = []
+    /// Low Power Mode per source, as macOS keeps it, changed only through the helper's pmset runner.
+    var lowPower: [PowerSourceScope: Bool] = [.battery: false, .charger: false]
+    /// Each pmset change, in order.
+    var pmsetCalls: [LowPowerChange] = []
     var watchdogActions: [HelperService.WatchdogAction] = []
     let service: HelperService
     private var lastWatchdog = t0
 
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
+        let box = PmsetBox()
         service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
-                                now: t0, setLowPowerMode: { _, _ in Issue.record("pmset must not run"); return 1 })
+                                now: t0, setLowPowerMode: { on, scope in box.run?(on, scope) ?? 1 })
+        box.run = { [unowned self] on, scope in
+            guard policy.lowPowerMode else { Issue.record("pmset must not run"); return 1 }
+            guard let scope else { Issue.record("the app always names a source"); return 1 }
+            pmsetCalls.append(LowPowerChange(on, scope)); lowPower[scope] = on
+            return 0
+        }
         (macOSLimit as? FakeMacOSLimit)?.onCharger = { [unowned self] in cablePluggedIn && !chargerOff }
     }
 
@@ -490,7 +501,8 @@ final class FakeMac {
                                      isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
                                      temperatureC: temperatureC,
                                      adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
-                                     systemPowerW: systemPowerW) },
+                                     systemPowerW: systemPowerW,
+                                     lowPowerMode: lowPower[cablePluggedIn && !chargerOff ? .charger : .battery] ?? false) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in
                      sent.append(req.command)
@@ -515,6 +527,9 @@ final class FakeMac {
     }
 }
 
+/// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
+final class PmsetBox { var run: ((Bool, PowerSourceScope?) -> Int32)? }
+
 @Suite("App ↔ helper wiring, end to end")
 @MainActor
 struct AppHelperWiringTests {
@@ -522,6 +537,47 @@ struct AppHelperWiringTests {
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
         model.start()
         return model
+    }
+
+    /// E1/E13: the low-battery rule's battery setting is put back at the next plug-in, through the
+    /// helper, battery first, and the charger's own setting is only touched by the charger rule.
+    @Test func lowPowerRulesReachTheHelperForTheRightSource() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        mac.cablePluggedIn = false
+        mac.level.percent = 25
+        let model = start(mac)
+        var r = LowPowerRules(); r.enabled = true; r.onCharger = .leave; r.onBattery = .leave; r.lowPercent = 20
+        model.lowPowerRules = r
+        mac.run(10, model: model)
+        #expect(mac.pmsetCalls.isEmpty, "the first reading only records")
+        mac.level.percent = 20
+        mac.run(10, model: model)
+        await drainMain()
+        #expect(mac.pmsetCalls == [LowPowerChange(true, .battery)])
+        mac.cablePluggedIn = true
+        mac.run(10, model: model)
+        await drainMain()
+        #expect(mac.pmsetCalls == [LowPowerChange(true, .battery), LowPowerChange(false, .battery)])
+        #expect(mac.lowPower == [.battery: false, .charger: false])
+        // A hand toggle goes to the source in use, as macOS reports it.
+        model.setLowPowerMode(true)
+        #expect(mac.pmsetCalls.last == LowPowerChange(true, .charger))
+        // While Plateau holds the charger off, macOS runs on battery: a hand toggle is the battery's.
+        mac.level.percent = 60
+        mac.run(10, model: model)
+        model.startDischarge(to: 40)
+        #expect(mac.chargerOff && model.effectivelyPluggedIn)
+        mac.run(5, model: model)
+        model.setLowPowerMode(false)
+        #expect(mac.pmsetCalls.last == LowPowerChange(false, .battery))
+    }
+
+    @Test func aLowPowerChangeTheHelperCantMakeIsReported() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let model = start(mac)
+        mac.helperDown = true
+        model.setLowPowerMode(true)
+        #expect(model.lastActionMessage?.hasPrefix("Low Power Mode wasn't changed") == true)
     }
 
     @Test func macOSsLimitIsReadAtMostOnceAMinuteAndShown() {
@@ -665,3 +721,7 @@ struct AppHelperWiringTests {
         #expect(!mac.chargerOff)
     }
 }
+
+/// Runs work the model queued on the main queue (rule-driven changes are sent on the next turn).
+/// Suspending lets the main queue run them: a test running on it can't spin the run loop for that.
+@MainActor func drainMain() async { try? await Task.sleep(nanoseconds: 50_000_000) }
