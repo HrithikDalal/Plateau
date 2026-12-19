@@ -203,7 +203,7 @@ struct OtherAppAlongsideTests {
         model.startDischarge(to: 60)
         mac.run(30, model: model)
         #expect(!mac.smc.writes.contains { $0.key == "CHIE" && $0.bytes == [0x08] })
-        #expect(model.notices.first?.hasPrefix("the other app is running") == true)
+        #expect(model.otherAppWarnings.first?.hasPrefix("the other app is running") == true)
     }
 
     @Test func itsBackgroundProcessIsShownButDoesntBlock() {
@@ -211,7 +211,7 @@ struct OtherAppAlongsideTests {
         let model = launch(mac, others: OtherBatteryApps(otherBackgroundRunning: true))
         model.startDischarge(to: 60)
         #expect(mac.chargerOff)
-        #expect(model.notices.first?.contains("background process") == true)
+        #expect(model.otherAppWarnings.first?.contains("background process") == true)
     }
 
     @Test func macOSsLimitIsntChangedWhileTheOtherAppAppRuns() {

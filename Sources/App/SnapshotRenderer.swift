@@ -169,13 +169,12 @@ enum SnapshotRenderer {
         model.popoverLayout.move(.powerFlow, by: -3)
         render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-details-first", to: url, asNormal: true)
         model.popoverLayout = PopoverLayout()
-        // the other app's helper still running: its notice comes first (the summary text is the app's own).
-        if let otherapp = OtherBatteryApps(otherBackgroundRunning: true).summary {
-            model.notices.insert(otherapp, at: 0)
-            render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-otherapp", to: url, asNormal: true)
-            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-monitoring-only-otherapp", to: url, asNormal: true)
-            model.tick(advanceSimulation: false)
-        }
+        // the other app's helper still running: shown as a warning above the notices (the summary text is the app's own).
+        model.otherApps = OtherBatteryApps(otherBackgroundRunning: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-monitoring-only-otherapp", to: url, asNormal: true)
+        render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-monitoring-only-otherapp", to: url, asNormal: true)
+        model.otherApps = .none
+        model.tick(advanceSimulation: false)
         // Below macOS's limit and macOS hasn't resumed charging: the battery isn't charging, and nothing
         // may say it is.
         // Plateau allows charging (so it counts as enforced); the pretend battery is made to sit still, as

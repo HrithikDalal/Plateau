@@ -146,6 +146,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.l) {
             if let s = model.snapshot {
                 readout(s).reportsBlockBottom()
+                WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
                 WarningBox(lines: model.warnings).reportsBlockBottom()
                 NoticeBox(lines: model.notices).reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()
@@ -193,7 +194,7 @@ struct PopoverView: View {
             Surface(padding: Space.m) {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Last 24 hours").font(TypeScale.heading)
-                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce)
+                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
                         .frame(height: 80)
                 }
             }

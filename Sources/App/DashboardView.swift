@@ -53,6 +53,7 @@ struct PageShell: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary)
             ModeBannerView()
+            WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
             ActionMessageBar()
@@ -169,7 +170,7 @@ struct OverviewPage: View {
 
                 PageSection(title: "Last 24 hours") {
                     Surface {
-                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce)
+                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
                             .frame(height: 150)
                     }
                 }
@@ -190,6 +191,8 @@ enum ChartStyle {
 struct LevelChart: View {
     let samples: [HistorySample]
     let limit: Int
+    /// Plateau or macOS holds the limit: the rule is solid. Otherwise dashed, like every "not enforced".
+    var enforced = true
     /// For VoiceOver's summary: "last 24 hours", "last hour", "last week".
     var span = "last 24 hours"
     var body: some View {
@@ -199,6 +202,13 @@ struct LevelChart: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Chart {
+                // First, so the charge line draws over it where they meet at the limit.
+                RuleMark(y: .value("Limit", limit))
+                    .foregroundStyle(Color.primary.opacity(0.55))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: enforced ? [] : [4, 3]))
+                    .annotation(position: .top, alignment: .leading) {
+                        Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                    }
                 ForEach(samples) { s in
                     AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
                         .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
@@ -206,18 +216,12 @@ struct LevelChart: View {
                         .foregroundStyle(Theme.plateau)
                         .lineStyle(ChartStyle.line)
                 }
-                RuleMark(y: .value("Limit", limit))
-                    .foregroundStyle(Color.primary.opacity(0.55))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-                    .annotation(position: .top, alignment: .leading) {
-                        Text("Limit \(limit)%").font(TypeScale.footnote).foregroundStyle(Theme.muted)
-                    }
             }
             .chartYScale(domain: 0...100)
             .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
             .accessibilityLabel("Battery level chart")
             .accessibilityValue(Spoken.chart("Charge", span: span, values: samples.map { Double($0.percent) }, unit: "percent")
-                                + " Limit \(Spoken.percent(limit)).")
+                                + " Limit \(Spoken.percent(limit))\(enforced ? "" : ", not enforced").")
         }
     }
 }

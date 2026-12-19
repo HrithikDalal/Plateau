@@ -222,7 +222,7 @@ struct HistoryPage: View {
             Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue,
                       label: "Time range")
 
-            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, span: span) }
+            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, enforced: model.isEnforced, span: span) }
             chart("Battery temperature", note: heatNote) {
                 Chart {
                     ForEach(samples.filter { $0.temperatureC != nil }) { s in
@@ -246,7 +246,7 @@ struct HistoryPage: View {
                 .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
                                     + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
             }
-            chart("Power", note: "The battery line is shaded green where it's charging and ochre where it's powering the Mac. Grey is the Mac's own draw.") {
+            chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.") {
                 Chart {
                     ForEach(samples) { s in
                         // Status colours only where they mean their state: charging (meadow), battery power (ochre).
@@ -262,7 +262,8 @@ struct HistoryPage: View {
                         if let sys = s.systemPowerW {
                             LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Series", "Mac"))
                                 .foregroundStyle(by: .value("Series", "Mac"))
-                                .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [3, 3]))
+                                // Solid: dashed means "not enforced" everywhere else in Plateau.
+                                .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
                         }
                     }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
@@ -636,11 +637,19 @@ private struct PopoverSectionRow: View {
                 .toggleStyle(.switch)
             Button { model.popoverLayout.move(entry.section, by: -1) } label: { Image(systemName: "chevron.up") }
                 .plateauButton(.quiet)
+                // At the end of the list there's nowhere to move: hidden (its space kept), not drawn as
+                // "switched off", which is what a dashed outline means in Plateau.
                 .disabled(!model.popoverLayout.canMove(entry.section, by: -1))
+                .opacity(model.popoverLayout.canMove(entry.section, by: -1) ? 1 : 0)
+                .accessibilityHidden(!model.popoverLayout.canMove(entry.section, by: -1))
                 .accessibilityLabel("Move \(entry.section.title) up")
             Button { model.popoverLayout.move(entry.section, by: 1) } label: { Image(systemName: "chevron.down") }
                 .plateauButton(.quiet)
+                // At the end of the list there's nowhere to move: hidden (its space kept), not drawn as
+                // "switched off", which is what a dashed outline means in Plateau.
                 .disabled(!model.popoverLayout.canMove(entry.section, by: 1))
+                .opacity(model.popoverLayout.canMove(entry.section, by: 1) ? 1 : 0)
+                .accessibilityHidden(!model.popoverLayout.canMove(entry.section, by: 1))
                 .accessibilityLabel("Move \(entry.section.title) down")
         }
         .padding(.vertical, Space.xs)

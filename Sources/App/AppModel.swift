@@ -45,6 +45,12 @@ final class AppModel {
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
     var warnings: [String] { weakCharger.ratedWatts.map { [WeakChargerWatch.notice(watts: $0)] } ?? [] }
+    /// Another battery app found running: a real condition, shown solid above the notices (dashed
+    /// notices are for what Plateau can't do here). Never in the simulator, which doesn't touch the Mac.
+    var otherAppWarnings: [String] {
+        guard !isPureSimulation, let note = otherApps.summary else { return [] }
+        return [otherApps.otherAppRunning ? note + " Plateau changes nothing while it runs." : note]
+    }
     /// The charger is rated below what the Mac draws (held for a minute; see `WeakChargerWatch`).
     /// Settable within the app only for screenshots, which can't wait a minute.
     var weakCharger = WeakChargerWatch()
@@ -161,7 +167,7 @@ final class AppModel {
     /// the other app, if found running (looked for about every 30 s in normal mode). While the other app
     /// runs, Plateau sends the helper nothing but "back to normal": both changing the charger would
     /// undo each other.
-    private(set) var otherApps = OtherBatteryApps.none
+    var otherApps = OtherBatteryApps.none   // settable only for screenshots; scanned in normal mode
     private var lastOtherAppsScan = Date.distantPast
     /// The charger is switched off by Plateau right now: confirmed by the helper's applied state (or the
     /// simulator's), not merely requested. While true, macOS may report the charger as unplugged.
@@ -654,9 +660,6 @@ final class AppModel {
         scanOtherApps(now: now)
         notices = explain(out, probe: probe, policy: policy, helper: helper,
                           macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
-        if let note = otherApps.summary {
-            notices.insert(otherApps.otherAppRunning ? note + " Plateau changes nothing while it runs." : note, at: 0)
-        }
         sendToHelper(out, now: now)
     }
 
