@@ -96,6 +96,25 @@ struct UnreadableChargerKeyTests {
         #expect(HelperExit.reset(outstanding: [], unrecorded: !found.isEmpty) == 4)
         #expect(smc.writes.isEmpty)
     }
+
+    /// E4: unreadable at start-up, the key looks like "no charger control": still reported.
+    @Test func aChargerKeyUnreadableAtStartUpIsReportedNotTakenAsAbsent() {
+        let smc = FakeSMC.thisMac(); let store = batchStore()
+        smc.unreadableKeys = ["CHIE"]
+        let outcome = HardwareProber.examine(smc: smc)
+        #expect(outcome.probe.adapterControl == nil && outcome.unreadable["CHIE"] != nil)
+        let c = SMCController(smc: smc, probe: outcome.probe, policy: WritePolicy(adapterControl: true), policyNote: "test",
+                              store: store, batteryPercent: { 80 }, probeUnreadable: outcome.unreadable)
+        smc.unreadableKeys = []
+        let found = c.unrecordedChanges()
+        #expect(found.count == 1 && found[0].hasPrefix("CHIE couldn't be read when the helper started"))
+        #expect(HelperExit.reset(outstanding: [], unrecorded: true) == 4)
+        #expect(smc.writes.isEmpty)
+        // A Mac that truly has no charger key says nothing.
+        let plain = SMCController(smc: smc, probe: HardwareProbe(smcAvailable: true), policy: .disabled, policyNote: "test",
+                                  store: batchStore(), batteryPercent: { 80 })
+        #expect(plain.unrecordedChanges().isEmpty)
+    }
 }
 
 @Suite("Helper batch: a record is said to be cleared only once it's saved")

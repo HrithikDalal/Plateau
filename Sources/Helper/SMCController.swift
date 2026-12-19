@@ -321,6 +321,8 @@ enum MacOSLimitRestore: Equatable {
 final class SMCController {
     let smc: SMCAccess
     let probe: HardwareProbe
+    /// Keys the start-up probe couldn't read (other than "not present"), with the error.
+    let probeUnreadable: [String: String]
     let policy: WritePolicy
     let policyNote: String
     private let store: HelperStateStore
@@ -334,9 +336,11 @@ final class SMCController {
     private(set) var recordWasUnreadable = false
 
     init(smc: SMCAccess, probe: HardwareProbe, policy: WritePolicy, policyNote: String,
-         store: HelperStateStore, batteryPercent: @escaping () -> Int?, macOSLimit: MacOSLimitAccess? = nil) {
+         store: HelperStateStore, batteryPercent: @escaping () -> Int?, macOSLimit: MacOSLimitAccess? = nil,
+         probeUnreadable: [String: String] = [:]) {
         self.smc = smc
         self.probe = probe
+        self.probeUnreadable = probeUnreadable
         self.policy = policy
         self.policyNote = policyNote
         self.store = store
@@ -351,12 +355,13 @@ final class SMCController {
     /// Production wiring: real SMC, root-owned policy and state, IOKit battery level.
     static func live() throws -> SMCController {
         let smc = try SMC()
-        let probe = HardwareProber.probe(smc: smc)
+        let outcome = HardwareProber.examine(smc: smc)
+        let probe = outcome.probe
         let (policy, note) = PolicyLoader.load()
         let reader = BatteryReader(smc: smc, probe: probe)
         return SMCController(smc: smc, probe: probe, policy: policy, policyNote: note,
                              store: HelperStateStore(), batteryPercent: { reader.read()?.percent },
-                             macOSLimit: LiveMacOSLimit())
+                             macOSLimit: LiveMacOSLimit(), probeUnreadable: outcome.unreadable)
     }
 
     /// What the hardware is taken to hold, given the record: anything still listed is still changed.
@@ -639,6 +644,15 @@ final class SMCController {
     func unrecordedChanges() -> [String] {
         var found: [String] = []
         let dirty = store.read().state.dirty
+        // A charger key the start-up probe couldn't read looks like "this Mac has none": say so, or
+        // --reset reports success while the charger could still be off.
+        if probe.adapterControl == nil {
+            for key in [SMCKeys.chie, SMCKeys.ch0i] {
+                if let why = probeUnreadable[key] {
+                    found.append("\(key) couldn't be read when the helper started (\(why)), so Plateau treats this Mac as having no charger control and can't tell whether the charger is on. Check it with --status, and see docs/SAFETY.md §5.")
+                }
+            }
+        }
         if let m = probe.adapterControl, !dirty.contains("adapter") {
             let key = m == .chie ? SMCKeys.chie : SMCKeys.ch0i
             let on = SMCKeys.adapterBytes(enabled: true, method: m)

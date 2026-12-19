@@ -26,13 +26,14 @@ final class FakeSMC: SMCAccess {
     var unreadableKeys: Set<String> = []
 
     func keyInfo(_ key: String) throws -> SMC.KeyInfo {
-        if unreadableKeys.contains(key) { throw SMC.SMCError.smcResult(0x84) }
+        // As the real SMC can fail on a present key: the call itself fails (0x84 means "not found").
+        if unreadableKeys.contains(key) { throw SMC.SMCError.callFailed(5) }
         guard let k = keys[key] else { throw SMC.SMCError.keyNotFound(key) }
         return SMC.KeyInfo(size: k.bytes.count, type: k.type)
     }
     func read(_ key: String) throws -> (info: SMC.KeyInfo, bytes: [UInt8]) {
         reads.append(key)
-        if failRead(key) { throw SMC.SMCError.smcResult(0x84) }
+        if failRead(key) { throw SMC.SMCError.callFailed(5) }
         return (try keyInfo(key), keys[key]!.bytes)
     }
     func write(_ key: String, bytes: [UInt8]) throws {
