@@ -443,7 +443,7 @@ struct SettingsPage: View {
         switch model.notificationPermission {
         case nil: return "Not asked yet. macOS asks the first time Plateau has something to tell you, or when you send a test."
         case true?: return "Allowed. Change how they look in System Settings → Notifications → Plateau."
-        case false?: return "Turned off in System Settings → Notifications → Plateau, so nothing is shown."
+        case false?: return "Turned off in System Settings → Notifications → Plateau, so nothing is shown. Allow them there to use the switches below."
         }
     }
 
@@ -508,15 +508,24 @@ struct SettingsPage: View {
 
             PageSection(title: "Notifications") {
                 SettingRow(title: "Permission", detail: notificationPermissionDetail) {
-                    Button("Send a test") { model.sendTestNotification() }
-                        .disabled(!model.canPostNotifications)
+                    // Refused in System Settings: the way out is there, not a test that shows nothing.
+                    if model.notificationPermission == false {
+                        Button("Open Notifications Settings") { model.openNotificationSettings() }
+                            .plateauButton()
+                    } else {
+                        Button("Send a test") { model.sendTestNotification() }
+                            .plateauButton()
+                            .disabled(!model.canPostNotifications)
+                    }
                 }
                 ForEach(NotificationKind.allCases, id: \.self) { kind in
                     Hairline()
-                    SettingRow(title: kind.title, detail: kind.detail) {
-                        Toggle(kind.title, isOn: Binding(get: { model.notificationSettings.isOn(kind) },
+                    let unavailable = model.notificationUnavailable(kind)
+                    SettingRow(title: kind.title, detail: unavailable.map { "\(kind.detail) \($0)" } ?? kind.detail) {
+                        Toggle(kind.title, isOn: Binding(get: { model.notificationSettings.isOn(kind) && unavailable == nil },
                                                          set: { model.notificationSettings.set(kind, on: $0) }))
                             .labelsHidden().toggleStyle(.switch)
+                            .disabled(unavailable != nil || model.notificationPermission == false)
                     }
                 }
                 Hairline()

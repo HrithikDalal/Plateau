@@ -218,3 +218,27 @@ struct HelperBaselineNotificationTests {
         #expect(port.posted.isEmpty, "\(port.posted.map(\.title))")
     }
 }
+
+@Suite("Notification switches for events that can't happen")
+@MainActor
+struct NotificationAvailabilityTests {
+    /// UX #10: a switch for an event that can't happen here says so (its setting is kept).
+    @Test func eventsThatCantHappenHereSaySo() {
+        let mac = FakeMac(policy: WritePolicy())
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        #expect(model.notificationUnavailable(.dischargeDone)?.hasPrefix("Can't happen on this Mac") == true)
+        #expect(model.notificationUnavailable(.calibrationDone) != nil)
+        #expect(model.notificationUnavailable(.limitReached) == nil)
+        #expect(model.notificationUnavailable(.weakCharger) == nil)
+        model.simulation = true
+        #expect(model.notificationUnavailable(.dischargeDone) == nil, "the simulator can do everything")
+    }
+
+    @Test func whereDischargeWorksItsNotificationCanHappen() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        #expect(model.notificationUnavailable(.dischargeDone) == nil)
+    }
+}

@@ -977,6 +977,26 @@ final class AppModel {
     }
 
     /// Opens System Settings → Battery, where macOS's Charge Limit is changed. Changes nothing itself.
+    /// Opens System Settings → Notifications, where Plateau's notifications are allowed. Changes nothing itself.
+    func openNotificationSettings() {
+        guard hooks == nil, let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Why a kind of notification can't come on this Mac as things stand (nil: it can). Its switch is
+    /// kept, so it applies once the feature is available.
+    func notificationUnavailable(_ kind: NotificationKind) -> String? {
+        let feature: String
+        switch kind {
+        case .topUpDone: feature = "Top Up"
+        case .dischargeDone: feature = "Discharge / automatic discharge"
+        case .calibrationDone: feature = "Calibration"
+        case .limitReached, .tooWarm, .weakCharger, .helperProblem: return nil
+        }
+        if simulation || canUse(feature) { return nil }
+        return "Can't happen on this Mac as things stand: \(unavailableReason(feature).short.lowercased())."
+    }
+
     func openBatterySettings() {
         guard hooks == nil, let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") else { return }
         NSWorkspace.shared.open(url)
