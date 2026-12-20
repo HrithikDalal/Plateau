@@ -444,7 +444,9 @@ final class AppModel {
             if advanceSimulation { sim.advance(seconds: updateInterval * simSpeed) }
             s = sim.snapshot(at: now)
         } else {
-            guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else { notices = ["Battery status unreadable."]; return }
+            guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else {
+                notices = [Self.batteryUnreadableNotice]; return
+            }
             s = r
         }
         snapshot = s
@@ -480,6 +482,8 @@ final class AppModel {
 
         if simulation {
             sim.apply(out)
+            // The simulator switches the charger at once: show it now, not one reading later (UX r3 R3-1).
+            chargerHeldOff = sim.chargerHeldOff
             notices = previewProbe.map { explain(out, probe: $0, policy: .disabled, helper: .notInstalled,
                                                  macOSPauses: macOSPausesCharging(at: s.percent)) } ?? []
         } else {
@@ -693,9 +697,23 @@ final class AppModel {
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
         scanOtherApps(now: now)
-        notices = explain(out, probe: probe, policy: policy, helper: helper,
-                          macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
+        notices = explainNow(out)
         sendToHelper(out, now: now)
+    }
+
+    static let batteryUnreadableNotice = "Battery status unreadable."
+
+    private func explainNow(_ out: ControlOutput) -> [String] {
+        explain(out, probe: probe, policy: policy, helper: helper, macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
+    }
+
+    /// A helper reply can confirm (or end) the charger being off between readings: take it in at once, so
+    /// a discharge that has started isn't shown as "Not enforced" until the next reading (UX r3 R3-1).
+    private func absorbHeldOffAfterReply() {
+        // Not over "unreadable": that reading's notice stands until a reading succeeds.
+        guard !simulation, launchMode == .normal, snapshot != nil, notices != [Self.batteryUnreadableNotice] else { return }
+        chargerHeldOff = link.chargerHeldOff(now: currentDate())
+        notices = explainNow(requested)
     }
 
     /// Plain-words explanation of every part of `out` that this Mac can't carry out.
@@ -771,6 +789,7 @@ final class AppModel {
         case .failure(let e):
             absorbFailure(e)
         }
+        absorbHeldOffAfterReply()
     }
 
     private func absorbFailure(_ e: Error) {
