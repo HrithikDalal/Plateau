@@ -366,6 +366,31 @@ struct ReadingLostTests {
         #expect(model.requested.mode != .discharging, "not the last mode")
         #expect(!model.chargerHeldOff)
         #expect(model.displayMode != .discharging, "the menu bar's mode isn't the last one either")
+        #expect(!model.quickItems.contains { $0.action == .stopDischarge }, "the menu doesn't offer to stop what isn't running")
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(model.lastActionMessage?.contains("discharge") == true, "and it says the discharge stopped")
+    }
+
+    /// Code r5 MAJOR 3: when the reading comes back, the old discharge doesn't switch the charger off again.
+    @Test func theOldDischargeDoesntComeBackWithTheReading() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        mac.level.percent = 70
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 50)
+        mac.run(5, model: model)
+        readable = false
+        mac.run(200, model: model)
+        #expect(!mac.chargerOff, "the watchdog put the charger back")
+        readable = true
+        mac.run(20, model: model)
+        #expect(!mac.chargerOff, "nothing switches it off again unasked")
+        #expect(model.controller.manualDischargeTarget == nil)
     }
 
     /// Code r5 MAJOR 3: still true ten minutes later, after the helper's watchdog has acted.

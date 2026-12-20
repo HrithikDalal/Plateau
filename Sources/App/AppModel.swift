@@ -512,6 +512,14 @@ final class AppModel {
                     requested = .passthrough
                     chargerHeldOff = false
                     chargerReleasedSinceReading = false
+                    // Nor does it come back with the reading, switching the charger off unasked (code r5 MAJOR 3).
+                    var stopped: [String] = []
+                    if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
+                    if controller.topUpActive { stopped.append("Top up"); controller.stopTopUp() }
+                    if controller.calibration != nil { stopped.append("the calibration"); controller.stopCalibration() }
+                    if !stopped.isEmpty {
+                        say("Plateau stopped \(stopped.joined(separator: " and ")): it can't read the battery. Start it again once the battery reads.")
+                    }
                 }
                 return
             }
