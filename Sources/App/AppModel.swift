@@ -212,7 +212,11 @@ final class AppModel {
     var chargerHeldOff = false
     /// The charger is connected as far as Plateau can tell: macOS says so, or Plateau has it switched off
     /// (when macOS may call it unplugged).
-    var effectivelyPluggedIn: Bool { (snapshot?.isPluggedIn ?? false) || chargerHeldOff }
+    var effectivelyPluggedIn: Bool { (snapshot?.isPluggedIn ?? false) || chargerHeldOff || chargerReleasedSinceReading }
+    /// The helper confirmed the charger back on since the last reading, which was taken with it off
+    /// ("unplugged"): until the next reading it still counts as plugged in, so a Stop doesn't show
+    /// "On battery" and refuse Top up for a reading's time (code r4 MINOR 2).
+    private var chargerReleasedSinceReading = false
     /// Keep the Mac awake for a while. Not saved: a hold never outlives this session.
     var sleepControl = SleepControl() { didSet { if sleepControl != oldValue { updateSleepControlAssertion() } } }
     /// True when keep-awake really holds a power assertion (normal mode only; pretend in simulation-only mode).
@@ -429,8 +433,10 @@ final class AppModel {
         sleepControl.stop()   // releases any keep-awake assertion
         guard launchMode == .normal, helper == .connected else { return }
         // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
-        let final = AppliedState(allowCharging: settings.keepLimitWhenAppClosed ? requested.allowCharging : true,
-                                 adapterEnabled: true, led: .system, holdOnDisconnect: settings.keepLimitWhenAppClosed)
+        // Without a current reading there's no limit to keep: charging comes back (code r4 MAJOR (b)).
+        let keep = settings.keepLimitWhenAppClosed && snapshot != nil
+        let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
+                                 adapterEnabled: true, led: .system, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
         if hooks != nil { helperSend(request) { _ in }; return }
         _ = try? HelperClient.send(request)   // synchronous: the app is about to exit
@@ -484,6 +490,7 @@ final class AppModel {
                 return
             }
             lastGoodRead = now
+            chargerReleasedSinceReading = false
             s = r
         }
         snapshot = s
@@ -757,7 +764,9 @@ final class AppModel {
     private func absorbHeldOffAfterReply() {
         // Not over "unreadable": that reading's notice stands until a reading succeeds.
         guard !simulation, launchMode == .normal, snapshot != nil, notices != [Self.batteryUnreadableNotice] else { return }
+        let wasHeldOff = chargerHeldOff
         chargerHeldOff = link.chargerHeldOff(now: currentDate())
+        if wasHeldOff && !chargerHeldOff && snapshot?.isPluggedIn == false { chargerReleasedSinceReading = true }
         notices = explainNow(requested)
     }
 
@@ -821,7 +830,11 @@ final class AppModel {
         refreshHelper(force: false)
         var state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
                                  led: settings.magsafeIndicatesLimit ? out.led : .system,
-                                 holdOnDisconnect: settings.keepLimitWhenAppClosed)
+                                 // Never while running (code r4 MAJOR): "after quitting" means after quitting. A
+                                 // running app that falls silent (a long sleep, an unreadable battery, lost
+                                 // replies) leaves the helper's watchdog free to restore the defaults. Only
+                                 // `shutdown()` asks for the hold; a crash doesn't keep the limit, which fails safe.
+                                 holdOnDisconnect: false)
         if otherApps.otherAppRunning { state = .safeDefault }
         // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
         guard let send = link.stateToSend(state, now: now) else { return }
