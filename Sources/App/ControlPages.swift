@@ -84,7 +84,9 @@ struct ChargeControlPage: View {
                         if model.controller.manualDischargeTarget != nil {
                             Button("Stop discharge") { model.stopDischarge() }.plateauButton(.secondary, tint: Theme.ochre)
                         } else {
-                            Button("Discharge") { model.startDischarge(to: dischargeTarget) }
+                            Button("Discharge") {
+                                if let why = model.startDischarge(to: dischargeTarget) { model.lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
+                            }
                                 .plateauButton(.primary, tint: Theme.ochre)
                                 .disabled((model.snapshot?.percent ?? 0) <= dischargeTarget)
                         }

@@ -117,6 +117,34 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
+    /// Architect #9: one decision, five ways in (popover, menu, link, schedule, Charge Control). Each
+    /// gets the same refusal; none starts anything.
+    @Test func everyWayInPassesTheSameCheck() throws {
+        let (mac, model) = start(policy: WritePolicy())
+        let why = "Off until the charger control has been checked on this Mac"
+        #expect(model.dischargeRefusal(to: 60) == why)
+        #expect(model.startDischarge(to: 60) == why, "Charge Control's button")
+        #expect(model.tap(.discharge) != .ran, "the popover tile")
+        model.run(.discharge)                                  // the right-click menu
+        model.confirmLink = { _ in true }
+        model.handle(url: try #require(URL(string: "plateau://discharge/60")))
+        #expect(model.lastActionMessage == "Discharge didn't start: off until the charger control has been checked on this Mac.")
+        #expect(model.perform(.dischargeTo(60)) == "Skipped: off until the charger control has been checked on this Mac.")
+        #expect(model.perform(.topUp).hasPrefix("Skipped: "), "a scheduled Top up this Mac can't do is a skip, not a run")
+        #expect(model.scheduleHint(for: .dischargeTo(60)) == "As things stand this would be skipped: off until the charger control has been checked on this Mac.")
+        mac.run(5, model: model)
+        #expect(model.controller.manualDischargeTarget == nil && !model.controller.topUpActive && !mac.chargerOff)
+    }
+
+    @Test func aTargetAtOrAboveTheChargeIsRefusedEverywhere() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 70)
+        #expect(model.startDischarge(to: 70) == "Already at or below 70%")
+        #expect(model.perform(.dischargeTo(75)) == "Skipped: already at or below 75%.")
+        #expect(model.startDischarge(to: 50) == nil)
+        #expect(model.controller.manualDischargeTarget == 50)
+        withExtendedLifetime(mac) {}
+    }
+
     @Test func atTheLimitDischargeIsOfferedButNotRunnable() {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 80)
         #expect(model.quickItems.first?.disabledReason == "Already at the 80% limit")
@@ -243,7 +271,8 @@ struct ScheduleHintTests {
         let model = start(policy: WritePolicy())
         #expect(model.scheduleHint(for: .setChargeLimit(70))?.contains("would be skipped") == true)
         #expect(model.perform(.setChargeLimit(70)).hasPrefix("Skipped"), "and perform agrees")
-        #expect(model.scheduleHint(for: .dischargeTo(50))?.contains("not enforced") == true)
+        #expect(model.scheduleHint(for: .dischargeTo(50))?.contains("would be skipped") == true)
+        #expect(model.perform(.dischargeTo(50)).hasPrefix("Skipped"), "and perform agrees")
         #expect(model.scheduleHint(for: .startCalibration)?.hasPrefix("As things stand this would be skipped") == true)
     }
 

@@ -1036,17 +1036,47 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    func startDischarge(to target: Int) {
-        guard let s = snapshot else { return }
+    /// Why a discharge to `target` can't start now, whoever asks: the popover, the menu, a link, the
+    /// schedule or Charge Control. The one place this is decided (architect #9); callers only word it.
+    func dischargeRefusal(to target: Int) -> String? {
+        if let why = dischargeUnavailable { return why.full }
+        guard let p = snapshot?.percent else { return "There's no battery reading yet" }
+        if target >= p { return "Already at or below \(target)%" }
+        return nil
+    }
+
+    /// Starts a discharge, or returns why it didn't.
+    @discardableResult
+    func startDischarge(to target: Int) -> String? {
+        if let why = dischargeRefusal(to: target) { return why }
+        guard let s = snapshot else { return "There's no battery reading yet" }
         do {
             try controller.startDischarge(to: target, current: s)
             lastActionMessage = nil
-        } catch { lastActionMessage = "\(error)" }
+        } catch {
+            lastActionMessage = "\(error)"
+            return "\(error)"
+        }
         tick(advanceSimulation: false)
+        return nil
     }
 
     func stopDischarge() { controller.stopDischarge(); tick(advanceSimulation: false) }
-    func toggleTopUp() { controller.topUpActive ? controller.stopTopUp() : controller.startTopUp(); tick(advanceSimulation: false) }
+    /// Starts Top up, or returns why it didn't. Already on: nothing to do.
+    @discardableResult
+    func startTopUp() -> String? {
+        guard !controller.topUpActive else { return nil }
+        if let why = topUpBlocker?.full { return why }
+        controller.startTopUp()
+        tick(advanceSimulation: false)
+        return nil
+    }
+    func stopTopUp() { controller.stopTopUp(); tick(advanceSimulation: false) }
+    /// A button that starts or stops Top up; a refusal is said where the result shows.
+    func toggleTopUp() {
+        if controller.topUpActive { stopTopUp(); return }
+        if let why = startTopUp() { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)." }
+    }
     /// Every reason calibration can't start right now, in plain words.
     var calibrationBlockers: [String] {
         // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
@@ -1127,9 +1157,6 @@ final class AppModel {
         }
         return nil
     }
-    /// Why a discharge link can't start one: the button's reasons, less "at the limit" (a link names
-    /// its own target, which the controller checks against the charge).
-    private var linkDischargeBlocker: String? { dischargeUnavailable?.full }
     var topUpBlocker: (full: String, short: String)? {
         if !canUse("Top Up") { return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
@@ -1190,7 +1217,7 @@ final class AppModel {
     func run(_ action: QuickAction) {
         guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason == nil else { return }
         switch action {
-        case .discharge: startDischarge(to: limitInForce)
+        case .discharge: _ = startDischarge(to: limitInForce)
         case .stopDischarge: stopDischarge()
         case .topUp, .stopTopUp: toggleTopUp()
         case .calibrate: startCalibrationAfterConfirming()
@@ -1292,11 +1319,13 @@ final class AppModel {
         switch action {
         case .setChargeLimit(let v): settings.chargeLimit = v; needs = "Charge limit"
         case .startCalibration: startCalibration(); needs = "Calibration"
-        case .topUp: if !controller.topUpActive { toggleTopUp() }; needs = "Top Up"
+        case .topUp:
+            if let why = startTopUp() { return "Skipped: \(why.lowercasedFirst)." }
+            needs = "Top Up"
         case .pauseCharging: pauseChargingNow(); needs = "Charge limit"
         case .dischargeTo(let v):
-            guard let p = snapshot?.percent, v < p else { return "Skipped: already at or below \(v)%" }
-            startDischarge(to: v); needs = "Discharge / automatic discharge"
+            if let why = startDischarge(to: v) { return "Skipped: \(why.lowercasedFirst)." }
+            needs = "Discharge / automatic discharge"
         case .lowPowerMode(let on): setLowPowerMode(on); needs = "Low Power Mode toggle"
         }
         if let needs, !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
@@ -1323,6 +1352,15 @@ final class AppModel {
         }
         if case .startCalibration = action, let why = calibrationBlocker {
             return "As things stand this would be skipped: \(why.lowercasedFirst)."
+        }
+        // Top up and discharge pass the same check as their buttons: where the feature can't be used
+        // here, a run is skipped (not logged as run).
+        switch action {
+        case .topUp where !canUse("Top Up"):
+            return "As things stand this would be skipped: \(unavailableReason("Top Up").full.lowercasedFirst)."
+        case .dischargeTo where !canUse("Discharge / automatic discharge"):
+            return "As things stand this would be skipped: \(unavailableReason("Discharge / automatic discharge").full.lowercasedFirst)."
+        default: break
         }
         let needs: String?
         switch action {
@@ -1419,12 +1457,9 @@ final class AppModel {
         // The same checks as the buttons: a link can't start what the button wouldn't.
         case "discharge":
             guard let v = value else { break }
-            if let why = linkDischargeBlocker { lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)."; break }
-            startDischarge(to: v)
+            if let why = startDischarge(to: v) { lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
         case "topup":
-            guard !controller.topUpActive else { break }
-            if let why = topUpBlocker?.full { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)."; break }
-            toggleTopUp()
+            if let why = startTopUp() { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)." }
         case "calibrate": startCalibration()
         case "pause": pauseChargingNow()
         case "stop": stopDischarge(); controller.stopTopUp(); stopCalibration()

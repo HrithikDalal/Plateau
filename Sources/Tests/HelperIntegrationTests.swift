@@ -740,22 +740,22 @@ struct AppHelperWiringTests {
     @Test func policyOffMeansNothingIsWrittenAndTheUISaysSo() {
         let mac = FakeMac(policy: .disabled)
         let model = start(mac)
-        model.startDischarge(to: 77)
+        // Architect #9: the command itself refuses, so nothing is even asked of the helper.
+        #expect(model.startDischarge(to: 77) == "Off until the charger control has been checked on this Mac")
         mac.run(30, model: model)
         #expect(mac.smc.writes.isEmpty)
         #expect(!model.chargerHeldOff && !model.isEnforced)
-        #expect(model.notices.contains { $0.contains("disabled until it's verified") })
+        #expect(model.controller.manualDischargeTarget == nil)
     }
 
     @Test func noHelperMeansNoTrafficAndAPlainNotice() {
         let mac = FakeMac()
         mac.installed = false
         let model = start(mac)
-        model.startDischarge(to: 77)
+        #expect(model.startDischarge(to: 77)?.contains("helper") == true, "the refusal names the helper")
         mac.run(60, model: model)
         #expect(mac.sent.isEmpty && mac.smc.writes.isEmpty)
         #expect(model.helper == .notInstalled)
-        #expect(model.notices.contains { $0.contains("helper") })
     }
 
     @Test func aRealUnplugAfterTheConfirmationExpiresEndsTheDischarge() {
