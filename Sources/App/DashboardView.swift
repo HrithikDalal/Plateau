@@ -78,11 +78,14 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 struct PageShell: View {
     @Environment(AppModel.self) private var model
     let page: DashboardPage
+    /// Off in the window, which pins the banner above the scrolling page instead (designer r2 MAJOR:
+    /// scrolled out of view, pretend readings looked real).
+    var showsModeBanner = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
-            ModeBannerView(linksToHardware: page != .hardware)
+            if showsModeBanner { ModeBannerView(linksToHardware: page != .hardware) }
             WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
@@ -145,7 +148,22 @@ struct DashboardView: View {
             .navigationSplitViewColumnWidth(200)
         } detail: {
             ScrollViewReader { proxy in
-                ScrollView { PageShell(page: page) }
+                // A definite size from the space given, so the pinned banner takes its height from the
+                // page's scroll area and never makes the window taller (as an ideal-size layout would).
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        // Pinned: the mode stays in view however far the page scrolls (designer r2 MAJOR).
+                        if ModeBannerView.isShown(model) {
+                            ModeBannerView(linksToHardware: page != .hardware)
+                                .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)
+                                .frame(maxWidth: 780, alignment: .leading)
+                                .frame(maxWidth: .infinity)   // centred, as the scroll view centres the page
+                            Hairline()
+                        }
+                        ScrollView { PageShell(page: page, showsModeBanner: false) }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                }
                     .navigationTitle(page.rawValue)
                     .onAppear { scrollToFocus(proxy) }
                     .onChange(of: nav.focusFeature) { scrollToFocus(proxy) }

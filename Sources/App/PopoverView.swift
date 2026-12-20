@@ -68,6 +68,12 @@ struct ModeBannerView: View {
     /// Off on Hardware & Safety itself, where the link would lead nowhere.
     var linksToHardware = true
 
+    /// Whether a banner shows at all: pretend data, or nothing Plateau can change.
+    @MainActor static func isShown(_ model: AppModel, asNormal: Bool = false) -> Bool {
+        model.isPureSimulation || (model.previewProbe != nil && !asNormal)
+            || (!model.canUse("Charge limit") && !model.canUse("Discharge / automatic discharge"))
+    }
+
     var body: some View {
         if model.isPureSimulation {
             ModeBanner(symbol: "flask", title: "Simulation", color: Theme.dusk,
