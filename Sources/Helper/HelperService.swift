@@ -37,6 +37,8 @@ final class HelperService {
     /// tests hand back at once. The default refuses: nothing runs unless the daemon wires it.
     typealias PowerMetricsLauncher = (@escaping (Result<Data, Error>) -> Void) -> Void
     private let runPowerMetrics: PowerMetricsLauncher
+    /// Runs `pmset <-b|-c> powermode <0|1|2>` and returns its exit status. Injected: tests never reach pmset.
+    private let setEnergyMode: (EnergyMode, PowerSourceScope) throws -> Int32
     private(set) var power = PowerSampleCache()
 
     /// Recovery that must not give up after one try: before sleep, and on SIGTERM.
@@ -48,8 +50,10 @@ final class HelperService {
          log: @escaping (String) -> Void = { _ in },
          otherController: @escaping () -> String? = { nil },
          pause: @escaping (TimeInterval) -> Void = { _ in },
-         runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) }) {
+         runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) },
+         setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") }) {
         self.runPowerMetrics = runPowerMetrics
+        self.setEnergyMode = setEnergyMode
         self.controller = controller
         self.lastContact = now
         self.setLowPowerMode = setLowPowerMode
@@ -165,6 +169,12 @@ final class HelperService {
                 log("setting macOS charge limit to \(percent)% failed: \(error)")
                 return reply(ok: false, error: "\(error)")
             }
+        case .setEnergyMode:
+            switch energyModeGate(req, isOtherUser: isOtherUser) {
+            case .refuse(let why): return reply(ok: false, error: why)
+            case .run(let mode, let scope):
+                return energyModeReply(mode, scope, Result { try setEnergyMode(mode, scope) })
+            }
         case .powerSample:
             // Read-only, so anyone allowed on the socket may ask, but only with the policy switch on.
             guard controller.policy.powerMetrics else { return reply(ok: false, error: Self.powerMetricsDisabled) }
@@ -217,6 +227,37 @@ final class HelperService {
         return .run(on, req.lowPowerModeSource)
     }
 
+    // MARK: Energy Mode (High Power rules), in the same two halves
+
+    enum EnergyModeGate: Equatable { case refuse(String), run(EnergyMode, PowerSourceScope) }
+    static let energyModeDisabled = "Energy Mode changes are disabled in the write policy"
+
+    func energyModeGate(_ req: HelperRequest, uid: UInt32?, now: Date) -> EnergyModeGate {
+        if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
+        return energyModeGate(req, isOtherUser: holder != nil && holder != uid)
+    }
+
+    private func energyModeGate(_ req: HelperRequest, isOtherUser: Bool) -> EnergyModeGate {
+        guard let controller else { return .refuse("SMC unavailable") }
+        guard controller.policy.powerMode else { return .refuse(Self.energyModeDisabled) }
+        if isOtherUser { return .refuse(Self.otherUserInControl) }
+        guard let mode = req.energyMode else { return .refuse("Missing value") }
+        // One named source only: never every source at once (no `-a`).
+        guard let scope = req.energyModeSource else { return .refuse("Missing power source") }
+        return .run(mode, scope)
+    }
+
+    /// The reply to an Energy Mode run; each change made is logged (a root change of a system setting).
+    func energyModeReply(_ mode: EnergyMode, _ scope: PowerSourceScope, _ outcome: Result<Int32, Error>) -> HelperResponse {
+        switch outcome {
+        case .success(0): log("Energy Mode set to \(mode.title) for the \(scope.rawValue)")
+        case .success(let status): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) exited \(status)")
+        case .failure(let e): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) failed: \(e)")
+        }
+        return lowPowerModeReply(outcome)
+    }
+
+    /// The reply to a `pmset` run (Low Power Mode or Energy Mode).
     func lowPowerModeReply(_ outcome: Result<Int32, Error>) -> HelperResponse {
         func reply(ok: Bool = true, error: String? = nil) -> HelperResponse {
             HelperResponse(ok: ok, error: error, probe: controller?.probe, applied: controller?.current,

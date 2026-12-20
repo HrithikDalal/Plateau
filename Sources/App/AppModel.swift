@@ -194,6 +194,9 @@ final class AppModel {
     var settings = ChargeSettings() { didSet { if settings != oldValue { save(); scheduleReevaluate() } } }
     var catchUpMissed = false { didSet { save() } }
     var lowPowerRules = LowPowerRules() { didSet { if lowPowerRules != oldValue { save() } } }
+    /// High Power Mode rules (AppModel+EnergyMode.swift). Saved only when changed from the defaults.
+    var energyModeRules = EnergyModeRules() { didSet { if energyModeRules != oldValue { save() } } }
+    var energyModeEngine = EnergyModeRuleEngine()
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
     var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
@@ -448,13 +451,16 @@ final class AppModel {
         if !simulation { refreshSystemLimit(now: now) }
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
         if canSwitchLowPowerMode {
+            // While the High Power rules act, the charger's Energy Mode is theirs (energyModeRulesActive).
             let changes = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode)
+                .filter { !(energyModeRulesActive && $0.source == .charger) }
             if !changes.isEmpty {
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated { for c in changes { self?.setLowPowerMode(c.on, source: c.source) } }
                 }
             }
         }
+        stepEnergyModeRules(s)
         var inForce = settings
         inForce.chargeLimit = limitInForce
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
@@ -1427,6 +1433,9 @@ final class AppModel {
         var lastReportedLimit: ReportedLimit?
         var notificationSettings: NotificationSettings?
         var notificationPlanner: NotificationPlanner?
+        /// Nil while at the defaults (so state saved before the rules existed, and state that never
+        /// changed them, encode as before).
+        var energyModeRules: EnergyModeRules?
         /// 1 from 2026-12-20. Absent in state saved before then.
         var schema: Int?
         static let currentSchema = 1
@@ -1470,6 +1479,7 @@ final class AppModel {
             lastReportedLimit = s.lastReportedLimit
             notificationSettings = s.notificationSettings ?? NotificationSettings()
             notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
+            energyModeRules = s.energyModeRules ?? EnergyModeRules()
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
             realHistory = h
@@ -1484,6 +1494,7 @@ final class AppModel {
                        menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,
                        lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit,
                        notificationSettings: notificationSettings, notificationPlanner: notificationPlanner,
+                       energyModeRules: energyModeRules == EnergyModeRules() ? nil : energyModeRules,
                        schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
@@ -1541,6 +1552,7 @@ extension AppModel.Stored {
         lastReportedLimit = (try? c.decodeIfPresent(AppModel.ReportedLimit.self, forKey: .lastReportedLimit)) ?? nil
         notificationSettings = (try? c.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings)) ?? nil
         notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
+        energyModeRules = (try? c.decodeIfPresent(EnergyModeRules.self, forKey: .energyModeRules)) ?? nil
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
     }
 }

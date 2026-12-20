@@ -530,13 +530,23 @@ final class FakeMac {
     /// What the fake powermetrics prints (protocol 3), and how many times it ran.
     var powerMetricsOutput: Result<Data, Error> = .failure(HelperError.unsupported("no powermetrics in this test"))
     var powerMetricsRuns = 0
+    /// Energy Mode per source as the fake pmset keeps it, and each change made (protocol 3).
+    var energyMode: [PowerSourceScope: EnergyMode] = [.battery: .automatic, .charger: .high]
+    var energyModeCalls: [EnergyModeChange] = []
 
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
         let box = PmsetBox()
         let power = PowerBox()
+        let energy = EnergyBox()
         service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
                                 now: t0, setLowPowerMode: { on, scope in box.run?(on, scope) ?? 1 },
-                                runPowerMetrics: { done in power.run?(done) })
+                                runPowerMetrics: { done in power.run?(done) },
+                                setEnergyMode: { mode, scope in energy.run?(mode, scope) ?? 1 })
+        energy.run = { [unowned self] mode, scope in
+            guard policy.powerMode else { Issue.record("pmset powermode must not run"); return 1 }
+            energyModeCalls.append(EnergyModeChange(mode, scope)); energyMode[scope] = mode
+            return 0
+        }
         power.run = { [unowned self] done in
             guard policy.powerMetrics else { Issue.record("powermetrics must not run"); return }
             powerMetricsRuns += 1
@@ -606,6 +616,7 @@ extension FakeMac {
 
 /// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
 final class PmsetBox { var run: ((Bool, PowerSourceScope?) -> Int32)? }
+final class EnergyBox { var run: ((EnergyMode, PowerSourceScope) -> Int32)? }
 final class PowerBox { var run: ((@escaping (Result<Data, Error>) -> Void) -> Void)? }
 
 @Suite("App ↔ helper wiring, end to end")

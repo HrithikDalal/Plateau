@@ -78,6 +78,9 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         /// Protocol 3: the latest CPU, GPU and ANE power reading from `powermetrics` (read-only; root only
         /// because powermetrics needs it). Off unless the policy's `powerMetrics` is on.
         case powerSample
+        /// Protocol 3: set macOS's Energy Mode (`energyMode`) for one power source (`energyModeSource`,
+        /// required) with `pmset -b|-c powermode 0|1|2`. Off unless the policy's `powerMode` is on.
+        case setEnergyMode
     }
     /// The sender's `HelperIPC.protocolVersion` (nil: an app from before the field existed).
     public var protocolVersion: Int?
@@ -91,9 +94,13 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
     /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
     public var onlyIfUnchanged: Bool?
+    /// With `setEnergyMode` (protocol 3): the mode, and the one power source it's for.
+    public var energyMode: EnergyMode?
+    public var energyModeSource: PowerSourceScope?
 
     public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil,
-                lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil) {
+                lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
+                energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
@@ -101,6 +108,8 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.lowPowerModeSource = lowPowerModeSource
         self.macOSLimit = macOSLimit
         self.onlyIfUnchanged = onlyIfUnchanged
+        self.energyMode = energyMode
+        self.energyModeSource = energyModeSource
     }
 }
 

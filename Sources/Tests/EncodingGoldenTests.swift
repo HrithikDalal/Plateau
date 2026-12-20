@@ -49,6 +49,9 @@ struct EncodingGoldenTests {
             ("HelperRequest.powerSample", canon(HelperRequest(command: .powerSample))),
             ("HelperResponse.powerSample", canon(HelperResponse(ok: true, helperBuild: nil,
                                                                 powerSample: PowerSample(cpuMilliwatts: 1234.5, gpuMilliwatts: 56, aneMilliwatts: 0, ageSeconds: 2.5)))),
+            ("HelperRequest.energyMode", canon(HelperRequest(command: .setEnergyMode, energyMode: .high, energyModeSource: .charger))),
+            ("EnergyModeRules", canon(EnergyModeRules())),
+            ("WritePolicy.powerMode", canon(WritePolicy(powerMode: true, verifiedOn: ["powerMode": "Mac16,7 macOS 26C62"]))),
             ("WritePolicy.powerMetrics", canon(WritePolicy(powerMetrics: true, verifiedOn: ["powerMetrics": "Mac16,7 macOS 26C62"]))),
         ]
     }
@@ -73,6 +76,10 @@ struct EncodingGoldenTests {
         // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
         "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":3}"#,
         "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":3}"#,
+        "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":3}"#,
+        // Saved only once changed from these defaults (AppModel.Stored.energyModeRules, optional).
+        "EnergyModeRules": #"{"enabled":false,"maxBatteryTemperatureC":40,"minimumChargerWatts":90}"#,
+        "WritePolicy.powerMode": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
         "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
     ]
 

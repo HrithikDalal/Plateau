@@ -21,6 +21,10 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// Read-only, but a new root process and an output format not yet checked on this Mac, so it is off
     /// until that check (docs/HANDOFF-NEXT.md, helper-next). Absent in older files: off.
     public var powerMetrics = false
+    /// `pmset -b|-c powermode 0|1|2` (Energy Mode for one power source: Automatic, Low Power, High
+    /// Power). A system setting change through an option this Mac's `pmset` manual page doesn't list,
+    /// so it is unverified and off until checked. Absent in older files: off.
+    public var powerMode = false
     /// Free-text record of how/when each mechanism was verified on this Mac.
     public var evidence: [String: String] = [:]
     /// For each enabled mechanism, the Mac and macOS build it was checked on (`MachineIdentity.stamp`).
@@ -29,19 +33,20 @@ public struct WritePolicy: Codable, Equatable, Sendable {
 
     public init(adapterControl: Bool = false, chargeInhibit: Bool = false, magsafeLED: Bool = false,
                 lowPowerMode: Bool = false, macOSChargeLimit: Bool = false, powerMetrics: Bool = false,
-                evidence: [String: String] = [:], verifiedOn: [String: String] = [:]) {
+                powerMode: Bool = false, evidence: [String: String] = [:], verifiedOn: [String: String] = [:]) {
         self.adapterControl = adapterControl
         self.chargeInhibit = chargeInhibit
         self.magsafeLED = magsafeLED
         self.lowPowerMode = lowPowerMode
         self.macOSChargeLimit = macOSChargeLimit
         self.powerMetrics = powerMetrics
+        self.powerMode = powerMode
         self.evidence = evidence
         self.verifiedOn = verifiedOn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, powerMetrics, evidence, verifiedOn
+        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, powerMetrics, powerMode, evidence, verifiedOn
     }
 
     /// The switches from before protocol 3 are always written; a newer one only when it's on, so a
@@ -54,6 +59,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         try c.encode(lowPowerMode, forKey: .lowPowerMode)
         try c.encode(macOSChargeLimit, forKey: .macOSChargeLimit)
         if powerMetrics { try c.encode(powerMetrics, forKey: .powerMetrics) }
+        if powerMode { try c.encode(powerMode, forKey: .powerMode) }
         try c.encode(evidence, forKey: .evidence)
         try c.encode(verifiedOn, forKey: .verifiedOn)
     }
@@ -68,12 +74,13 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         lowPowerMode = try c.decodeIfPresent(Bool.self, forKey: .lowPowerMode) ?? false
         macOSChargeLimit = try c.decodeIfPresent(Bool.self, forKey: .macOSChargeLimit) ?? false
         powerMetrics = try c.decodeIfPresent(Bool.self, forKey: .powerMetrics) ?? false
+        powerMode = try c.decodeIfPresent(Bool.self, forKey: .powerMode) ?? false
         evidence = try c.decodeIfPresent([String: String].self, forKey: .evidence) ?? [:]
         verifiedOn = try c.decodeIfPresent([String: String].self, forKey: .verifiedOn) ?? [:]
     }
 
     /// The mechanism names as they appear in the file.
-    public static let mechanismNames = ["adapterControl", "chargeInhibit", "magsafeLED", "lowPowerMode", "macOSChargeLimit", "powerMetrics"]
+    public static let mechanismNames = ["adapterControl", "chargeInhibit", "magsafeLED", "lowPowerMode", "macOSChargeLimit", "powerMetrics", "powerMode"]
 
     private func isEnabled(_ name: String) -> Bool {
         switch name {
@@ -83,6 +90,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         case "lowPowerMode": return lowPowerMode
         case "macOSChargeLimit": return macOSChargeLimit
         case "powerMetrics": return powerMetrics
+        case "powerMode": return powerMode
         default: return false
         }
     }
@@ -95,6 +103,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         case "lowPowerMode": lowPowerMode = false
         case "macOSChargeLimit": macOSChargeLimit = false
         case "powerMetrics": powerMetrics = false
+        case "powerMode": powerMode = false
         default: break
         }
     }
@@ -110,7 +119,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public static let path = "/Library/Application Support/Plateau/helper-policy.json"
     public static let statePath = "/Library/Application Support/Plateau/helper-state.json"
 
-    public var anyEnabled: Bool { adapterControl || chargeInhibit || magsafeLED || lowPowerMode || macOSChargeLimit || powerMetrics }
+    public var anyEnabled: Bool { adapterControl || chargeInhibit || magsafeLED || lowPowerMode || macOSChargeLimit || powerMetrics || powerMode }
 
     /// Decodes a policy file, accepting it only if it is owned by root and not writable by group or
     /// others. Anything else (missing, wrong owner, loose permissions, malformed) → all writes disabled.
