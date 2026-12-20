@@ -153,6 +153,9 @@ struct HelperMain {
         let r = store.read()
         if r.unreadable { print("UNREADABLE: treated as \"charger and charging may be changed\"; --reset restores those") }
         print("outstanding changes: \(r.state.dirty.isEmpty ? "none" : r.state.dirty.sorted().joined(separator: ", "))")
+        if !r.state.assumed.isEmpty {
+            print("listed only because an earlier record was unreadable (not known to be changed): \(r.state.assumed.sorted().joined(separator: ", "))")
+        }
         if !r.trusted { print("not trusted (not root-owned, writable by others, or from a newer helper): recorded values won't be written back") }
         if let o = r.state.macOSLimitOriginal {
             print("macOS's Charge Limit before Plateau changed it: state \(o.featureState.map(String.init) ?? "absent"), limit \(o.limit.map(String.init) ?? "absent")")

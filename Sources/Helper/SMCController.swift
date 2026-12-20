@@ -114,16 +114,32 @@ struct HelperState: Codable, Equatable {
     /// What Plateau last wrote there (recorded before the write). A later restore leaves the
     /// preferences alone if they no longer hold this: someone has chosen a newer limit since.
     var macOSLimitWritten: MCLValues?
+    /// Engineer E14: entries of `dirty` that are there only because an unreadable record was taken to
+    /// mean "may be changed" (`assumedFromUnreadable`), not because Plateau recorded a write. Kept on disk
+    /// once the record is rewritten, so a restart still knows. Written only when not empty: every other
+    /// record keeps its format, and an older helper ignores the field (records are read field by field).
+    var assumed: Set<String> = []
 
     init(dirty: Set<String> = [], ledOriginal: UInt8? = nil, macOSLimitOriginal: MCLValues? = nil,
-         macOSLimitWritten: MCLValues? = nil) {
+         macOSLimitWritten: MCLValues? = nil, assumed: Set<String> = []) {
         self.dirty = dirty
         self.ledOriginal = ledOriginal
         self.macOSLimitOriginal = macOSLimitOriginal
         self.macOSLimitWritten = macOSLimitWritten
+        self.assumed = assumed
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, dirty, ledOriginal, macOSLimitOriginal, macOSLimitWritten }
+    private enum CodingKeys: String, CodingKey { case schema, dirty, ledOriginal, macOSLimitOriginal, macOSLimitWritten, assumed }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schema, forKey: .schema)
+        try c.encode(dirty, forKey: .dirty)
+        try c.encodeIfPresent(ledOriginal, forKey: .ledOriginal)
+        try c.encodeIfPresent(macOSLimitOriginal, forKey: .macOSLimitOriginal)
+        try c.encodeIfPresent(macOSLimitWritten, forKey: .macOSLimitWritten)
+        if !assumed.isEmpty { try c.encode(assumed, forKey: .assumed) }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -132,11 +148,13 @@ struct HelperState: Codable, Equatable {
         ledOriginal = try? c.decodeIfPresent(UInt8.self, forKey: .ledOriginal)
         macOSLimitOriginal = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitOriginal)
         macOSLimitWritten = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitWritten)
+        assumed = ((try? c.decodeIfPresent(Set<String>.self, forKey: .assumed)) ?? nil) ?? []
     }
 
     /// What an unreadable record is taken to mean: anything that only ever needs a default written back
     /// may be changed. Values to write back (LED byte, macOS's limit) are unknown, so those are left.
-    static let assumedFromUnreadable = HelperState(dirty: ["adapter", "inhibit"])
+    /// Marked as assumed: nothing says Plateau changed them.
+    static let assumedFromUnreadable = HelperState(dirty: ["adapter", "inhibit"], assumed: ["adapter", "inhibit"])
 }
 
 /// Where the state lives. Injectable so tests can use a temp directory.
@@ -184,6 +202,7 @@ struct HelperStateStore {
             s.ledOriginal = nil
             s.macOSLimitOriginal = nil
             s.macOSLimitWritten = nil
+            s.assumed = []          // an untrusted record can't make a listed change look like a guess
         }
         return Loaded(state: s, trusted: trusted, unreadable: false)
     }
@@ -206,6 +225,7 @@ struct HelperStateStore {
         var s = loaded.state
         s.schema = HelperState.currentSchema
         try change(&s)
+        s.assumed.formIntersection(s.dirty)
         // A new change is recorded only where nobody but root could alter or remove the record, or a
         // rollback might not know what to restore. Clearing is always allowed, so reset can finish.
         if requireRootOwner, !s.dirty.isSubset(of: loaded.state.dirty), !FileTrust.folderIsTrusted(path) {
@@ -393,7 +413,8 @@ final class SMCController {
 
     /// Records a mechanism as dirty/clean. Throws if it can't be persisted; callers must not write then.
     private func record(_ m: String, dirty: Bool) throws {
-        try mutate { if dirty { $0.dirty.insert(m) } else { $0.dirty.remove(m) } }
+        // Recorded before a real write: from now on it's a change Plateau made, not a guess.
+        try mutate { if dirty { $0.dirty.insert(m); $0.assumed.remove(m) } else { $0.dirty.remove(m) } }
     }
 
     /// Writes a key and reads it back. Throws unless it reads back exactly as written.
@@ -755,6 +776,17 @@ final class SMCController {
                     }
                 } catch {
                     log("\(m) found on a fresh probe but NOT restored: \(error). Left on record for the next try")
+                    continue
+                }
+                // E14: listed only because an unreadable record was read as "may be changed", and no usable
+                // key turns up. Nothing says Plateau ever wrote it, and nothing here could restore it, so
+                // keeping it would block --reset (and uninstalling) forever. A real entry stays.
+                if state.assumed.contains(m) {
+                    if (try? record(m, dirty: false)) != nil {
+                        restored.append("\(m): listed only because the record was unreadable, and no usable key was found: record cleared")
+                    } else {
+                        log("\(m): listed only because the record was unreadable, but the record couldn't be saved: still listed")
+                    }
                     continue
                 }
                 log("\(m) is recorded as changed but its key couldn't be read just now: left on record for the next try")
