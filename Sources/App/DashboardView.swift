@@ -32,6 +32,24 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The page's colour in the sidebar and its header: one per page so the list can be scanned, taken
+    /// from the feature it owns where it owns one (calibration dusk, schedule and history the time blues).
+    var tint: Color {
+        switch self {
+        case .overview: return Theme.plateau
+        case .history: return Theme.sky
+        case .control: return Theme.meadow
+        case .calibration: return Theme.dusk
+        case .schedule: return Theme.ochre
+        case .hardware: return Theme.stone
+        case .settings: return Theme.slate
+        case .menuBar: return Theme.plateau
+        case .notifications: return Theme.ember
+        case .simulator: return Theme.dusk
+        case .shortcuts: return Theme.sky
+        }
+    }
+
     var summary: String {
         switch self {
         case .overview: return "What the battery is doing now and what Plateau wants it to do."
@@ -63,7 +81,7 @@ struct PageShell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            PageHeader(title: page.rawValue, summary: page.summary)
+            PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
             ModeBannerView(linksToHardware: page != .hardware)
             WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             WarningBox(lines: model.warnings)
@@ -116,7 +134,7 @@ struct DashboardView: View {
                 ForEach(DashboardPage.groups, id: \.0) { group in
                     Section(group.0) {
                         ForEach(group.1) { p in
-                            Label(p.rawValue, systemImage: p.symbol).tag(p)
+                            Label { Text(p.rawValue) } icon: { IconTile(symbol: p.symbol, tint: p.tint) }.tag(p)
                         }
                     }
                 }
@@ -160,7 +178,7 @@ struct OverviewPage: View {
     var body: some View {
         if let s = model.snapshot {
             VStack(alignment: .leading, spacing: Space.xl) {
-                Surface(padding: Space.xl) {
+                HeroSurface(tint: model.gaugeColor, padding: Space.xl) {
                     VStack(alignment: .leading, spacing: Space.l) {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: Space.xs) {
@@ -183,7 +201,7 @@ struct OverviewPage: View {
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                                      color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
-                                     range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
+                                     range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
                         if let reason = model.reasonLineUnderGauge {

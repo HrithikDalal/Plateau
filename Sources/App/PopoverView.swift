@@ -25,7 +25,7 @@ extension AppModel {
     /// Status chip shared by the popover and the dashboard.
     @ViewBuilder var statusChip: some View {
         if isEnforced {
-            Chip(text: statusTitle, color: statusColor, symbol: statusSymbol)
+            Chip(text: statusTitle, color: statusColor, symbol: statusSymbol, filled: statusIsActive)
         } else {
             Chip(text: "Not enforced", color: Theme.slate, symbol: "circle.dashed", dashed: true)
         }
@@ -224,7 +224,7 @@ struct PopoverView: View {
     private var limitJoinsReadout: Bool { model.popoverLayout.visibleSections.first == .limit }
 
     private func hero(_ s: BatterySnapshot) -> some View {
-        Surface(padding: Space.m) {
+        HeroSurface(tint: model.gaugeColor, padding: Space.m) {
             VStack(alignment: .leading, spacing: Space.m) {
                 readout(s)
                 if limitJoinsReadout {
@@ -241,7 +241,7 @@ struct PopoverView: View {
             PlateauGauge(percent: s.percent, limit: model.limitInForce,
                          sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                          color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
-                         range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
+                         range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                 .frame(height: 52)
                 .padding(.top, Space.xs)
             if let reason = model.reasonLineUnderGauge {

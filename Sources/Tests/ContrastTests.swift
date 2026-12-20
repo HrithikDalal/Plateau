@@ -7,7 +7,7 @@ import Testing
 struct ContrastTests {
     @Test(arguments: [false, true])
     func textOnSurfacesAndTints(dark: Bool) {
-        for (name, c) in Palette.tokens {
+        for (name, c) in Palette.allTokens {
             let ink = Palette.ink(c, dark: dark)
             #expect(RGB.contrast(ink, Palette.surface(dark: dark)) >= 4.5, "\(name) ink on the surface, dark \(dark)")
             #expect(RGB.contrast(ink, Palette.window(dark: dark)) >= 4.5, "\(name) ink on the window, dark \(dark)")
@@ -16,13 +16,13 @@ struct ContrastTests {
     }
 
     @Test func whiteOnEveryStrongFill() {
-        for (name, c) in Palette.tokens { #expect(RGB.contrast(.white, Palette.strong(c)) >= 4.5, "white on \(name)") }
+        for (name, c) in Palette.allTokens { #expect(RGB.contrast(.white, Palette.strong(c)) >= 4.5, "white on \(name)") }
     }
 
     @Test(arguments: [false, true])
     func fillsAndLinesAreVisibleGraphics(dark: Bool) {
         // Stone is never a fill (only text and outlines of "unavailable").
-        for (name, c) in Palette.tokens where name != "stone" {
+        for (name, c) in Palette.allTokens where name != "stone" {
             #expect(RGB.contrast(c, Palette.surface(dark: dark)) >= 3.0, "\(name) as a fill, dark \(dark)")
         }
     }
@@ -35,6 +35,20 @@ struct ContrastTests {
             #expect(normal >= 4.5)
             #expect(high >= 7.0 && high > normal)
         }
+    }
+
+    /// The hero's wash: secondary text sits on the state colour at its strongest wash.
+    @Test(arguments: [false, true])
+    func mutedTextOnTheHeroWash(dark: Bool) {
+        for (name, c) in Palette.allTokens {
+            let wash = c.over(Palette.surface(dark: dark), alpha: Palette.heroWashStart)
+            #expect(RGB.contrast(Palette.muted(dark: dark, increasedContrast: false), wash) >= 4.5, "muted on the \(name) wash, dark \(dark)")
+        }
+    }
+
+    /// Page icons and action-tile discs: a white symbol on the token at the tile's lightest point.
+    @Test func whiteSymbolsOnIconTiles() {
+        for (name, c) in Palette.allTokens { #expect(RGB.contrast(.white, c) >= 3.0, "white symbol on \(name)") }
     }
 
     @Test func theArithmeticMatchesKnownValues() {
