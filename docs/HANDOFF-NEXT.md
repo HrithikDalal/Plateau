@@ -626,3 +626,129 @@ caption wrapping, and faint chart fills in dark mode.
   `make clean` deletes) and launch at login (a system setting: your go-ahead).
 - Several menu-bar items and right-click actions; macOS-forced calibration; High Power Mode rules.
 - The unattended-resume tool stays disabled.
+
+## helper-next (local branch, 2026-12-20): helper fixes, protocol 3, two new switches
+
+This work is on the local branch `helper-next` (worktree `~/Documents/Skydive/Plateau-helper-next`,
+branched from main at `7006352`). It is not pushed and not merged. It is code only: tested with fakes,
+nothing installed, no root, no hardware or setting written, and neither new command has ever run. The
+installed helper is still main's protocol-2 build (`b89959e1…`).
+
+### What's on the branch
+Helper and Core fixes. These are active as soon as this helper is installed, with every switch off:
+- **Late replies (app side).** While the link is in error (replies timing out, helper not answering),
+  the app's 5 s retry is the `apply` it wants, not a bare `status`. A Stop now reaches the helper within
+  seconds, and heartbeats keep flowing. Before, the helper's 90 s heartbeat timeout restored the
+  charger. If the start of a discharge is never confirmed, the discharge ends within seconds. A discharge
+  that was confirmed and then went blind ends from the app side about 90 s after the last reply.
+- **E5: the probe can be refreshed.** A charger or charge-inhibit key the helper couldn't read at start
+  is examined again when a write, the floor, sleep or a rollback needs it, and what's found is kept.
+  Before, adapter writes were refused until a restart.
+- **E6: going-to-sleep latch.** From "will sleep" until "has powered on", the helper refuses to switch
+  the charger off, with a 300 s timeout in case the powered-on message never comes. An `apply` that
+  arrives while latched runs the sleep preparation again. After wake, a discharge can resume up to 30 s
+  late, if the app's re-send arrives before the powered-on message (the next re-send is honoured).
+- **E14: guessed record entries.** A record that can't be read is taken as "charger and charging may be
+  changed". Those entries are now marked as guesses. Only an explicit `--reset` clears a guess, and only
+  when no usable key turns up on a fresh probe; the service keeps a guess listed and retries it (the key
+  may read again, and the guess may be true). For a charger key unreadable at that moment, `--reset`
+  then exits 4 instead of 1, so uninstalling isn't blocked forever.
+- **Architect 8.** While connected, the app goes by the helper's probe for the charger, charge inhibit
+  and the light. Where the helper found nothing, the app's own finding stays, so a key the helper
+  couldn't read at start is still offered and the helper finds it when the write needs it.
+- **Architect 13 and 10.** Mechanism names are an enum, and the record's on-disk spelling is unchanged
+  (golden test). macOS's-limit decisions move into Core (`MacOSLimitTracker`), with behaviour unchanged.
+- **Protocol 3.** It adds the commands `powerSample` and `setEnergyMode` and the optional fields
+  `HelperResponse.powerSample`, `HelperRequest.energyMode` and `energyModeSource`.
+
+Two new switches, both off by default. Each is gated by its own policy flag, which reads as false when
+absent (older policy files still load), and needs its `verifiedOn` stamp like the others. While they are
+off, `--policy` doesn't list them (they're written only when on):
+- **`powerMetrics`, power by component (read-only, root).** The `powerSample` command runs
+  `/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist` with exactly those arguments and
+  no others, a 5 s limit and a 512 KB output cap, at most once every 10 s (otherwise it returns the
+  cached sample with its age). It parses CPU, GPU and ANE power (mW, plus "combined" if present).
+  Missing keys give nil. A failed run clears the cached sample. The app's model can request it every
+  10 s while something asks for it (`powerBreakdown.wanted`). Nothing asks yet: there's no view, so
+  turning the switch on changes nothing until the UI is merged.
+- **`powerMode`, Energy Mode per power source.** The `setEnergyMode` command runs
+  `/usr/bin/pmset -b|-c powermode 0|1|2` (0 Automatic, 1 Low Power, 2 High Power), always for one named
+  source and with a 1.5 s limit, like Low Power Mode's command. **High Power rules** (`EnergyModeRules`,
+  saved as a new optional field; old saved state decodes) set High Power on the charger when it is
+  rated at least 60, 90 or 140 W (default 90) and the battery is below a threshold (30 to 45 °C, default
+  40 °C; once reached, the battery counts as too warm until it is 2 °C below it). Otherwise they set
+  Automatic. They act only on changes (plug-in, another charger, the temperature crossing), never on
+  the first reading, and never on battery. While they're on and allowed, they own the charger source:
+  the Low Power rules' charger action is dropped (their battery action stays). The rules are off by
+  default and have no view yet, so turning the switch on changes nothing until the UI is merged.
+  Energy Mode isn't in the rollback record: `--reset` and uninstalling don't change it back (set it in
+  System Settings → Battery).
+
+### Not verified (must be checked live before each switch goes on)
+- **The powermetrics plist format.** The key names (`processor.cpu_power`, `gpu_power`, `ane_power`, or
+  `*_energy` with `elapsed_ns`, and `gpu.gpu_power`) are guesses from the man page and public
+  descriptions. powermetrics needs root, so it has never run here. It's also unknown whether
+  `cpu_power,gpu_power` reports ANE power without an `ane_power` sampler. If it doesn't, the fixed
+  argument list must change, which means a new build and a new checksum.
+- **`pmset powermode`.** It isn't in this Mac's `pmset` manual page (macOS 27.3). `pmset -g custom`
+  (read-only) shows `powermode` per source: Battery 0, AC 2. Not known: whether the write works, whether
+  2 is accepted on this Mac's charger and battery, and whether `powermode 1` and `lowpowermode 1` are the
+  same setting. If they are, the High Power and Low Power rules must not both drive one source (they
+  don't: see above).
+- **Never executed, only reviewed:** the daemon's handling of "has powered on" (0xE0000300), the
+  powermetrics run on the global queue and its hand-back to the daemon queue, and the real
+  `pmset powermode` call. Tests inject stand-ins for all three.
+
+### One-time root steps (you run every one; stop at the first surprise)
+**The app and the helper must be built from the same code.** This helper is protocol 3. An app built from
+main (protocol 2) shows "reinstall the helper" with every write disabled. That's safe, but nothing
+works. So either build and run the app from this worktree while trying the branch, or merge first and
+build both from the merged commit. Main doesn't change `Sources/Core`, `Hardware` or `Helper`, so the
+checksum below should hold after a merge; check it anyway.
+
+1. **Reinstall the helper from this branch (every switch off).**
+   ```sh
+   cd ~/Documents/Skydive/Plateau-helper-next
+   git status --short                         # must print nothing
+   make all
+   shasum -a 256 build/com.plateau.helper     # expect 4ef0cfebd75a4f3d38bd649fe83351480c701b80abb235f1e8692104394b863f
+   build/com.plateau.helper --version         # expect helper source fd6cc3cb179058644af19779d23c6167c8d73c66, protocol 3
+   sudo scripts/install-helper.sh 4ef0cfebd75a4f3d38bd649fe83351480c701b80abb235f1e8692104394b863f
+   ```
+   Then run the same checks as step 4 above: socket `root:admin` 0660; `--policy` "No policy file";
+   start-up lines only in the log; `--record` none. Open `build/Plateau.app` **from this worktree**:
+   "Helper connected", with no mismatch.
+   Then let it run with every switch off, as in step 5. It's the first time the sleep latch runs for
+   real: after a lid-close, the log should show "before sleep: charger switched back on" and nothing
+   unexpected.
+2. **Before turning on `powerMetrics`: one supervised powermetrics run.**
+   ```sh
+   sudo /usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist > ~/plateau-powermetrics.plist
+   sudo /Library/PrivilegedHelperTools/com.plateau.helper --power-sample
+   ```
+   The first command saves the raw sample (your shell writes the file, so you own it). The second runs
+   exactly the helper's fixed command and prints what the parser understood. Expect `cpu:`, `gpu:` and
+   `ane:` in mW. "NOT UNDERSTOOD", or any "not found", means the parser or the sampler list needs
+   changing (a new build and checksum): send me the file. Don't switch it on.
+   If both look right: add `"powerMetrics": true` and `"verifiedOn": { …, "powerMetrics": "Mac16,7 macOS 26C62" }`
+   (your stamp from `--version`) to the policy, then `sudo launchctl kickstart -k system/com.plateau.helper`.
+   `--policy` should say "Policy loaded." and show `"powerMetrics" : true`.
+3. **Before turning on `powerMode`: one supervised `pmset powermode` write, on the charger.**
+   ```sh
+   pmset -g custom                       # note each source's powermode and lowpowermode (read-only)
+   sudo /usr/bin/pmset -c powermode 1    # Low Power on the charger
+   pmset -g custom                       # AC powermode should read 1; note whether lowpowermode changed too
+   sudo /usr/bin/pmset -c powermode 2    # back to what it was (2 here on 2026-12-20; use the value you noted)
+   pmset -g custom                       # AC powermode back as noted
+   ```
+   Also look at System Settings → Battery → Energy Mode (on power adapter) after each write. If any
+   step errors, or the read-back doesn't follow, stop and set it back in System Settings. If both read
+   back: add `"powerMode": true` and its `verifiedOn` stamp, kickstart, and check `--policy`.
+   (Whether `lowpowermode` moved with `powermode` decides whether the two rule sets may ever drive the
+   same source. Tell me what you saw.)
+
+### Results (fakes only)
+569 tests in 98 suites pass. The app and the helper build with 0 warnings, and the strict-concurrency
+checks report 0 warnings for both. Each fix was checked by breaking it on purpose, and every breakage
+made at least one test fail (two survived at first, and tests were added for them). Two helper builds from the clean tree are identical:
+SHA-256 `4ef0cfeb…94b863f`, helper source `fd6cc3cb…`, protocol 3.
