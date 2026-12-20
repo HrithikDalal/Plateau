@@ -44,16 +44,21 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
 
     /// Architect 8: the probe the app goes by while the helper is connected. The helper runs as root and
     /// is what writes, so what it found for the mechanisms it controls (charge inhibit, charger, MagSafe
-    /// light) wins: it can read keys the app can't, and it refreshes its probe when a key it couldn't read
-    /// turns up. The readings the app takes itself (temperature, power) stay this probe's: a key root can
-    /// read may not be readable by the app. The key report adds the helper's entries.
+    /// light) wins: it can read keys the app can't. The readings the app takes itself (temperature,
+    /// power) stay this probe's: a key root can read may not be readable by the app. The key report adds
+    /// the helper's entries.
+    ///
+    /// Where the helper found nothing, the app's own finding stays. The helper probes once at start and
+    /// again only when a write needs a key it hasn't found (E5), so a key it couldn't read at start stays
+    /// missing from its replies until something asks for it. Dropping the app's finding there would hide
+    /// the feature, so nothing would ever ask. The helper still decides: it refuses a write it can't make.
     public func preferringControls(of helper: HardwareProbe?) -> HardwareProbe {
         guard let helper, helper.smcAvailable else { return self }
         var p = self
         p.smcAvailable = true
-        p.chargeInhibit = helper.chargeInhibit
-        p.adapterControl = helper.adapterControl
-        p.magsafeLED = helper.magsafeLED
+        p.chargeInhibit = helper.chargeInhibit ?? chargeInhibit
+        p.adapterControl = helper.adapterControl ?? adapterControl
+        p.magsafeLED = helper.magsafeLED || magsafeLED
         p.keyReport.merge(helper.keyReport) { mine, theirs in theirs == "absent" ? mine : theirs }
         return p
     }

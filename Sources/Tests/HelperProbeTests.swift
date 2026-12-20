@@ -20,9 +20,33 @@ struct HelperProbeTests {
         #expect(p.keyReport == ["CHIE": "hex_ / 1 B", "ACLC": "ui8 / 1 B", "TB0T": "flt / 4 B"])
         #expect(appOwn.preferringControls(of: nil) == appOwn)
         #expect(appOwn.preferringControls(of: HardwareProbe.none) == appOwn, "a helper without the SMC says nothing")
-        // The helper's "none" is an answer too: a key the app thinks it saw isn't the helper's to use.
-        let appSawMore = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie)
-        #expect(appSawMore.preferringControls(of: HardwareProbe(smcAvailable: true)).adapterControl == nil)
+        // Where the helper found nothing, the app's own finding stays (the helper may not have looked again).
+        let appSawMore = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie, magsafeLED: true)
+        let merged = appSawMore.preferringControls(of: HardwareProbe(smcAvailable: true))
+        #expect(merged.adapterControl == .chie && merged.chargeInhibit == .chte && merged.magsafeLED)
+        // Where both found one, the helper's wins.
+        #expect(appSawMore.preferringControls(of: HardwareProbe(smcAvailable: true, adapterControl: .ch0i)).adapterControl == .ch0i)
+    }
+
+    /// E5 through the app: the helper couldn't read CHIE when it started; the app can now. The app offers
+    /// Discharge from its own probe, the helper finds the key when the write needs it, and its replies
+    /// carry it from then on.
+    @Test func aKeyTheHelperCouldntReadAtStartIsStillReachableFromTheApp() {
+        let mac = FakeMac(unreadableAtStart: ["CHIE"])
+        mac.smc.unreadableKeys = []
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        #expect(model.helper == .connected)
+        #expect(mac.service.controller!.probe.adapterControl == nil, "the helper hasn't looked again yet")
+        #expect(model.probe.adapterControl == .chie)
+        #expect(model.feature("Discharge / automatic discharge")?.state == .works)
+        #expect(model.startDischarge(to: 60) == nil)
+        mac.run(5, model: model)
+        #expect(mac.chargerOff, "the helper found CHIE when the write needed it")
+        #expect(mac.service.controller!.probe.adapterControl == .chie)
+        model.stopDischarge()
+        mac.run(10, model: model)
+        #expect(!mac.chargerOff)
     }
 
     @Test func theLinkOffersTheHelpersProbeOnlyWhileConnected() {

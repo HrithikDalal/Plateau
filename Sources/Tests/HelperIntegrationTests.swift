@@ -534,7 +534,10 @@ final class FakeMac {
     var energyMode: [PowerSourceScope: EnergyMode] = [.battery: .automatic, .charger: .high]
     var energyModeCalls: [EnergyModeChange] = []
 
-    init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
+    /// `unreadableAtStart`: SMC keys that can't be read while the helper starts (and probes).
+    init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil,
+         unreadableAtStart: Set<String> = []) {
+        smc.unreadableKeys = unreadableAtStart
         let box = PmsetBox()
         let power = PowerBox()
         let energy = EnergyBox()
