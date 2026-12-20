@@ -460,6 +460,7 @@ struct HardwarePage: View {
         "Prevent sleep until limit": "Stay awake until the limit",
         "MagSafe LED": "MagSafe light",
         "Low Power Mode toggle": "Low Power Mode",
+        "High Power Mode rules": "High Power Mode",
         "Per-component power breakdown (SoC/display/USB)": "Power by component",
         "Control while asleep / powered off": "Control while asleep or off",
         "Hardware battery percentage": "Gauge reading",

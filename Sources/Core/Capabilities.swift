@@ -202,6 +202,10 @@ public enum FeatureMatrix {
                                   state: !policy.lowPowerMode ? .writeDisabled : (helperConnected ? .works : .needsHelper),
                                   detail: "Plateau switches it through its helper, only once that's allowed. The current state always shows.",
                                   technical: "pmset -b or -c lowpowermode (one power source), run by the helper"))
+        list.append(FeatureStatus(name: "High Power Mode rules",
+                                  state: !policy.powerMode ? .writeDisabled : (helperConnected ? .works : .needsHelper),
+                                  detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
+                                  technical: "pmset -c powermode 0 or 2 (the charger only), run by the helper"))
         list.append(FeatureStatus(name: "Schedule", state: .works,
                                   detail: "Runs while Plateau is open and the Mac is awake. A task that needs something switched off here is logged as skipped."))
         list.append(FeatureStatus(name: "Power flow", state: .approximate,
@@ -216,8 +220,10 @@ public enum FeatureMatrix {
                                                   : "Only useful with a limit Plateau can hold itself.",
                                   technical: inhibit ? "IOPM power assertion" : nil,
                                   label: inhibit ? nil : "Not needed here"))
-        list.append(FeatureStatus(name: "Per-component power breakdown (SoC/display/USB)", state: .notImplemented,
-                                  detail: "Not attempted: it needs private macOS interfaces.", technical: "IOReport channels"))
+        list.append(FeatureStatus(name: "Per-component power breakdown (SoC/display/USB)",
+                                  state: !policy.powerMetrics ? .writeDisabled : (helperConnected ? .approximate : .needsHelper),
+                                  detail: "CPU, GPU and Neural Engine power, sampled by the helper about every 10 seconds while Overview shows it. Off until one supervised run has checked powermetrics' output on this Mac. Display and USB aren't covered.",
+                                  technical: "/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist, run by the helper (read-only)"))
         list.append(FeatureStatus(name: "Apps using significant energy", state: .notImplemented, detail: "macOS has no public way to read each app's energy use."))
         list.append(FeatureStatus(name: "Shortcuts actions", state: .approximate,
                                   detail: "No Shortcuts actions of its own (they need full Xcode). Shortcuts can open plateau:// links instead.",

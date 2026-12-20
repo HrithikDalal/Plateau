@@ -62,3 +62,24 @@ extension AppModel {
         return true
     }
 }
+
+extension AppModel {
+    /// The line under Overview's power flow: how its numbers are made, and where power by component
+    /// stands (shown, waiting for a sample, or why not).
+    var powerFlowFootnote: String {
+        let base = "Battery power is voltage times current. The Mac's draw comes from a read-only sensor."
+        if currentPowerSample != nil { return base + " CPU, GPU and Neural Engine power come from powermetrics, through the helper, about every 10 seconds." }
+        if canSamplePower { return base + " Power by component: waiting for the helper's first sample." }
+        if !simulation && helper == .connected && !policy.powerMetrics {
+            return base + " Power by component is off until a supervised check of powermetrics on this Mac."
+        }
+        return base + " Power by component needs the helper."
+    }
+}
+
+/// Watts for the power-by-component rows: one decimal below 10 W, whole watts above.
+enum PowerBreakdownFormat {
+    static func watts(_ mW: Double) -> String {
+        mW >= 10_000 ? String(format: "%.0f W", mW / 1000) : String(format: "%.1f W", mW / 1000)
+    }
+}

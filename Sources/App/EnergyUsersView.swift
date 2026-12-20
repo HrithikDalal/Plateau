@@ -60,3 +60,38 @@ private struct EnergyRow: View {
         }
     }
 }
+
+/// CPU, GPU and Neural Engine power from the helper's powermetrics sample: one row each, a bar against
+/// the largest, the value in watts. A part powermetrics didn't report is left out, not shown as zero.
+struct PowerBreakdownView: View {
+    let sample: PowerSample
+
+    private var rows: [(name: String, symbol: String, mW: Double)] {
+        [("CPU", "cpu", sample.cpuMilliwatts), ("GPU", "square.grid.3x3.fill", sample.gpuMilliwatts),
+         ("Neural Engine", "brain", sample.aneMilliwatts)]
+            .compactMap { r in r.2.map { (r.0, r.1, $0) } }
+    }
+
+    var body: some View {
+        let peak = max(1, rows.map(\.mW).max() ?? 1)
+        VStack(alignment: .leading, spacing: Space.s) {
+            ForEach(rows, id: \.name) { r in
+                HStack(spacing: Space.m) {
+                    Image(systemName: r.symbol).frame(width: 18).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                    Text(r.name).font(TypeScale.body).frame(width: 120, alignment: .leading)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.primary(0.08, increasedAlpha: 0.2))
+                            Capsule().fill(ChartStyle.neutral).frame(width: max(4, g.size.width * r.mW / peak))
+                        }
+                    }
+                    .frame(height: 6)
+                    Text(PowerBreakdownFormat.watts(r.mW)).font(TypeScale.smallValue).monospacedDigit().frame(width: 64, alignment: .trailing)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(r.name), \(PowerBreakdownFormat.watts(r.mW))")
+            }
+        }
+    }
+
+}

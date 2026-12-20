@@ -58,7 +58,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
         case .schedule: return "What runs next, and actions at set times while the Mac is awake."
         case .hardware: return "What this Mac allows, what's switched off, and why."
-        case .settings: return "Opening at login, reading the battery, keeping the Mac awake and Low Power Mode."
+        case .settings: return "Opening at login, reading the battery, keeping the Mac awake, and Low Power and High Power Mode."
         case .menuBar: return "What the menu bar shows, and what the popover holds and in which order."
         case .notifications: return "Which events Plateau tells you about."
         case .simulator: return "A pretend battery to try every feature on, without touching the real one."
@@ -214,9 +214,15 @@ struct OverviewPage: View {
                     Surface {
                         PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
                     }
-                    Text("Battery power is voltage times current. The Mac's draw comes from a read-only sensor; a breakdown by component isn't available.")
+                    if let sample = model.currentPowerSample {
+                        PowerBreakdownView(sample: sample)
+                    }
+                    Text(model.powerFlowFootnote)
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
+                // Ask the helper for power by component only while this page shows (rate-limited there).
+                .onAppear { model.powerBreakdown.wanted = true }
+                .onDisappear { model.powerBreakdown.wanted = false }
 
                 PageSection(title: "Battery") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l), count: 4), alignment: .leading, spacing: Space.l) {

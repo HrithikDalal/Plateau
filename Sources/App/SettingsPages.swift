@@ -14,6 +14,13 @@ struct SettingsPage: View {
         return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
     }
 
+    private var highPowerDetail: String {
+        if model.simulation { return "The simulator has no Energy Mode of its own, so this stays off here." }
+        if !model.policy.powerMode { return "Switching needs the helper with Energy Mode allowed in its policy, which is off until a supervised check on this Mac." }
+        if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
+        return "On the charger: High Power while the charger is strong enough and the battery is cooler than the threshold, otherwise Automatic. Acts only when you plug in or the temperature crosses the threshold; on battery nothing changes."
+    }
+
     private var loginDetail: String {
         switch model.loginItemState {
         case .needsApproval:
@@ -100,6 +107,37 @@ struct SettingsPage: View {
                     SettingRow(title: "Turn it on at low battery", detail: "On battery, at or below this level.") {
                         Segmented(options: [("Never", nil), ("10%", 10), ("20%", 20), ("30%", 30)] as [(String, Int?)],
                                   selection: $model.lowPowerRules.lowPercent, label: "Low Power Mode at low battery")
+                    }
+                }
+            }
+
+            PageSection(title: "High Power Mode") {
+                // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
+                SettingRow(title: "Switch it automatically", detail: highPowerDetail,
+                           feature: model.simulation ? nil : model.feature("High Power Mode rules")) {
+                    Toggle("Switch High Power Mode automatically",
+                           isOn: Binding(get: { model.energyModeRules.enabled && model.canSwitchEnergyMode },
+                                         set: { model.energyModeRules.enabled = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled(!model.canSwitchEnergyMode)
+                }
+                if model.energyModeRules.enabled && model.canSwitchEnergyMode {
+                    Hairline()
+                    SettingRow(title: "Charger at least", detail: "Weaker chargers keep Automatic, so High Power doesn't drain the battery while plugged in.") {
+                        Segmented(options: EnergyModeRules.wattChoices.map { ("\($0) W", $0) }, selection: $model.energyModeRules.minimumChargerWatts,
+                                  label: "Minimum charger for High Power")
+                    }
+                    Hairline()
+                    SettingRow(title: "Battery cooler than", detail: "At this temperature it goes back to Automatic, and returns to High Power 2 °C below it.") {
+                        Stepper(value: $model.energyModeRules.maxBatteryTemperatureC, in: EnergyModeRules.temperatureRange) {
+                            Text("\(model.energyModeRules.maxBatteryTemperatureC) °C").font(TypeScale.smallValue).monospacedDigit()
+                        }
+                        .accessibilityLabel("Battery temperature threshold")
+                        .accessibilityValue("\(model.energyModeRules.maxBatteryTemperatureC) degrees")
+                    }
+                    if model.lowPowerRules.enabled && model.lowPowerRules.onCharger != .leave {
+                        Text("While these rules act, Low Power Mode's \"On the charger\" choice is skipped: both change the same macOS setting.")
+                            .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                     }
                 }
             }
