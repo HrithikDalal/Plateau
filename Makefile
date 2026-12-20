@@ -5,6 +5,8 @@
 #   make helper    build build/com.plateau.helper (NOT installed)
 #   make probe     read-only SMC key probe of this Mac (no root, no writes)
 #   make run       build and open the app
+#   make install   copy Plateau.app to /Applications (INSTALL_DIR=...); no root; the helper isn't touched
+#   make uninstall-app   remove that copy (never the helper)
 #   make clean
 
 CLT        ?= $(shell xcode-select -p)
@@ -24,7 +26,7 @@ BRIDGE   := Sources/Hardware/SMCBridge.h
 
 APP_BUNDLE := $(BUILD)/Plateau.app
 
-.PHONY: all test app helper probe run clean FORCE
+.PHONY: all test app helper probe run install uninstall-app clean FORCE
 
 # GNU Make 3.81 (the macOS one) compares file times to the whole second, so an edit made in the same
 # second as the last build is missed and stale binaries run. Every binary therefore rebuilds on each make.
@@ -103,6 +105,25 @@ probe: helper
 
 run: app
 	open $(APP_BUNDLE)
+
+INSTALL_DIR ?= /Applications
+
+# Copies the app into place through a staging copy, so a failed copy never leaves half an app; refuses
+# while that copy is running. No sudo: /Applications is writable by admin users.
+install: app
+	@test -w "$(INSTALL_DIR)" || { echo "$(INSTALL_DIR) isn't writable by you. Try: make install INSTALL_DIR=$$HOME/Applications"; exit 1; }
+	@if pgrep -qf "$(INSTALL_DIR)/Plateau.app/Contents/MacOS/Plateau"; then echo "Quit the Plateau running from $(INSTALL_DIR) first."; exit 1; fi
+	rm -rf "$(INSTALL_DIR)/Plateau.app.installing"
+	ditto $(APP_BUNDLE) "$(INSTALL_DIR)/Plateau.app.installing"
+	codesign --verify "$(INSTALL_DIR)/Plateau.app.installing"
+	rm -rf "$(INSTALL_DIR)/Plateau.app"
+	mv "$(INSTALL_DIR)/Plateau.app.installing" "$(INSTALL_DIR)/Plateau.app"
+	@echo "Installed $(INSTALL_DIR)/Plateau.app. The helper wasn't touched."
+
+uninstall-app:
+	@if pgrep -qf "$(INSTALL_DIR)/Plateau.app/Contents/MacOS/Plateau"; then echo "Quit the Plateau running from $(INSTALL_DIR) first."; exit 1; fi
+	rm -rf "$(INSTALL_DIR)/Plateau.app"
+	@echo "Removed $(INSTALL_DIR)/Plateau.app (if it was there). The helper wasn't touched: scripts/uninstall-helper.sh removes it."
 
 clean:
 	rm -rf $(BUILD)
