@@ -22,6 +22,10 @@ extension AppModel {
     /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
     /// solid means happening, and the limit plainly isn't holding then (designer r2 minor 9, seen with
     /// macOS's limit in Monitoring only).
+    /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
+    /// asked for isn't what happened when a write fails, the other app runs or the helper refuses (architect r3 M1).
+    var powerFlowChargerOn: Bool { !chargerHeldOff }
+
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
         guard let s = snapshot else { return true }

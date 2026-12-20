@@ -237,7 +237,7 @@ struct OverviewPage: View {
 
                 PageSection(title: "Power flow") {
                     Surface {
-                        PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
+                        PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff)
                     }
                     Text("Battery power is voltage times current. The Mac's draw comes from a read-only sensor; a breakdown by component isn't available.")
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)

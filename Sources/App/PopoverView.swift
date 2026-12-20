@@ -211,7 +211,7 @@ struct PopoverView: View {
             keepAwakeRow
         case .powerFlow:
             Surface(padding: Space.m) {
-                PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff, compact: true)
+                PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff, compact: true)
             }
         case .stats:
             stats(s)
