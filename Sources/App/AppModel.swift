@@ -758,7 +758,8 @@ final class AppModel {
                 n.append("Discharge needs the helper, which isn't running.")
             } else if !policy.adapterControl {
                 n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
-            } else if !chargerHeldOff && effectivelyPluggedIn {
+            } else if !chargerHeldOff && effectivelyPluggedIn && !otherApps.otherAppRunning {
+                // Not while the other app runs: Plateau isn't asking then, and the other-app warning says so (UX r3 R3-2).
                 n.append("Plateau asked the helper to switch the charger off, and it hasn't confirmed that it did. Plateau keeps asking.")
             }
         }
@@ -1108,8 +1109,11 @@ final class AppModel {
         tick(advanceSimulation: false)
     }
     /// Plateau is discharging because of the automatic-discharge setting (not a manual discharge).
+    /// Only where a discharge can actually run: a saved switch with no helper isn't a running discharge,
+    /// and mustn't offer a solid "Stop discharge" (UX r3 R3-5).
     var automaticDischargeRunning: Bool {
         settings.automaticDischarge && controller.manualDischargeTarget == nil && requested.mode == .discharging
+            && dischargeUnavailable == nil
     }
     /// Starts Top up, or returns why it didn't. Already on: nothing to do.
     @discardableResult
@@ -1193,6 +1197,9 @@ final class AppModel {
     private var dischargeUnavailable: (full: String, short: String)? {
         let name = "Discharge / automatic discharge"
         if !canUse(name) { return unavailableReason(name) }
+        // Plateau sends macOS's defaults while the other app runs: a discharge would only wait, then start by
+        // itself once the other app quits (architect r3 minor 3).
+        if !simulation && otherApps.otherAppRunning { return ("Quit the other app first: Plateau changes nothing while it runs", "the other app is running") }
         if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
         return nil
     }
@@ -1481,10 +1488,17 @@ final class AppModel {
 
     /// What a `plateau://` link would do, in words, or nil when it changes nothing about charging
     /// (stop, keep awake) and so runs without asking.
-    static func linkDescription(_ parts: [String]) -> String? {
+    /// `macOSLimitClamp`: set when macOS's Charge Limit takes the value (80–100%), so the question names
+    /// the limit that will really be set (UX r3 R3-4).
+    static func linkDescription(_ parts: [String], macOSLimitClamp: Bool = false) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
-        case "limit": return value.map { "Set the charge limit to \($0)%" }
+        case "limit":
+            return value.map { v in
+                let set = macOSLimitClamp ? min(100, max(80, v)) : v
+                return set == v ? "Set the charge limit to \(v)%"
+                    : "Set the charge limit to \(set)% (asked for \(v)%; macOS's Charge Limit goes from 80% to 100%)"
+            }
         case "discharge": return value.map { "Discharge the battery to \($0)%" }
         case "topup": return "Top up to 100%"
         case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
@@ -1537,7 +1551,7 @@ final class AppModel {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
-        if let what = Self.linkDescription(parts), !confirmed(what) {
+        if let what = Self.linkDescription(parts, macOSLimitClamp: canSetMacOSLimit), !confirmed(what) {
             lastActionMessage = "Link not followed: \(url.absoluteString)"
             return
         }
