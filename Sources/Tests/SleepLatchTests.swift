@@ -74,6 +74,19 @@ struct SleepLatchTests {
         #expect(s.process(HelperRequest(command: .apply, state: discharge), now: t0 + 2).applied?.adapterEnabled == false)
     }
 
+    /// The powered-on message lets go at once, well inside the timeout: a short sleep doesn't hold the
+    /// discharge back for the rest of the 300 s.
+    @Test func poweredOnLetsGoBeforeTheTimeout() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        s.systemWillSleep(now: t0)
+        #expect(s.process(HelperRequest(command: .apply, state: discharge), now: t0 + 5).applied?.adapterEnabled == true)
+        s.systemHasPoweredOn()
+        #expect(!s.sleepLatched(now: t0 + 10))
+        #expect(s.process(HelperRequest(command: .apply, state: discharge), now: t0 + 10).applied?.adapterEnabled == false)
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
     /// The powered-on message may never come: the latch lets go after its timeout (the daemon's clock
     /// counts through sleep, so after a longer sleep it has gone by the time the Mac wakes).
     @Test func theLatchLetsGoAfterItsTimeout() {
