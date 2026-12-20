@@ -186,3 +186,24 @@ struct RetryPauseBoundTests {
         #expect(!link.chargerHeldOff(now: t0 - 3600))
     }
 }
+
+/// Code r4 MINOR 1 on helper-next: the retry carries the release, so a link error ends an automatic
+/// discharge within seconds, not at the helper's watchdog.
+@Suite("Link error: automatic discharge ends within seconds")
+@MainActor
+struct LinkErrorAutomaticDischargeTests {
+    @Test func theRetryLetsTheChargerBackOn() {
+        let mac = FakeMac()
+        mac.level.percent = 95
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        mac.replyDelay = 30
+        mac.run(30, model: model)
+        #expect(!mac.chargerOff, "back on within seconds of the link error")
+        #expect(!mac.watchdogActions.contains(.heartbeatLost))
+    }
+}

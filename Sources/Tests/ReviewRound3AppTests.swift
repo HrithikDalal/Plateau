@@ -229,3 +229,88 @@ struct ReviewRound4MinorTests {
         #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
     }
 }
+
+/// Round 4 code review fixes.
+@Suite("Review round 4: code")
+@MainActor
+struct ReviewRound4CodeTests {
+    func start(_ mac: FakeMac, _ hooks: AppHooks? = nil) -> AppModel {
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks ?? mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        return model
+    }
+
+    /// MAJOR: while Plateau runs, the helper is never asked to hold; only the quit request asks.
+    @Test func theHoldIsAskedForOnlyWhenQuitting() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
+        var states: [AppliedState] = []
+        var hooks = mac.hooks
+        let send = hooks.sendToHelper
+        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
+        let model = start(mac, hooks)
+        model.settings.keepLimitWhenAppClosed = true
+        mac.level.percent = 70
+        _ = model.startDischarge(to: 50)
+        mac.run(30, model: model)
+        #expect(!states.isEmpty && !states.contains { $0.holdOnDisconnect }, "running: never a hold")
+        model.shutdown()
+        // (This Mac's fake helper drops the hold: it has no key to pause charging. What counts is the ask.)
+        #expect(states.last?.holdOnDisconnect == true, "quitting: the hold is asked for")
+        #expect(states.last?.adapterEnabled == true, "and the charger always comes back")
+    }
+
+    /// MAJOR (b): quitting without a current reading keeps nothing paused.
+    @Test func quittingWithoutAReadingReleasesCharging() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
+        mac.level.percent = 85                      // above the 80% limit: Plateau wants charging paused
+        var readable = true
+        var states: [AppliedState] = []
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let send = hooks.sendToHelper
+        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
+        let model = start(mac, hooks)
+        model.settings.keepLimitWhenAppClosed = true
+        mac.run(10, model: model)
+        #expect(!model.requested.allowCharging, "a pause is wanted")
+        readable = false
+        mac.run(20, model: model)
+        #expect(model.snapshot == nil)
+        model.shutdown()
+        #expect(states.last?.allowCharging == true, "nothing kept paused without a reading")
+        #expect(states.last?.holdOnDisconnect != true)
+    }
+
+    /// MINOR 1: in a link error an automatic discharge doesn't keep the charger off. On main (protocol 2,
+    /// status polls only) the helper's watchdog ends it; helper-next's retry ends it within seconds.
+    @Test func aLinkErrorEndsAnAutomaticDischargeWithinTheWatchdog() {
+        let mac = FakeMac()
+        mac.level.percent = 95
+        let model = start(mac)
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(mac.chargerOff, "automatic discharge running")
+        mac.replyDelay = 30                        // replies lost; the helper still acts
+        mac.run(120, model: model)
+        #expect(!model.requested.adapterEnabled == false, "the app no longer asks for it off")
+        #expect(!mac.chargerOff, "the charger is back within the watchdog's bound")
+    }
+
+    /// MINOR 2: after a Stop the app doesn't call it "On battery" until the next reading.
+    @Test func aStopDoesntReadAsOnBatteryBeforeTheNextReading() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = start(mac)
+        _ = model.startDischarge(to: 50)
+        mac.run(5, model: model)
+        #expect(model.chargerHeldOff && model.snapshot?.isPluggedIn == false, "this Mac reports the charger off as unplugged")
+        model.stopDischarge()
+        #expect(!model.chargerHeldOff)
+        #expect(model.effectivelyPluggedIn, "still plugged in until the next reading")
+        #expect(model.topUpBlocker?.short != "Plug in first")
+        mac.run(5, model: model)
+        #expect(model.effectivelyPluggedIn)
+    }
+}
