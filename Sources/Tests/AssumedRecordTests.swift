@@ -46,7 +46,7 @@ struct AssumedRecordTests {
         try corruptRecord()
         let smc = mac()
         // A supervised check records the charger before switching it off (a real entry) and is stopped.
-        try controller(smc).recordForVerification("adapter")
+        try controller(smc).recordForVerification(.adapter)
         smc.keys["CHIE"]!.bytes = [0x08]
         let onDisk = store().read()
         #expect(!onDisk.unreadable && onDisk.state.dirty == ["adapter", "inhibit"])

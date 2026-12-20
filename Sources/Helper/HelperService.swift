@@ -94,7 +94,7 @@ final class HelperService {
             holder = nil
             restore(.safeDefault, why: "requested")
             // The app's reset leaves macOS's Charge Limit alone by design (only --reset restores it).
-            let still = controller.outstandingChanges.filter { $0 != "macoslimit" }
+            let still = controller.outstandingChanges.filter { $0 != Mechanism.macOSLimit.rawValue }
             return still.isEmpty ? reply() : reply(ok: false, error: Self.resetIncomplete(still))
         case .apply:
             guard var state = req.state else { return reply(ok: false, error: "Missing state") }

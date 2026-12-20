@@ -49,6 +49,30 @@ struct RollbackRecordGoldenTests {
         #expect(try bytes(HelperState(dirty: ["inhibit", "adapter"])) == #"{"dirty":["adapter","inhibit"],"schema":1}"#)
     }
 
+    /// Architect 13: the names are an enum in the code, spelled exactly as before on disk.
+    @Test func mechanismNamesAreSpelledAsOnDisk() throws {
+        #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "inhibit", "led", "macoslimit"])
+        #expect(Mechanism.allCases.map(\.description) == ["adapter", "inhibit", "led", "macoslimit"], "log lines unchanged")
+        var s = HelperState()
+        for m in Mechanism.allCases { s.dirty.insert(m) }
+        #expect(try bytes(s) == #"{"dirty":["adapter","inhibit","led","macoslimit"],"schema":1}"#)
+        #expect(HelperState.assumedFromUnreadable.dirty == ["adapter", "inhibit"])
+    }
+
+    /// A name this helper doesn't know (from a newer one) still loads, survives a rewrite, and keeps
+    /// counting as outstanding: the whole record isn't lost over one name.
+    @Test func anUnknownMechanismNameSurvivesAndCountsAsOutstanding() throws {
+        let store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try Data(#"{"schema":1,"dirty":["led","fan"],"ledOriginal":2}"#.utf8).write(to: URL(fileURLWithPath: store.path))
+        let loaded = store.read()
+        #expect(!loaded.unreadable && loaded.state.dirty == ["led", "fan"] && loaded.state.ledOriginal == 2)
+        try store.update { $0.dirty.remove(.led) }
+        #expect(store.read().state.dirty == ["fan"])
+        #expect(HelperExit.reset(outstanding: ["fan"]) == 1, "an unknown change blocks a clean reset")
+        #expect(HelperExit.reset(outstanding: ["led", "macoslimit"]) == 3)
+    }
+
     /// Records written before this test existed (by hand, from the code at 88ad051) still load the same.
     @Test func earlierRecordsDecodeTheSame() throws {
         let earlier = #"{"schema":1,"dirty":["led","adapter"],"ledOriginal":2,"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100}}"#

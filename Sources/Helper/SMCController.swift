@@ -35,7 +35,7 @@ enum HelperExit {
     /// - 4: nothing is recorded, but the charger key doesn't read its default (another app, or a record
     ///   removed by hand): uninstall stops until that's understood.
     static func reset(outstanding: [String], unrecorded: Bool = false) -> Int32 {
-        if !Set(outstanding).isSubset(of: ["macoslimit", "led"]) { return 1 }
+        if !Set(outstanding).isSubset(of: Set<String>([.macOSLimit, .led])) { return 1 }
         if unrecorded { return 4 }          // checked before leftovers: exit 3 must never hide it
         return outstanding.isEmpty ? 0 : 3
     }
@@ -96,6 +96,24 @@ enum PolicyLoader {
     }
 }
 
+/// What the rollback record lists as changed (architect 13: no bare strings in root code). The raw values
+/// are the record's spelling on disk, frozen by `RollbackRecordGoldenTests`: never rename one.
+enum Mechanism: String, CaseIterable, Sendable, CustomStringConvertible {
+    case adapter, inhibit, led
+    case macOSLimit = "macoslimit"
+
+    var description: String { rawValue }
+}
+
+/// The record keeps its names as strings, so a name from a newer helper survives a round trip through an
+/// older one (and keeps counting as outstanding) instead of failing to decode the whole record.
+extension Set where Element == String {
+    func contains(_ m: Mechanism) -> Bool { contains(m.rawValue) }
+    mutating func insert(_ m: Mechanism) { insert(m.rawValue) }
+    mutating func remove(_ m: Mechanism) { remove(m.rawValue) }
+    init(_ ms: [Mechanism]) { self.init(ms.map(\.rawValue)) }
+}
+
 /// Crash-safe record of what Plateau has changed, so rollback restores exactly that.
 ///
 /// Decoded field by field: a record written by an older or newer helper still loads (a missing field
@@ -105,7 +123,8 @@ struct HelperState: Codable, Equatable {
     /// for values written back (LED byte, macOS's limit), only for which mechanisms need restoring.
     static let currentSchema = 1
     var schema = HelperState.currentSchema
-    /// Mechanisms currently holding a non-default value: "adapter", "inhibit", "led", "macoslimit".
+    /// Mechanisms currently holding a non-default value (`Mechanism` raw values; an unknown name from a
+    /// newer helper is kept and counts as outstanding).
     var dirty: Set<String> = []
     /// LED byte read before Plateau first wrote the LED.
     var ledOriginal: UInt8?
@@ -154,7 +173,7 @@ struct HelperState: Codable, Equatable {
     /// What an unreadable record is taken to mean: anything that only ever needs a default written back
     /// may be changed. Values to write back (LED byte, macOS's limit) are unknown, so those are left.
     /// Marked as assumed: nothing says Plateau changed them.
-    static let assumedFromUnreadable = HelperState(dirty: ["adapter", "inhibit"], assumed: ["adapter", "inhibit"])
+    static let assumedFromUnreadable = HelperState(dirty: Set<String>([.adapter, .inhibit]), assumed: Set<String>([.adapter, .inhibit]))
 }
 
 /// Where the state lives. Injectable so tests can use a temp directory.
@@ -391,9 +410,9 @@ final class SMCController {
     private static func derive(from s: HelperState, previous: AppliedState) -> AppliedState {
         var c = AppliedState.safeDefault
         c.holdOnDisconnect = previous.holdOnDisconnect
-        if s.dirty.contains("adapter") { c.adapterEnabled = false }
-        if s.dirty.contains("inhibit") { c.allowCharging = false }
-        if s.dirty.contains("led") { c.led = previous.led == .system ? .off : previous.led }
+        if s.dirty.contains(.adapter) { c.adapterEnabled = false }
+        if s.dirty.contains(.inhibit) { c.allowCharging = false }
+        if s.dirty.contains(.led) { c.led = previous.led == .system ? .off : previous.led }
         return c
     }
 
@@ -412,7 +431,7 @@ final class SMCController {
     }
 
     /// Records a mechanism as dirty/clean. Throws if it can't be persisted; callers must not write then.
-    private func record(_ m: String, dirty: Bool) throws {
+    private func record(_ m: Mechanism, dirty: Bool) throws {
         // Recorded before a real write: from now on it's a change Plateau made, not a guess.
         try mutate { if dirty { $0.dirty.insert(m); $0.assumed.remove(m) } else { $0.dirty.remove(m) } }
     }
@@ -485,16 +504,16 @@ final class SMCController {
         if !enabled {
             let p = batteryPercent()
             guard let p, p > HelperIPC.adapterOffFloorPercent else { throw HelperError.belowFloor(p) }
-            try record("adapter", dirty: true)              // persisted BEFORE the write
+            try record(.adapter, dirty: true)              // persisted BEFORE the write
         }
         try writeConfirmed(m == .chie ? SMCKeys.chie : SMCKeys.ch0i, SMCKeys.adapterBytes(enabled: enabled, method: m))
         // Read back at "on": the record can go. If saving that fails, it stays listed and is retried.
-        if enabled { try? record("adapter", dirty: false) }
+        if enabled { try? record(.adapter, dirty: false) }
     }
 
     private func writeInhibit(_ inhibit: Bool, using method: ChargeInhibitMethod? = nil) throws {
         guard let m = method ?? inhibitMethod else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
-        if inhibit { try record("inhibit", dirty: true) }
+        if inhibit { try record(.inhibit, dirty: true) }
         switch m {
         case .chte:
             let size = try smc.keyInfo(SMCKeys.chte).size
@@ -504,7 +523,7 @@ final class SMCController {
             try writeConfirmed(SMCKeys.ch0b, b)
             try writeConfirmed(SMCKeys.ch0c, b)
         }
-        if !inhibit { try? record("inhibit", dirty: false) }
+        if !inhibit { try? record(.inhibit, dirty: false) }
     }
 
     /// The LED isn't read back: nothing shows that `ACLC` reads back what was written, and a mismatch
@@ -517,12 +536,12 @@ final class SMCController {
             if let original = state.ledOriginal {
                 try smc.write(SMCKeys.aclc, bytes: [original])
             }
-            try? record("led", dirty: false)
+            try? record(.led, dirty: false)
         } else {
             let before = try (state.ledOriginal == nil ? smc.read(SMCKeys.aclc).bytes.first : nil)
             try mutate { s in
                 if s.ledOriginal == nil { s.ledOriginal = before }
-                s.dirty.insert("led")
+                s.dirty.insert(.led)
             }
             try smc.write(SMCKeys.aclc, bytes: [SMCKeys.ledByte(led)])
         }
@@ -553,7 +572,7 @@ final class SMCController {
             reload()
             if let written = state.macOSLimitWritten, before != written {
                 try? mutate { s in
-                    s.dirty.remove("macoslimit")
+                    s.dirty.remove(.macOSLimit)
                     s.macOSLimitOriginal = nil
                     s.macOSLimitWritten = nil
                 }
@@ -563,11 +582,11 @@ final class SMCController {
         var wasRecorded = false
         var previousWritten: MCLValues?
         try mutate { s in
-            wasRecorded = s.dirty.contains("macoslimit") && s.macOSLimitOriginal != nil
+            wasRecorded = s.dirty.contains(.macOSLimit) && s.macOSLimitOriginal != nil
             previousWritten = s.macOSLimitWritten
             if !wasRecorded {
                 s.macOSLimitOriginal = before
-                s.dirty.insert("macoslimit")
+                s.dirty.insert(.macOSLimit)
             }
             s.macOSLimitWritten = want
         }
@@ -595,7 +614,7 @@ final class SMCController {
             if wasRecorded {
                 s.macOSLimitWritten = previousWritten
             } else {
-                s.dirty.remove("macoslimit")
+                s.dirty.remove(.macOSLimit)
                 s.macOSLimitOriginal = nil
                 s.macOSLimitWritten = nil
             }
@@ -611,11 +630,11 @@ final class SMCController {
     @discardableResult
     func restoreMacOSLimit(force: Bool = false) -> MacOSLimitRestore? {
         reload()
-        guard state.dirty.contains("macoslimit") else { return nil }
+        guard state.dirty.contains(.macOSLimit) else { return nil }
         guard let macOSLimit else { return .failed }
         func clear() -> Bool {
             (try? mutate { s in
-                s.dirty.remove("macoslimit")
+                s.dirty.remove(.macOSLimit)
                 s.macOSLimitOriginal = nil
                 s.macOSLimitWritten = nil
             }) != nil
@@ -635,7 +654,7 @@ final class SMCController {
     }
 
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
-    var macOSLimitChanged: Bool { state.dirty.contains("macoslimit") }
+    var macOSLimitChanged: Bool { state.dirty.contains(.macOSLimit) }
 
     /// Applies what the policy permits; returns the parts that were refused.
     @discardableResult
@@ -691,7 +710,7 @@ final class SMCController {
     @discardableResult
     func prepareForSleep() -> Bool {
         reload()
-        if !current.adapterEnabled || state.dirty.contains("adapter") {
+        if !current.adapterEnabled || state.dirty.contains(.adapter) {
             guard (try? writeAdapter(enabled: true)) != nil else { return false }
             current.adapterEnabled = true
         }
@@ -702,7 +721,7 @@ final class SMCController {
     /// limit aside): what SIGTERM and sleep must reach before giving up.
     var chargingAtDefaults: Bool {
         let dirty = store.read().state.dirty
-        return !dirty.contains("adapter") && !dirty.contains("inhibit") && current.adapterEnabled && current.allowCharging
+        return !dirty.contains(.adapter) && !dirty.contains(.inhibit) && current.adapterEnabled && current.allowCharging
     }
 
     /// Keys that read as changed although the record lists nothing for them: for example a record
@@ -719,7 +738,7 @@ final class SMCController {
                 }
             }
         }
-        if let m = probe.adapterControl, !dirty.contains("adapter") {
+        if let m = probe.adapterControl, !dirty.contains(.adapter) {
             let key = m == .chie ? SMCKeys.chie : SMCKeys.ch0i
             let on = SMCKeys.adapterBytes(enabled: true, method: m)
             let got: [UInt8]
@@ -752,15 +771,16 @@ final class SMCController {
         reload()   // another process (e.g. --verify-*) may have recorded changes
         let recordWasCorrupt = recordWasUnreadable
         var dirty = state.dirty
-        if heldOff.adapter && probe.adapterControl != nil { dirty.insert("adapter") }
-        if heldOff.inhibit && probe.chargeInhibit != nil { dirty.insert("inhibit") }
+        if heldOff.adapter && probe.adapterControl != nil { dirty.insert(.adapter) }
+        if heldOff.inhibit && probe.chargeInhibit != nil { dirty.insert(.inhibit) }
         // A mechanism listed for a key this Mac doesn't have can't have been written (e.g. a corrupt
         // record, which is read as "everything may be dirty"). Clear it, or --reset could never succeed.
         // Only when the SMC itself says every candidate key is missing: a passing error during the probe
         // must not erase a real record.
-        for (m, present, keys) in [("adapter", probe.adapterControl != nil, [SMCKeys.chie, SMCKeys.ch0i]),
-                                   ("inhibit", probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]),
-                                   ("led", probe.magsafeLED, [SMCKeys.aclc])] where dirty.contains(m) && !present {
+        let checks: [(Mechanism, Bool, [String])] = [(.adapter, probe.adapterControl != nil, [SMCKeys.chie, SMCKeys.ch0i]),
+                                                     (.inhibit, probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]),
+                                                     (.led, probe.magsafeLED, [SMCKeys.aclc])]
+        for (m, present, keys) in checks where dirty.contains(m) && !present {
             guard definitelyAbsent(keys) else {
                 dirty.remove(m)
                 // The key couldn't be read when the helper started. Probe again: if it reads now, restore
@@ -768,10 +788,10 @@ final class SMCController {
                 // writes, the floor and sleep use the same key instead of refusing until a restart.
                 let fresh = refreshProbe(why: "rollback")
                 do {
-                    if m == "adapter", let fm = fresh.adapterControl {
+                    if m == .adapter, let fm = fresh.adapterControl {
                         try writeAdapter(enabled: true, using: fm); restored.append("adapter re-enabled (key found on a fresh probe)"); continue
                     }
-                    if m == "inhibit", let fm = fresh.chargeInhibit {
+                    if m == .inhibit, let fm = fresh.chargeInhibit {
                         try writeInhibit(false, using: fm); restored.append("charging allowed (key found on a fresh probe)"); continue
                     }
                 } catch {
@@ -800,21 +820,21 @@ final class SMCController {
             }
         }
         var stillOff = (adapter: false, inhibit: false)
-        if dirty.contains("adapter") {
+        if dirty.contains(.adapter) {
             do { try writeAdapter(enabled: true); restored.append("adapter re-enabled") }
             catch { log("adapter NOT re-enabled: \(error)"); stillOff.adapter = true }
         }
-        if dirty.contains("inhibit") {
+        if dirty.contains(.inhibit) {
             do { try writeInhibit(false); restored.append("charging allowed") }
             catch { log("charging NOT allowed again: \(error)"); stillOff.inhibit = true }
         }
-        if dirty.contains("led") {
+        if dirty.contains(.led) {
             let hadOriginal = state.ledOriginal != nil
             if (try? writeLED(.system)) != nil {
                 restored.append(hadOriginal ? "LED restored" : "LED record untrusted or missing: left as is")
             }
         }
-        if includingMacOSLimit, dirty.contains("macoslimit") {
+        if includingMacOSLimit, dirty.contains(.macOSLimit) {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)
         }
         reload()
@@ -849,14 +869,14 @@ final class SMCController {
     /// Clears a mechanism's record once its key has been read back at the default value. Returns
     /// false if the record couldn't be saved (it then stays listed, and the next rollback clears it).
     @discardableResult
-    func confirmRestored(_ m: String) -> Bool {
+    func confirmRestored(_ m: Mechanism) -> Bool {
         let saved = (try? record(m, dirty: false)) != nil
         current = Self.derive(from: state, previous: current)
         return saved
     }
 
     /// Used by --verify-*: records a mechanism as dirty before a supervised write.
-    func recordForVerification(_ m: String) throws { try record(m, dirty: true) }
+    func recordForVerification(_ m: Mechanism) throws { try record(m, dirty: true) }
 
     var recordedLEDOriginal: UInt8? { state.ledOriginal }
     func recordLEDOriginalIfNeeded() throws {

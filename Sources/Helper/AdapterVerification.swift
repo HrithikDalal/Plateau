@@ -139,7 +139,7 @@ struct AdapterVerification {
 
         // 3. Record, write, read back.
         do {
-            try ctl.recordForVerification("adapter")
+            try ctl.recordForVerification(.adapter)
         } catch {
             return Report(outcome: .refused("Couldn't record the change for rollback, so nothing was written: \(error)"), samples: report.samples)
         }
@@ -183,7 +183,7 @@ struct AdapterVerification {
             return report
         }
         env.log("  restored: \(key) reads \(hex(onBytes)) again")
-        if !ctl.confirmRestored("adapter") {   // read back at the default, so the record can go
+        if !ctl.confirmRestored(.adapter) {   // read back at the default, so the record can go
             env.log("  NOTE: the charger is back on, but the rollback record couldn't be cleared: run --reset to clear it.")
         }
         if let stopped {

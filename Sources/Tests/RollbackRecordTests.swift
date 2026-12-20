@@ -116,7 +116,7 @@ struct RollbackRecordSharingTests {
         let smc = FakeSMC.thisMac(); let store = tempStore()
         let daemon = controller(smc, store, policy: WritePolicy(magsafeLED: true))
         let verify = controller(smc, store)
-        try verify.recordForVerification("adapter")              // --verify-adapter, about to switch off
+        try verify.recordForVerification(.adapter)              // --verify-adapter, about to switch off
         try daemon.apply(AppliedState(led: .orange))             // the daemon, from its own copy
         #expect(store.load().0.dirty == ["adapter", "led"], "the verify run's entry survives the daemon's save")
     }

@@ -337,7 +337,7 @@ struct AdapterVerificationTests {
 
     @Test func refusesWhileAnEarlierChangeIsOutstanding() throws {
         let rig = Rig(store: store)
-        try rig.controller.recordForVerification("adapter")   // as if a previous run was killed
+        try rig.controller.recordForVerification(.adapter)   // as if a previous run was killed
         let report = rig.run()
         guard case .refused(let why) = report.outcome else { Issue.record("expected refusal"); return }
         #expect(why.contains("--reset"))
@@ -485,7 +485,7 @@ struct AdapterVerificationTests {
     @Test func killedMidTestIsRecoverableByReset() throws {
         // A SIGKILL can't be caught: simulate the state it leaves (recorded, CHIE at 08), then --reset.
         let rig = Rig(store: store)
-        try rig.controller.recordForVerification("adapter")
+        try rig.controller.recordForVerification(.adapter)
         try rig.smc.write("CHIE", bytes: [0x08])
         let reset = SMCController(smc: rig.smc, probe: HardwareProber.probe(smc: rig.smc), policy: .disabled,
                                   policyNote: "test", store: store, batteryPercent: { 80 })

@@ -247,7 +247,7 @@ enum Verification {
             print("  requesting \(name) (byte 0x\(String(SMCKeys.ledByte(led), radix: 16)))")
             do {
                 try ctl.recordLEDOriginalIfNeeded()
-                try ctl.recordForVerification("led")
+                try ctl.recordForVerification(.led)
                 try ctl.smc.write(SMCKeys.aclc, bytes: [SMCKeys.ledByte(led)])
             } catch {
                 print("  aborted: \(error)")

@@ -122,14 +122,14 @@ struct RecordSavedTests {
     @Test func confirmRestoredSaysWhenTheRecordCouldNotBeSaved() throws {
         let smc = FakeSMC.thisMac(); let store = batchStore()
         let c = ctl(smc, store)
-        try c.recordForVerification("adapter")
+        try c.recordForVerification(.adapter)
         let dir = folder(of: store)
         chmod(dir, 0o555)
         defer { chmod(dir, 0o755) }
-        #expect(!c.confirmRestored("adapter"))
+        #expect(!c.confirmRestored(.adapter))
         #expect(c.outstandingChanges == ["adapter"])
         chmod(dir, 0o755)
-        #expect(c.confirmRestored("adapter") && c.outstandingChanges.isEmpty)
+        #expect(c.confirmRestored(.adapter) && c.outstandingChanges.isEmpty)
     }
 
     @Test func aMissingKeysRecordIsSaidClearedOnlyOnceSaved() throws {
