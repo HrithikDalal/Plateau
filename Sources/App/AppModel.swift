@@ -381,8 +381,10 @@ final class AppModel {
     var isEnforced: Bool {
         let chargerOffWorks = canUse("Discharge / automatic discharge")
         if !requested.adapterEnabled && !chargerOffWorks { return false }
-        // The helper answered but didn't switch the charger off (architect r1 M1): not happening.
-        if !requested.adapterEnabled && helper == .connected && chargerOffRefusal != nil { return false }
+        // The charger counts as off only once the helper (or the simulator) confirms it (architect r2
+        // MAJOR): a refusal, a write that failed, the other app's defaults or another user's control all leave
+        // it on, and "Discharging" must not show beside a charger that's still charging.
+        if !requested.adapterEnabled && !chargerHeldOff { return false }
         // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
         let chargerHeldOffByRequest = !requested.adapterEnabled && chargerOffWorks
         if !requested.allowCharging && !chargerHeldOffByRequest && !canPauseCharging
@@ -698,6 +700,8 @@ final class AppModel {
                 n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
             } else if let why = chargerOffRefusal {
                 n.append("The helper didn't switch the charger off: \(why). It keeps the charger on and Plateau asks again.")
+            } else if !chargerHeldOff && effectivelyPluggedIn {
+                n.append("Plateau asked the helper to switch the charger off, and it hasn't confirmed that it did. Plateau keeps asking.")
             }
         }
         return n
@@ -833,17 +837,19 @@ final class AppModel {
 
     /// Asks the helper to set macOS's Charge Limit (clamped to 80–100%). Shown as pending until
     /// `battlimit` reports it; Plateau's own setting follows so the two agree.
-    func setMacOSLimit(_ v: Int) {
-        guard canSetMacOSLimit else { return }
+    /// `completion` gets the helper's answer (or `.done` at once when nothing needs sending).
+    func setMacOSLimit(_ v: Int, completion: ((MacOSLimitSend) -> Void)? = nil) {
+        guard canSetMacOSLimit else { completion?(.failed); return }
         let value = min(100, max(80, v))
-        guard value != limitInForce else { return }
+        guard value != limitInForce else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
             // Lifted for Top up or calibration: the new limit is the one to put back afterwards.
             controller.macOSLimitLiftedFrom = value
             settings.chargeLimit = value
+            completion?(.done)
             return
         }
-        sendMacOSLimit(value, updateSetting: true)
+        sendMacOSLimit(value, updateSetting: true, completion: completion)
     }
 
     /// Sends one limit to the helper. `updateSetting`: Plateau's own saved limit follows (and is put
@@ -1289,8 +1295,17 @@ final class AppModel {
             changed = true
             switch disposition {
             case .run(let occ):
-                let outcome = perform(updated.action)
-                log(updated, occurrence: occ, outcome: outcome)
+                // An outcome the helper decides later replaces the first one in the log (UX r2 R2-1:
+                // "Done" was written before the helper answered). A reply can come before the entry exists.
+                var settled: String?
+                var entryID: UUID?
+                let outcome = perform(updated.action) { [weak self] final in
+                    guard let self else { return }
+                    guard let id = entryID, let i = self.taskLog.firstIndex(where: { $0.id == id }) else { settled = final; return }
+                    self.taskLog[i].outcome = final
+                    self.save()
+                }
+                entryID = log(updated, occurrence: occ, outcome: settled ?? outcome)
             case .skip(let occ):
                 log(updated, occurrence: occ, outcome: "Missed (Mac asleep or app not running)")
             }
@@ -1298,18 +1313,32 @@ final class AppModel {
         if changed { save() }
     }
 
-    private func log(_ t: ScheduledTask, occurrence: Date, outcome: String) {
-        taskLog.insert(ScheduleLogEntry(taskID: t.id, action: t.action, occurrence: occurrence, ranAt: currentDate(), outcome: outcome), at: 0)
+    @discardableResult
+    private func log(_ t: ScheduledTask, occurrence: Date, outcome: String) -> UUID {
+        let entry = ScheduleLogEntry(taskID: t.id, action: t.action, occurrence: occurrence, ranAt: currentDate(), outcome: outcome)
+        taskLog.insert(entry, at: 0)
         if taskLog.count > 200 { taskLog.removeLast(taskLog.count - 200) }
+        return entry.id
     }
 
+    static let sentToHelperOutcome = "Sent to the helper; waiting for its answer"
+
+    /// Runs a scheduled action and returns its outcome. Where the helper decides (macOS's Charge Limit),
+    /// that first outcome says so and `settle` later gets the final one.
     @discardableResult
-    func perform(_ action: ScheduleAction) -> String {
+    func perform(_ action: ScheduleAction, settle: ((String) -> Void)? = nil) -> String {
         if canSetMacOSLimit {
             switch action {
             case .setChargeLimit(let v):
-                setMacOSLimit(v)
-                return v < 80 ? "Set macOS's Charge Limit to 80% (its lowest)" : "Done"
+                let doneText = v < 80 ? "Set macOS's Charge Limit to 80% (its lowest)" : "Done"
+                setMacOSLimit(v) { result in
+                    switch result {
+                    case .done: settle?(doneText)
+                    case .changedElsewhere: settle?("Skipped: macOS's Charge Limit was changed elsewhere meanwhile")
+                    case .failed: settle?("Failed: macOS's Charge Limit wasn't changed")
+                    }
+                }
+                return Self.sentToHelperOutcome
             case .pauseCharging:
                 return "Skipped: only macOS can pause charging on this Mac, at its Charge Limit (\(limitInForce)%)."
             default: break
