@@ -1336,27 +1336,30 @@ final class AppModel {
     /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
     /// other source's setting (High Power on the charger, say) is the user's. No source: the one in use,
     /// as macOS reports it (not counting a charger Plateau has switched off as connected).
-    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil) {
+    /// `completion` gets the helper's answer: nil when it changed, else why not (a scheduled task logs it).
+    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, completion: ((String?) -> Void)? = nil) {
         let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let source = source ?? inUse
         if simulation {
             // The simulator keeps one setting: only a change for the source in use shows.
             if source == inUse { sim.lowPowerMode = on }
-            tick(advanceSimulation: false); return
+            tick(advanceSimulation: false); completion?(nil); return
         }
         guard policy.lowPowerMode, helper == .connected else {
             say("Low Power Mode changes are disabled (helper policy).")
+            completion?("changes are disabled (helper policy)")
             return
         }
         helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on, lowPowerModeSource: source)) { [weak self] r in
+            var why: String?
             switch r {
-            case .success(let resp) where !resp.ok:
-                self?.lastActionMessage = "Low Power Mode wasn't changed: \(resp.error ?? "the helper refused")."
-            case .failure:
-                self?.lastActionMessage = "Low Power Mode wasn't changed: the helper didn't answer."
+            case .success(let resp) where !resp.ok: why = resp.error ?? "the helper refused"
+            case .failure: why = "the helper didn't answer"
             default: break
             }
+            if let why { self?.lastActionMessage = "Low Power Mode wasn't changed: \(why)." }
             self?.tick(advanceSimulation: false)
+            completion?(why)
         }
     }
 
@@ -1441,7 +1444,13 @@ final class AppModel {
         case .dischargeTo(let v):
             if let why = startDischarge(to: v) { return "Skipped: \(why.lowercasedFirst)." }
             needs = "Discharge / automatic discharge"
-        case .lowPowerMode(let on): setLowPowerMode(on); needs = "Low Power Mode toggle"
+        case .lowPowerMode(let on):
+            // Through the helper: logged when it answers, not before (UX r2 R2-1).
+            if !simulation && canSwitchLowPowerMode {
+                setLowPowerMode(on) { why in settle?(why.map { "Failed: Low Power Mode wasn't changed: \($0)" } ?? "Done") }
+                return Self.sentToHelperOutcome
+            }
+            setLowPowerMode(on); needs = "Low Power Mode toggle"
         }
         if let needs, !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
         return "Done"
