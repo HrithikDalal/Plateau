@@ -544,6 +544,9 @@ final class FakeMac {
     var installed = true
     /// While true, every send fails as if the helper weren't answering.
     var helperDown = false
+    /// A helper of another protocol version: it carries out only a reset (as the real one does, through
+    /// `IncomingRequest`), and every reply reads as a version mismatch.
+    var helperProtocol: Int?
     var sent: [HelperRequest.Command] = []
     /// Low Power Mode per source, as macOS keeps it, changed only through the helper's pmset runner.
     var lowPower: [PowerSourceScope: Bool] = [.battery: false, .charger: false]
@@ -608,6 +611,10 @@ final class FakeMac {
                  sendToHelper: { [unowned self] req, done in
                      sent.append(req.command)
                      if helperDown { done(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED))); return }
+                     if let other = helperProtocol {
+                         if req.command == .reset { _ = service.process(HelperRequest(command: .reset), now: now) }
+                         done(.failure(HelperClient.ClientError.incompatible(other))); return
+                     }
                      let reply = service.process(req, now: now)
                      guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
                      let late = replyDelay > Self.clientTimeout

@@ -749,7 +749,15 @@ final class AppModel {
     }
 
     private func absorbFailure(_ e: Error) {
-        if case .incompatible(let v)? = e as? HelperClient.ClientError { link.markIncompatible(v); return }
+        if case .incompatible(let v)? = e as? HelperClient.ClientError {
+            let alreadyKnown: Bool
+            if case .incompatible = link.connection { alreadyKnown = true } else { alreadyKnown = false }
+            link.markIncompatible(v)
+            // Its one reset goes at once, not at the next 30 s poll, so quitting soon after launch still
+            // releases a pause held for an older app (architect r2 minor 2). Once per mismatch.
+            if !alreadyKnown && !link.resetSentWhileIncompatible { refreshHelper(force: true) }
+            return
+        }
         let notInstalled = (e as? HelperClient.ClientError) == .notInstalled
         link.absorbFailure((e as? HelperClient.ClientError)?.description ?? "\(e)", notInstalled: notInstalled)
     }

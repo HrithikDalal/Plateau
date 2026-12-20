@@ -56,4 +56,20 @@ struct ReviewRound1HelperTests {
         link.markIncompatible(nil)                                     // and later doesn't
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 120).command == .reset)
     }
+
+    /// Architect r2 minor 2: the reset to a helper of another version goes as soon as the mismatch shows.
+    @Test func aMismatchedHelperIsResetAtOnce() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.startDischarge(to: 60)
+        #expect(mac.chargerOff, "held for the earlier app")
+        mac.helperProtocol = HelperIPC.protocolVersion + 1   // reinstalled from another build
+        model.refreshHelper(force: true)                     // the next check sees it
+        if case .incompatible = model.helper {} else { Issue.record("expected a mismatch, got \(model.helper)") }
+        #expect(!mac.chargerOff, "released by the reset, without waiting for a 30 s poll")
+        #expect(mac.sent.filter { $0 == .reset }.count == 1, "one reset per mismatch")
+        mac.run(120, model: model)
+        #expect(mac.sent.filter { $0 == .reset }.count == 1)
+    }
 }
