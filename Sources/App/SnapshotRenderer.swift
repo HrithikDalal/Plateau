@@ -82,6 +82,13 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-on-battery", to: url)
         render(PopoverView(), model: model, width: 348, name: "popover-on-battery-dark", to: url, dark: true)
+        // The charger asked back on, not yet confirmed (code r5 MAJOR 2): neither "switched off" nor on.
+        model.chargerHeldOff = true
+        if model.chargerReturnAsked {
+            render(PopoverView(), model: model, width: 348, name: "popover-charger-asked-on", to: url)
+            render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-charger-asked-on", to: url)
+        }
+        model.chargerHeldOff = false
         model.popoverLayout = PopoverLayout()
 
         // No reading at all (the battery can't be read): the popover says why instead of "Reading the battery…".
