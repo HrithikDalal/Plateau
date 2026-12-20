@@ -7,8 +7,9 @@ struct MenuBarLabel: View {
         let text = model.menuBarStyle.text(for: model.snapshot, toFullMeaningful: model.timeToFullMeaningful)
         HStack(spacing: 3) {
             // The simulator's flask always shows, so pretend data is never mistaken for real.
-            if model.readingLost {
-                // UI r5 M1: never the last mode's symbol over a reading that's gone.
+            if model.readingLost && !model.isPureSimulation {
+                // UI r5 M1: never the last mode's symbol over a reading that's gone. The simulator's
+                // flask comes first: its reading is there (UI r6 M1).
                 Image(systemName: "exclamationmark.triangle")
             } else if model.isPureSimulation || model.menuBarStyle.showsIcon(text: text) {
                 Image(systemName: model.isPureSimulation ? "flask" : model.statusSymbol)
@@ -16,7 +17,7 @@ struct MenuBarLabel: View {
             if let text { Text(text).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.readingLost ? "Plateau, battery unreadable"
+        .accessibilityLabel(model.readingLost && !model.isPureSimulation ? "Plateau, battery unreadable"
                             : Spoken.menuBar(percent: model.snapshot?.percent,
                                              state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
                                              simulated: model.isPureSimulation))
@@ -38,8 +39,8 @@ extension AppModel {
     /// The readout and its status chip as one sentence for VoiceOver.
     func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
         Spoken.readout(percent: s.percent, state: isEnforced ? statusTitle : "Not enforced",
-                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, returnAsked: chargerReturnAsked, compact: compact),
-                       time: s.timeDescription(toFullMeaningful: timeToFullMeaningful, chargerHeldOff: chargerHeldOff))
+                       physical: s.physicalDescription(chargerHeldOff: chargerShownOff, returnAsked: chargerReturnAsked, compact: compact),
+                       time: s.timeDescription(toFullMeaningful: timeToFullMeaningful, chargerHeldOff: chargerShownOff))
     }
 
     /// Plateau's colours are for what Plateau is doing; what merely happens is slate (charging stays meadow).
@@ -183,7 +184,11 @@ struct PopoverView: View {
             if let s = model.snapshot {
                 hero(s).reportsBlockBottom()
                 WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
-                WarningBox(lines: model.warnings).reportsBlockBottom()
+                if model.batteryReadFailing {
+                    // A failed read is a fault, not a charger warning: the slate triangle, as when the reading is gone.
+                    WarningBox(lines: [AppModel.batteryUnreadableNotice], color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
+                }
+                WarningBox(lines: model.warnings.filter { $0 != AppModel.batteryUnreadableNotice }).reportsBlockBottom()
                 NoticeBox(lines: model.notices).reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()
                 ForEach(model.popoverLayout.visibleSections.filter { !(limitJoinsReadout && $0 == .limit) }, id: \.self) { section in
@@ -194,6 +199,7 @@ struct PopoverView: View {
                 // A present fault, so solid, not the dashed "can't do right now" (designer r2 minor 13).
                 WarningBox(lines: [AppModel.batteryUnreadableNotice, "Plateau keeps trying. If it lasts, restart the Mac."],
                            color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
+                ActionMessageBar().reportsBlockBottom()   // e.g. what was stopped when the reading went
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)
             }
@@ -215,7 +221,7 @@ struct PopoverView: View {
             keepAwakeRow
         case .powerFlow:
             Surface(padding: Space.m) {
-                PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked, compact: true)
+                PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true)
             }
         case .stats:
             stats(s)
@@ -267,8 +273,8 @@ struct PopoverView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.percent)%").font(TypeScale.readout)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerHeldOff) {
+                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
             }
