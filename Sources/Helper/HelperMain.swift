@@ -21,6 +21,8 @@ import Darwin
 //                                           exit 0 PASS, 2 inconclusive, 3 not restored (run --reset),
 //                                           4 restored but not taken (System Settings), 5 restored, not yet confirmed
 //   sudo com.plateau.helper --verify-led --i-understand       supervised LED test, needs your eyes
+//   sudo com.plateau.helper --power-sample  read-only: one powermetrics run with the daemon's fixed
+//                                           arguments, and what Plateau's parser reads from it
 //   com.plateau.helper --daemon             (launchd only) serve the app over a Unix socket
 //
 // Safety rules:
@@ -109,11 +111,24 @@ struct HelperMain {
         case "--verify-led":
             requireRoot(); requireConsent(args, Consent.led)
             Verification.led()
+        case "--power-sample":
+            requireRoot()
+            print("running: \(PowerMetrics.path) \(PowerMetrics.arguments.joined(separator: " "))")
+            do {
+                let data = try PowerMetrics.run()
+                print("output: \(data.count) bytes")
+                guard let s = PowerMetrics.parse(data) else { print("NOT UNDERSTOOD: no CPU, GPU or ANE power found"); exit(2) }
+                func mW(_ v: Double?) -> String { v.map { String(format: "%.0f mW", $0) } ?? "not found" }
+                print("cpu: \(mW(s.cpuMilliwatts))  gpu: \(mW(s.gpuMilliwatts))  ane: \(mW(s.aneMilliwatts))  combined: \(mW(s.combinedMilliwatts))")
+            } catch {
+                fputs("powermetrics failed: \(error)\n", stderr)
+                exit(1)
+            }
         case "--daemon":
             requireRoot()
             HelperDaemon().run()
         default:
-            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --others | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --daemon]\n", stderr)
+            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --others | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --power-sample | --daemon]\n", stderr)
             exit(2)
         }
     }

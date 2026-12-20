@@ -16,7 +16,7 @@ public enum HelperIPC {
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning.
-    public static let protocolVersion = 2
+    public static let protocolVersion = 3
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
@@ -75,6 +75,9 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         case setMacOSLimit
         /// Put macOS's Charge Limit back as it was before Plateau first changed it.
         case restoreMacOSLimit
+        /// Protocol 3: the latest CPU, GPU and ANE power reading from `powermetrics` (read-only; root only
+        /// because powermetrics needs it). Off unless the policy's `powerMetrics` is on.
+        case powerSample
     }
     /// The sender's `HelperIPC.protocolVersion` (nil: an app from before the field existed).
     public var protocolVersion: Int?
@@ -99,6 +102,30 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.macOSLimit = macOSLimit
         self.onlyIfUnchanged = onlyIfUnchanged
     }
+}
+
+/// Power by component, from one `powermetrics` sample (estimates, per its manual page). Each value is
+/// nil when the sample didn't have it: the output format hasn't been checked on this Mac yet.
+public struct PowerSample: Codable, Equatable, Sendable {
+    public var cpuMilliwatts: Double?
+    public var gpuMilliwatts: Double?
+    public var aneMilliwatts: Double?
+    /// CPU + GPU + ANE as powermetrics adds them up, when it reports that.
+    public var combinedMilliwatts: Double?
+    /// How old the sample was when the helper replied, in seconds.
+    public var ageSeconds: Double
+
+    public init(cpuMilliwatts: Double? = nil, gpuMilliwatts: Double? = nil, aneMilliwatts: Double? = nil,
+                combinedMilliwatts: Double? = nil, ageSeconds: Double = 0) {
+        self.cpuMilliwatts = cpuMilliwatts
+        self.gpuMilliwatts = gpuMilliwatts
+        self.aneMilliwatts = aneMilliwatts
+        self.combinedMilliwatts = combinedMilliwatts
+        self.ageSeconds = ageSeconds
+    }
+
+    /// True when not one value could be read.
+    public var isEmpty: Bool { cpuMilliwatts == nil && gpuMilliwatts == nil && aneMilliwatts == nil && combinedMilliwatts == nil }
 }
 
 /// Just the version, decoded before the rest of a request or response so that a message from a
@@ -128,11 +155,13 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var macOSLimitChangedElsewhere: Bool?
     /// The helper code it was built from (`BuildInfo.helperSource`: Core, Hardware and Helper).
     public var helperBuild: String?
+    /// Protocol 3, with `powerSample`: the latest sample (nil: none yet, or the last run failed).
+    public var powerSample: PowerSample?
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
                 macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
-                helperBuild: String? = BuildInfo.helperSource) {
+                helperBuild: String? = BuildInfo.helperSource, powerSample: PowerSample? = nil) {
         self.ok = ok
         self.error = error
         self.protocolVersion = HelperIPC.protocolVersion
@@ -144,5 +173,6 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.macOSLimitChanged = macOSLimitChanged
         self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
         self.helperBuild = helperBuild
+        self.powerSample = powerSample
     }
 }

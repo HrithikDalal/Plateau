@@ -178,6 +178,8 @@ final class AppModel {
     /// undo each other.
     var otherApps = OtherBatteryApps.none   // settable only for screenshots; scanned in normal mode
     private var lastOtherAppsScan = Date.distantPast
+    /// Power by component through the helper (AppModel+Power.swift).
+    var powerBreakdown = PowerBreakdownState()
     /// The charger is switched off by Plateau right now: confirmed by the helper's applied state (or the
     /// simulator's), not merely requested. While true, macOS may report the charger as unplugged.
     var chargerHeldOff = false
@@ -401,14 +403,14 @@ final class AppModel {
 
     // MARK: Helper I/O (the only places that reach the socket)
 
-    private func currentDate() -> Date { hooks?.now() ?? Date() }
+    func currentDate() -> Date { hooks?.now() ?? Date() }
 
     private func helperInstalled() -> Bool { hooks?.helperInstalled() ?? HelperClient.isInstalled() }
 
     /// Refused outside normal mode: simulation-only never reaches the helper, whatever asks.
     struct NotInNormalMode: Error, CustomStringConvertible { var description: String { "Nothing is sent to the helper in the simulation." } }
 
-    private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
+    func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
         if let hooks { hooks.sendToHelper(request, done); return }
         let callback = MainActorCallback(done)
@@ -484,6 +486,7 @@ final class AppModel {
         // Judged by the charger Plateau has confirmed off, not by what it asked for.
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
+        if powerBreakdown.wanted { requestPowerSample() }
         if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
         // The schedule is the real battery's: it waits while simulating (as if the Mac were asleep), so
         // a task never runs against pretend data or changes saved settings from the simulator.

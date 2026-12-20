@@ -46,6 +46,10 @@ struct EncodingGoldenTests {
             ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, onlyIfUnchanged: true))),
             ("HelperResponse", canon(HelperResponse(ok: true, applied: AppliedState(), policy: WritePolicy(), policyNote: "off",
                                                     refused: ["adapterControl"], macOSLimitChanged: false, helperBuild: "abc"))),
+            ("HelperRequest.powerSample", canon(HelperRequest(command: .powerSample))),
+            ("HelperResponse.powerSample", canon(HelperResponse(ok: true, helperBuild: nil,
+                                                                powerSample: PowerSample(cpuMilliwatts: 1234.5, gpuMilliwatts: 56, aneMilliwatts: 0, ageSeconds: 2.5)))),
+            ("WritePolicy.powerMetrics", canon(WritePolicy(powerMetrics: true, verifiedOn: ["powerMetrics": "Mac16,7 macOS 26C62"]))),
         ]
     }
 
@@ -62,10 +66,14 @@ struct EncodingGoldenTests {
         "BatteryHistory": #"{"interval":60,"retention":604800,"samples":[{"batteryPowerW":0,"percent":80,"pluggedIn":true,"timestamp":788000000}]}"#,
         "WritePolicy": #"{"adapterControl":true,"chargeInhibit":false,"evidence":{"adapterControl":"checked"},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
         "AppliedState": #"{"adapterEnabled":true,"allowCharging":false,"holdOnDisconnect":true,"led":"system"}"#,
-        "HelperRequest.apply": #"{"command":"apply","protocolVersion":2,"state":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"}}"#,
-        "HelperRequest.lowPower": #"{"command":"setLowPowerMode","lowPowerMode":true,"lowPowerModeSource":"battery","protocolVersion":2}"#,
-        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":2}"#,
-        "HelperResponse": #"{"applied":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":2,"refused":["adapterControl"]}"#,
+        "HelperRequest.apply": #"{"command":"apply","protocolVersion":3,"state":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"}}"#,
+        "HelperRequest.lowPower": #"{"command":"setLowPowerMode","lowPowerMode":true,"lowPowerModeSource":"battery","protocolVersion":3}"#,
+        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":3}"#,
+        "HelperResponse": #"{"applied":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":3,"refused":["adapterControl"]}"#,
+        // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
+        "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":3}"#,
+        "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":3}"#,
+        "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
     ]
 
     @Test func eachTypeEncodesExactlyAsFrozen() {

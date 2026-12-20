@@ -17,6 +17,10 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// 80–100% only). Not an SMC write, but a system-setting change through undocumented preferences,
     /// so it is off until checked on this Mac with `--verify-macos-limit`.
     public var macOSChargeLimit = false
+    /// Run `/usr/bin/powermetrics` (fixed arguments, at most once every 10 s) for power by component.
+    /// Read-only, but a new root process and an output format not yet checked on this Mac, so it is off
+    /// until that check (docs/HANDOFF-NEXT.md, helper-next). Absent in older files: off.
+    public var powerMetrics = false
     /// Free-text record of how/when each mechanism was verified on this Mac.
     public var evidence: [String: String] = [:]
     /// For each enabled mechanism, the Mac and macOS build it was checked on (`MachineIdentity.stamp`).
@@ -24,19 +28,34 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public var verifiedOn: [String: String] = [:]
 
     public init(adapterControl: Bool = false, chargeInhibit: Bool = false, magsafeLED: Bool = false,
-                lowPowerMode: Bool = false, macOSChargeLimit: Bool = false, evidence: [String: String] = [:],
-                verifiedOn: [String: String] = [:]) {
+                lowPowerMode: Bool = false, macOSChargeLimit: Bool = false, powerMetrics: Bool = false,
+                evidence: [String: String] = [:], verifiedOn: [String: String] = [:]) {
         self.adapterControl = adapterControl
         self.chargeInhibit = chargeInhibit
         self.magsafeLED = magsafeLED
         self.lowPowerMode = lowPowerMode
         self.macOSChargeLimit = macOSChargeLimit
+        self.powerMetrics = powerMetrics
         self.evidence = evidence
         self.verifiedOn = verifiedOn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, evidence, verifiedOn
+        case adapterControl, chargeInhibit, magsafeLED, lowPowerMode, macOSChargeLimit, powerMetrics, evidence, verifiedOn
+    }
+
+    /// The switches from before protocol 3 are always written; a newer one only when it's on, so a
+    /// policy with none of them on encodes exactly as before (and reads the same in an older build).
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(adapterControl, forKey: .adapterControl)
+        try c.encode(chargeInhibit, forKey: .chargeInhibit)
+        try c.encode(magsafeLED, forKey: .magsafeLED)
+        try c.encode(lowPowerMode, forKey: .lowPowerMode)
+        try c.encode(macOSChargeLimit, forKey: .macOSChargeLimit)
+        if powerMetrics { try c.encode(powerMetrics, forKey: .powerMetrics) }
+        try c.encode(evidence, forKey: .evidence)
+        try c.encode(verifiedOn, forKey: .verifiedOn)
     }
 
     /// Every field is optional in the file and defaults to off, so a policy written for an older
@@ -48,12 +67,13 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         magsafeLED = try c.decodeIfPresent(Bool.self, forKey: .magsafeLED) ?? false
         lowPowerMode = try c.decodeIfPresent(Bool.self, forKey: .lowPowerMode) ?? false
         macOSChargeLimit = try c.decodeIfPresent(Bool.self, forKey: .macOSChargeLimit) ?? false
+        powerMetrics = try c.decodeIfPresent(Bool.self, forKey: .powerMetrics) ?? false
         evidence = try c.decodeIfPresent([String: String].self, forKey: .evidence) ?? [:]
         verifiedOn = try c.decodeIfPresent([String: String].self, forKey: .verifiedOn) ?? [:]
     }
 
     /// The mechanism names as they appear in the file.
-    public static let mechanismNames = ["adapterControl", "chargeInhibit", "magsafeLED", "lowPowerMode", "macOSChargeLimit"]
+    public static let mechanismNames = ["adapterControl", "chargeInhibit", "magsafeLED", "lowPowerMode", "macOSChargeLimit", "powerMetrics"]
 
     private func isEnabled(_ name: String) -> Bool {
         switch name {
@@ -62,6 +82,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         case "magsafeLED": return magsafeLED
         case "lowPowerMode": return lowPowerMode
         case "macOSChargeLimit": return macOSChargeLimit
+        case "powerMetrics": return powerMetrics
         default: return false
         }
     }
@@ -73,6 +94,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         case "magsafeLED": magsafeLED = false
         case "lowPowerMode": lowPowerMode = false
         case "macOSChargeLimit": macOSChargeLimit = false
+        case "powerMetrics": powerMetrics = false
         default: break
         }
     }
@@ -88,7 +110,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public static let path = "/Library/Application Support/Plateau/helper-policy.json"
     public static let statePath = "/Library/Application Support/Plateau/helper-state.json"
 
-    public var anyEnabled: Bool { adapterControl || chargeInhibit || magsafeLED || lowPowerMode || macOSChargeLimit }
+    public var anyEnabled: Bool { adapterControl || chargeInhibit || magsafeLED || lowPowerMode || macOSChargeLimit || powerMetrics }
 
     /// Decodes a policy file, accepting it only if it is owned by root and not writable by group or
     /// others. Anything else (missing, wrong owner, loose permissions, malformed) → all writes disabled.

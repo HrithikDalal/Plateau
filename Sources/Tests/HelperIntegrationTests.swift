@@ -527,10 +527,21 @@ final class FakeMac {
     let service: HelperService
     private var lastWatchdog = t0
 
+    /// What the fake powermetrics prints (protocol 3), and how many times it ran.
+    var powerMetricsOutput: Result<Data, Error> = .failure(HelperError.unsupported("no powermetrics in this test"))
+    var powerMetricsRuns = 0
+
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil) {
         let box = PmsetBox()
+        let power = PowerBox()
         service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
-                                now: t0, setLowPowerMode: { on, scope in box.run?(on, scope) ?? 1 })
+                                now: t0, setLowPowerMode: { on, scope in box.run?(on, scope) ?? 1 },
+                                runPowerMetrics: { done in power.run?(done) })
+        power.run = { [unowned self] done in
+            guard policy.powerMetrics else { Issue.record("powermetrics must not run"); return }
+            powerMetricsRuns += 1
+            done(powerMetricsOutput)
+        }
         box.run = { [unowned self] on, scope in
             guard policy.lowPowerMode else { Issue.record("pmset must not run"); return 1 }
             guard let scope else { Issue.record("the app always names a source"); return 1 }
@@ -595,6 +606,7 @@ extension FakeMac {
 
 /// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
 final class PmsetBox { var run: ((Bool, PowerSourceScope?) -> Int32)? }
+final class PowerBox { var run: ((@escaping (Result<Data, Error>) -> Void) -> Void)? }
 
 @Suite("App ↔ helper wiring, end to end")
 @MainActor

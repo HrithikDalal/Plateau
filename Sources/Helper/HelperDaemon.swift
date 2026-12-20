@@ -3,6 +3,13 @@ import Darwin
 import IOKit
 import IOKit.pwr_mgt
 
+/// Carries the service's completion to a background run and back. Sendable by hand: it is only ever
+/// called on the daemon's state queue, after the hop back.
+private struct QueueHandoff: @unchecked Sendable {
+    let call: (Result<Data, Error>) -> Void
+    init(_ call: @escaping (Result<Data, Error>) -> Void) { self.call = call }
+}
+
 /// The root daemon's shell: signals, the 15 s watchdog timer, sleep notifications and the socket.
 /// Every decision is made by `HelperService`, which the tests drive directly; this file only wires
 /// it to the system (and is the part that only the owner's supervised install can exercise).
@@ -45,7 +52,15 @@ final class HelperDaemon {
         service = HelperService(controller: controller, now: MonotonicClock.now(),
                                 setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) },
                                 otherController: { OtherBatteryApps.scan().otherAppRunning ? "the other app is running" : nil },
-                                pause: { Thread.sleep(forTimeInterval: $0) })
+                                pause: { Thread.sleep(forTimeInterval: $0) },
+                                runPowerMetrics: { [queue] done in
+                                    // Off the state queue (a sample takes about a second); back on it to store.
+                                    let handBack = QueueHandoff(done)
+                                    DispatchQueue.global(qos: .utility).async {
+                                        let result = Result { try PowerMetrics.run() }
+                                        queue.async { handBack.call(result) }
+                                    }
+                                })
         queue.sync { service.start() }
         installSignalHandlers()
         let sleepGuard = registerForSleep()

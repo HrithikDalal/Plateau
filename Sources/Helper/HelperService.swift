@@ -32,6 +32,12 @@ final class HelperService {
     /// False when the daemon couldn't register for sleep notifications. Then nothing would switch the
     /// charger back on before the Mac sleeps, so switching it off is refused.
     var sleepGuardAvailable = true
+    /// Starts one `powermetrics` run (`PowerMetrics.run`) and hands its outcome back on this service's
+    /// queue. The daemon runs it off the queue, so no request, watchdog or sleep handling waits for it;
+    /// tests hand back at once. The default refuses: nothing runs unless the daemon wires it.
+    typealias PowerMetricsLauncher = (@escaping (Result<Data, Error>) -> Void) -> Void
+    private let runPowerMetrics: PowerMetricsLauncher
+    private(set) var power = PowerSampleCache()
 
     /// Recovery that must not give up after one try: before sleep, and on SIGTERM.
     static let sleepRetries = 5, sleepRetryDelay: TimeInterval = 0.4        // about 2 s of a ~30 s window
@@ -41,7 +47,9 @@ final class HelperService {
          setLowPowerMode: @escaping (Bool, PowerSourceScope?) throws -> Int32,
          log: @escaping (String) -> Void = { _ in },
          otherController: @escaping () -> String? = { nil },
-         pause: @escaping (TimeInterval) -> Void = { _ in }) {
+         pause: @escaping (TimeInterval) -> Void = { _ in },
+         runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) }) {
+        self.runPowerMetrics = runPowerMetrics
         self.controller = controller
         self.lastContact = now
         self.setLowPowerMode = setLowPowerMode
@@ -157,6 +165,19 @@ final class HelperService {
                 log("setting macOS charge limit to \(percent)% failed: \(error)")
                 return reply(ok: false, error: "\(error)")
             }
+        case .powerSample:
+            // Read-only, so anyone allowed on the socket may ask, but only with the policy switch on.
+            guard controller.policy.powerMetrics else { return reply(ok: false, error: Self.powerMetricsDisabled) }
+            if power.startIfDue(now: now) {
+                runPowerMetrics { [weak self] result in
+                    guard let self else { return }
+                    self.power.finish(result)
+                    if let why = self.power.lastFailure { self.log("power sample failed: \(why)") }
+                }
+            }
+            var r = reply()
+            r.powerSample = power.current(now: now)
+            return r
         case .restoreMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard controller.macOSLimitChanged else { return reply() }
@@ -167,6 +188,8 @@ final class HelperService {
             }
         }
     }
+
+    static let powerMetricsDisabled = "Power sampling (powermetrics) is disabled in the write policy"
 
     static func resetIncomplete(_ still: [String]) -> String {
         "Reset incomplete: still recorded as changed: \(still.joined(separator: ", ")). The helper keeps retrying; sudo com.plateau.helper --reset also retries."
