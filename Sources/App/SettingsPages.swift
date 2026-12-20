@@ -301,12 +301,11 @@ private struct PopoverSectionRow: View {
     private var isLast: Bool { index == model.popoverLayout.entries.count - 1 }
 
     private func moveButton(up: Bool) -> some View {
+        // Arrows in the one button style, not bare chevrons, which read as disclosure (designer r3 minor 4).
         Button { model.popoverLayout.move(entry.section, by: up ? -1 : 1) } label: {
-            Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.muted)
-                .frame(width: 22, height: 22).contentShape(Rectangle())
+            Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(.plain)
+        .plateauButton(.quiet)
         .help(up ? "Move up" : "Move down")
         .accessibilityLabel(up ? "Move \(entry.section.title) up" : "Move \(entry.section.title) down")
     }
