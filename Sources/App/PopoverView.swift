@@ -170,12 +170,12 @@ struct PopoverView: View {
     private var middle: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             if let s = model.snapshot {
-                readout(s).reportsBlockBottom()
+                hero(s).reportsBlockBottom()
                 WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
                 WarningBox(lines: model.warnings).reportsBlockBottom()
                 NoticeBox(lines: model.notices).reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()
-                ForEach(model.popoverLayout.visibleSections, id: \.self) { section in
+                ForEach(model.popoverLayout.visibleSections.filter { !(limitJoinsReadout && $0 == .limit) }, id: \.self) { section in
                     self.section(section, s).reportsBlockBottom()
                 }
             } else if !model.notices.isEmpty {
@@ -196,21 +196,7 @@ struct PopoverView: View {
     private func section(_ section: PopoverLayout.Section, _ s: BatterySnapshot) -> some View {
         switch section {
         case .limit:
-            Surface(padding: Space.m) {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    limitRow
-                    PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                                 sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
-                                 color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
-                                 range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
-                        .frame(height: 52)
-                        .padding(.top, Space.xs)
-                    if let reason = model.reasonLineUnderGauge {
-                        Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
+            Surface(padding: Space.m) { limitContent(s) }
         case .actions:
             actions(s)
         case .keepAwake:
@@ -228,6 +214,39 @@ struct PopoverView: View {
                     LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
                         .frame(height: 80)
                 }
+            }
+        }
+    }
+
+    /// The limit gauge sits on the readout's surface when it's the first section (the default), so the
+    /// charge, its status and where charging stops read as one instrument, as on Overview. Moved or
+    /// hidden, the readout keeps a surface of its own.
+    private var limitJoinsReadout: Bool { model.popoverLayout.visibleSections.first == .limit }
+
+    private func hero(_ s: BatterySnapshot) -> some View {
+        Surface(padding: Space.m) {
+            VStack(alignment: .leading, spacing: Space.m) {
+                readout(s)
+                if limitJoinsReadout {
+                    Hairline()
+                    limitContent(s)
+                }
+            }
+        }
+    }
+
+    private func limitContent(_ s: BatterySnapshot) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            limitRow
+            PlateauGauge(percent: s.percent, limit: model.limitInForce,
+                         sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
+                         color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                         range: model.limitInputRange, step: model.limitInputStep) { model.setLimit($0) }
+                .frame(height: 52)
+                .padding(.top, Space.xs)
+            if let reason = model.reasonLineUnderGauge {
+                Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
