@@ -217,6 +217,17 @@ struct OverviewPage: View {
                     }
                 }
 
+                PageSection(title: "Using significant energy") {
+                    EnergyUsersView(monitor: model.energy)
+                }
+                // Read while the page shows, every 30 s; `top` itself takes about two seconds.
+                .task {
+                    while !Task.isCancelled {
+                        model.energy.refresh(now: Date())
+                        try? await Task.sleep(for: .seconds(EnergyMonitor.interval))
+                    }
+                }
+
                 PageSection(title: "Last 24 hours") {
                     Surface {
                         LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)

@@ -20,6 +20,8 @@ struct AppHooks {
     var loginItem: LoginItemControl? = nil
     /// Receives notifications instead of macOS. Nil: nothing is posted in this test.
     var notifier: NotificationPort? = nil
+    /// Replaces `top`'s energy reading. Nil: an empty list in this test.
+    var readEnergy: (() -> EnergyReading)? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -191,6 +193,14 @@ final class AppModel {
     /// Which popover sections show, in what order. The banner, notices and readout always show.
     var popoverLayout = PopoverLayout() { didSet { if popoverLayout != oldValue { save() } } }
     /// Use the synthetic battery instead of the real one (always on in simulation-only mode).
+    /// Energy use per app: the real one reads `top`; the simulator's is pretend; tests use their hook.
+    @ObservationIgnored private lazy var realEnergy: EnergyMonitor = {
+        if let hooks { return EnergyMonitor(read: hooks.readEnergy ?? { .rows([]) }, nameFor: { ($0.command, false) }) }
+        return EnergyMonitor()
+    }()
+    @ObservationIgnored private lazy var simulatedEnergy = EnergyMonitor.simulated()
+    var energy: EnergyMonitor { simulation || launchMode == .simulationOnly ? simulatedEnergy : realEnergy }
+
     var simulation = false {
         didSet {
             guard simulation != oldValue else { return }
@@ -283,7 +293,20 @@ final class AppModel {
     /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
     var previewProbe: HardwareProbe?
 
-    var features: [FeatureStatus] {
+    var features: [FeatureStatus] { Self.withEnergyFeature(matrixFeatures) }
+
+    /// Energy use per app is read from `top` (app-side); the matrix in Core predates it and still says
+    /// "not implemented". Corrected here so Core, part of the helper's build ID, stays as installed.
+    static func withEnergyFeature(_ list: [FeatureStatus]) -> [FeatureStatus] {
+        list.map { f in
+            guard f.name == "Apps using significant energy", f.state == .notImplemented else { return f }
+            return FeatureStatus(name: f.name, state: .approximate,
+                                 detail: "Each app's energy impact, the score Activity Monitor shows. A relative number, not watts.",
+                                 technical: "/usr/bin/top -o power (read-only, no privileges)")
+        }
+    }
+
+    private var matrixFeatures: [FeatureStatus] {
         if let previewProbe {
             return FeatureMatrix.evaluate(probe: previewProbe, helperConnected: previewMacOSLimitWritable,
                                           policy: previewMacOSLimitWritable ? WritePolicy(macOSChargeLimit: true) : .disabled,

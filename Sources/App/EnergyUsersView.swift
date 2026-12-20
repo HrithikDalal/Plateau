@@ -1,0 +1,62 @@
+import AppKit
+import SwiftUI
+
+/// The apps and processes using the most energy now, longest bar first. Bars are relative to the
+/// busiest row: the score has no fixed scale (it's Activity Monitor's energy impact, not watts).
+struct EnergyUsersView: View {
+    let monitor: EnergyMonitor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if monitor.users.isEmpty {
+                Text(monitor.problem ?? (monitor.lastRead == nil ? "Reading energy use…" : "Nothing is using significant energy right now."))
+                    .font(TypeScale.body).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                let top = max(monitor.users.map(\.impact).max() ?? 1, 1)
+                ForEach(monitor.users) { user in
+                    EnergyRow(user: user, share: user.impact / top)
+                }
+                if let problem = monitor.problem {
+                    Text(problem + " The list is from the last good reading.").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                }
+            }
+            Text("Energy impact, as in Activity Monitor: a relative score, not watts. Updated every 30 seconds while this page is open.")
+                .font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct EnergyRow: View {
+    let user: EnergyUser
+    let share: Double
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            icon.frame(width: 20, height: 20)
+            Text(user.name).font(TypeScale.body).lineLimit(1)
+                .foregroundStyle(user.isApp ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
+                .frame(width: 180, alignment: .leading)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.ochre.opacity(0.14))
+                    Capsule().fill(Theme.ochre.opacity(0.85)).frame(width: max(6, geo.size.width * share))
+                }
+            }
+            .frame(height: 8)
+            Text(String(format: "%.1f", user.impact)).font(TypeScale.smallValue).monospacedDigit()
+                .frame(width: 44, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(user.name), energy impact \(String(format: "%.1f", user.impact))\(user.isApp ? "" : ", background process")")
+    }
+
+    @ViewBuilder private var icon: some View {
+        if user.isApp, let image = NSRunningApplication(processIdentifier: user.pid)?.icon {
+            Image(nsImage: image).resizable().interpolation(.high)
+        } else {
+            Image(systemName: user.isApp ? "app" : "gearshape.2").foregroundStyle(Theme.muted)
+        }
+    }
+}

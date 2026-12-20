@@ -16,6 +16,7 @@ enum SnapshotRenderer {
         settings.heatProtectionEnabled = true
         model.settings = settings
         model.seedSyntheticHistory(hours: 30)
+        model.energy.refresh(now: Date(), force: true)   // the simulator's pretend list
         let start = Calendar.current.date(bySettingHour: 1, minute: 0, second: 0, of: Date().addingTimeInterval(86_400))!
         model.addTask(Scheduler.monthlyCalibrationTemplate(start: start))
         model.addTask(ScheduledTask(action: .topUp, start: start, rule: .weekly([2, 4, 6])))
