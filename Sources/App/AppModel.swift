@@ -274,6 +274,9 @@ final class AppModel {
     private var putBackReadAfter: Date?
     private var systemLimitReadInFlight = false
     private var lastPersist = Date()
+    /// When the battery was last read; a reading older than `staleReadingGrace` isn't shown.
+    private var lastGoodRead: Date?
+    static let staleReadingGrace: TimeInterval = 15
     private let defaults: StateStore?
     private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
     private let hooks: AppHooks?
@@ -464,8 +467,14 @@ final class AppModel {
             s = sim.snapshot(at: now)
         } else {
             guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else {
-                notices = [Self.batteryUnreadableNotice]; return
+                notices = [Self.batteryUnreadableNotice]
+                // UX r4 M4: an old reading isn't shown as live for long. Past the grace it's dropped, so the
+                // chip, gauge and menu bar stop saying "Discharging" while the helper's watchdog (no
+                // heartbeats are sent without a reading) puts the charger back to normal.
+                if let last = lastGoodRead, now.timeIntervalSince(last) >= Self.staleReadingGrace || now < last { snapshot = nil }
+                return
             }
+            lastGoodRead = now
             s = r
         }
         snapshot = s
@@ -488,6 +497,8 @@ final class AppModel {
         if !canUse("Heat protection") { inForce.heatProtectionEnabled = false }
         if !canUse("Stop charging when sleeping") { inForce.stopChargingWhenSleeping = false }
         if !canUse("Prevent sleep until limit") { inForce.preventSleepUntilLimit = false }
+        // UX r4 M2: a saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
+        if !canUse("Discharge / automatic discharge") { inForce.automaticDischarge = false }
         let charging = s.isCharging || s.amperageMA > 50
         let plateauExplains = controller.topUpActive || controller.calibration != nil
             || controller.macOSLimitLiftedFrom != nil || pendingMacOSLimit != nil
@@ -1154,6 +1165,7 @@ final class AppModel {
         // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
         // wouldn't help.
         if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
+        if !simulation && otherApps.otherAppRunning { return ["Quit the other app first: Plateau changes nothing while it runs"] }
         if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
         return []
     }
@@ -1216,6 +1228,8 @@ final class AppModel {
     private var dischargeUnavailable: (full: String, short: String)? {
         let name = "Discharge / automatic discharge"
         if !canUse(name) { return unavailableReason(name) }
+        // UX r4 M1: not alongside a calibration, which would carry on regardless.
+        if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
         // Plateau sends macOS's defaults while the other app runs: a discharge would only wait, then start by
         // itself once the other app quits (architect r3 minor 3).
         if !simulation && otherApps.otherAppRunning { return ("Quit the other app first: Plateau changes nothing while it runs", "the other app is running") }
@@ -1235,7 +1249,7 @@ final class AppModel {
     /// Why a discharge to `target` (Charge Control's own target) can't start now.
     func dischargeBlocker(to target: Int) -> (full: String, short: String)? {
         if let why = dischargeUnavailable { return why }
-        if let p = snapshot?.percent, p <= target { return ("Already at or below \(target)%", "At or below \(target)%") }
+        if let p = snapshot?.percent, p <= target { return ("The battery is already at \(p)%, at or below \(target)%", "Battery at \(p)%") }
         return nil
     }
     var topUpBlocker: (full: String, short: String)? {
@@ -1247,6 +1261,8 @@ final class AppModel {
             default: return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable")
             }
         }
+        if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
+        if !simulation && otherApps.otherAppRunning { return ("Quit the other app first: Plateau changes nothing while it runs", "the other app is running") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
         return nil
     }

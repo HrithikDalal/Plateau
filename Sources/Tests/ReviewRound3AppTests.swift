@@ -129,3 +129,58 @@ struct ScheduleLowPowerOutcomeTests {
         #expect(final == "Failed: Low Power Mode wasn't changed: the helper didn't answer")
     }
 }
+
+/// Round 4 UI review fixes.
+@Suite("Review round 4: app")
+@MainActor
+struct ReviewRound4AppTests {
+    /// M1: no Top up or Discharge alongside a calibration.
+    @Test func noTopUpOrDischargeDuringACalibration() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.simulation = true
+        model.sim.charge = 70
+        model.tick(advanceSimulation: false)
+        model.startCalibration()
+        #expect(model.controller.calibration != nil)
+        #expect(model.topUpBlocker?.short == "Calibrating")
+        #expect(model.dischargeBlocker?.short == "Calibrating")
+        #expect(model.startDischarge(to: 50) != nil)
+        model.toggleTopUp()
+        #expect(!model.controller.topUpActive)
+    }
+
+    /// M2: a saved Automatic discharge doesn't steer where it can't run.
+    @Test func aSavedAutomaticDischargeIsIgnoredWithoutTheHelper() {
+        let mac = FakeMac()
+        mac.installed = false
+        mac.level.percent = 95
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(model.requested.adapterEnabled, "nothing asks for the charger off")
+        #expect(!model.notices.contains { $0.contains("Discharge needs the helper") })
+    }
+
+    /// M4: an old reading isn't shown as live.
+    @Test func aReadingIsDroppedAfterTheGrace() {
+        let mac = FakeMac()
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        readable = false
+        mac.run(5, model: model)
+        #expect(model.snapshot != nil, "one failed read: the reading stays")
+        mac.run(15, model: model)
+        #expect(model.snapshot == nil, "past the grace it's gone")
+        readable = true
+        mac.run(5, model: model)
+        #expect(model.snapshot != nil)
+    }
+}
