@@ -314,3 +314,26 @@ struct ReviewRound4CodeTests {
         #expect(model.effectivelyPluggedIn)
     }
 }
+
+@Suite("the other app starting during a discharge")
+@MainActor
+struct OtherAppStartsDuringDischargeTests {
+    @Test func theDischargeEndsInsteadOfWaiting() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        var others = OtherBatteryApps.none
+        var hooks = mac.hooks
+        hooks.scanOtherApps = { others }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        #expect(model.startDischarge(to: 50) == nil)
+        others = OtherBatteryApps(otherAppRunning: true)
+        mac.run(40, model: model)
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(model.lastActionMessage?.contains("the other app started") == true)
+        others = .none
+        mac.run(40, model: model)
+        #expect(!mac.chargerOff, "nothing restarts when the other app quits")
+    }
+}

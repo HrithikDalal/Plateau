@@ -823,7 +823,14 @@ final class AppModel {
     private func scanOtherApps(now: Date) {
         guard launchMode == .normal, now.timeIntervalSince(lastOtherAppsScan) >= 30 else { return }
         lastOtherAppsScan = now
+        let wasRunning = otherApps.otherAppRunning
         otherApps = hooks.map { $0.scanOtherApps?() ?? .none } ?? OtherBatteryApps.scan()
+        // A discharge running when the other app starts ends, rather than waiting to restart by itself when
+        // the other app quits, maybe hours later (code r4 MINOR 3). Called from the tick: no tick here.
+        if otherApps.otherAppRunning && !wasRunning, let target = controller.manualDischargeTarget {
+            controller.stopDischarge()
+            say("The discharge to \(target)% stopped: the other app started, and Plateau changes nothing while it runs.")
+        }
     }
 
     private func sendToHelper(_ out: ControlOutput, now: Date) {
