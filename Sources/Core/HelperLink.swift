@@ -56,6 +56,20 @@ public struct HelperLink: Equatable, Sendable {
         return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
     }
 
+    /// What the periodic check (`statusPollDue`) sends. Normally a status poll. While the link is in
+    /// error (a request failed or timed out; not "not installed", not another protocol), the retry
+    /// carries the instruction itself: `apply` with the state the app wants now. A reply that never
+    /// reaches the app doesn't mean the helper didn't act, so with only status polls neither a Stop nor
+    /// a discharge's heartbeat would reach it until the link recovered, and the helper's 90 s timeout
+    /// would be what switched the charger back on. One request per retry slot (every `retryInterval`):
+    /// it counts as the heartbeat, and `stateToSend` waits until a reply says the link is back.
+    public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
+        guard case .error = connection, let wanted else { return HelperRequest(command: .status) }
+        lastSent = wanted
+        lastSentAt = now
+        return HelperRequest(command: .apply, state: wanted)
+    }
+
     /// The state to send now, or nil. Sends on any change, and at least every `heartbeatInterval`
     /// so the helper's watchdog never mistakes a steady state for a vanished app.
     public mutating func stateToSend(_ state: AppliedState, now: Date) -> AppliedState? {

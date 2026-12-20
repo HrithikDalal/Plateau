@@ -102,6 +102,31 @@ struct HelperLinkTests {
         }
     }
 
+    /// While the link is in error, the retry is the wanted state itself; otherwise a status poll.
+    @Test func whileInErrorTheRetryCarriesTheWantedState() {
+        var link = HelperLink()
+        #expect(link.pollRequest(wanted: dischargeState, now: t0).command == .status, "never connected: status")
+        link.absorb(reply(adapterEnabled: false), now: t0)
+        #expect(link.pollRequest(wanted: dischargeState, now: t0).command == .status, "connected: status")
+        link.absorbFailure("timed out", notInstalled: false)
+        let retry = link.pollRequest(wanted: .safeDefault, now: t0 + 5)
+        #expect(retry.command == .apply && retry.state == .safeDefault, "in error: the instruction (a Stop) itself")
+        #expect(link.pollRequest(wanted: nil, now: t0 + 10).command == .status, "nothing wanted yet: status")
+        // Still in error: stateToSend adds nothing to the retry slot.
+        #expect(link.stateToSend(.safeDefault, now: t0 + 5) == nil)
+        // The retry's reply brings the link back; the same state isn't sent twice.
+        link.absorbFailure("timed out", notInstalled: false)
+        _ = link.pollRequest(wanted: dischargeState, now: t0 + 10)
+        link.absorb(reply(adapterEnabled: false), now: t0 + 11)
+        #expect(link.stateToSend(dischargeState, now: t0 + 12) == nil, "the retry counted as sent")
+        #expect(link.stateToSend(dischargeState, now: t0 + 40) == dischargeState, "and as the heartbeat")
+        // Not installed, or another protocol: nothing but status.
+        link.markNotInstalled()
+        #expect(link.pollRequest(wanted: dischargeState, now: t0 + 50).command == .status)
+        link.markIncompatible(1)
+        #expect(link.pollRequest(wanted: dischargeState, now: t0 + 55).command == .status)
+    }
+
     @Test func notInstalledResetsEverything() {
         var link = HelperLink()
         link.absorb(reply(adapterEnabled: false), now: t0)
@@ -689,10 +714,13 @@ struct AppHelperWiringTests {
         let model = start(mac)
         mac.helperDown = true
         mac.run(5, every: 1, model: model)          // the first failure
-        let before = mac.sent.filter { $0 == .status }.count
+        let before = mac.sent.count
         mac.run(300, every: 1, model: model)        // ticks every second for five minutes
-        let polls = mac.sent.filter { $0 == .status }.count - before
-        #expect(polls <= 61 && polls >= 55, "\(polls) status requests in 300 s")
+        // Every request counts: while the link is in error the retry is an apply (the wanted state),
+        // not a status poll (HelperLink.pollRequest), but still one per 5 s slot.
+        let polls = mac.sent.count - before
+        #expect(polls <= 61 && polls >= 55, "\(polls) requests in 300 s")
+        #expect(mac.sent.suffix(polls).allSatisfy { $0 == .apply }, "each retry carries the wanted state")
         #expect(model.helper != .connected)
     }
 

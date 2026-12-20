@@ -740,11 +740,12 @@ final class AppModel {
     }
 
     private func sendToHelper(_ out: ControlOutput, now: Date) {
-        refreshHelper(force: false)
         var state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
                                  led: settings.magsafeIndicatesLimit ? out.led : .system,
                                  holdOnDisconnect: settings.keepLimitWhenAppClosed)
         if otherApps.otherAppRunning { state = .safeDefault }
+        // While the link is in error, the retry carries this state (HelperLink.pollRequest).
+        refreshHelper(force: false, wanted: state)
         // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
         guard let send = link.stateToSend(state, now: now) else { return }
         helperSend(HelperRequest(command: .apply, state: send)) { [weak self] in self?.absorb($0) }
@@ -765,13 +766,14 @@ final class AppModel {
         link.absorbFailure((e as? HelperClient.ClientError)?.description ?? "\(e)", notInstalled: notInstalled)
     }
 
-    func refreshHelper(force: Bool) {
+    /// The periodic check: a status poll, or while the link is in error the `wanted` state itself.
+    func refreshHelper(force: Bool, wanted: AppliedState? = nil) {
         guard launchMode == .normal else { return }
         let now = currentDate()
         guard force || link.statusPollDue(lastCheck: lastHelperCheck, now: now) else { return }
         lastHelperCheck = now
         guard helperInstalled() else { link.markNotInstalled(); return }
-        helperSend(HelperRequest(command: .status)) { [weak self] in self?.absorb($0) }
+        helperSend(link.pollRequest(wanted: wanted, now: now)) { [weak self] in self?.absorb($0) }
     }
 
     // MARK: Sleep
