@@ -257,6 +257,7 @@ final class AppModel {
             // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
             // a relaunch keeps what was running.
             lastNotificationState = nil   // the other side's state is not a transition to post
+            chargerReleasedSinceReading = false   // a Stop on one side says nothing about the other's charger (code r5 minor 5)
             weakCharger = WeakChargerWatch()   // nor is the other side's charger
             if !isLoading {
                 controller.stopDischarge()
@@ -504,11 +505,14 @@ final class AppModel {
                 // UX r4 M4: an old reading isn't shown as live for long. Past the grace it's dropped, so the
                 // chip, gauge and menu bar stop saying "Discharging" while the helper's watchdog (no
                 // heartbeats are sent without a reading) puts the charger back to normal.
-                if let last = lastGoodRead, now.timeIntervalSince(last) >= Self.staleReadingGrace || now < last { snapshot = nil }
+                // At least one and a half update intervals, so one failed read at a slow interval doesn't blank it (code r5 minor 4).
+                let grace = max(Self.staleReadingGrace, updateInterval * 1.5)
+                if let last = lastGoodRead, now.timeIntervalSince(last) >= grace || now < last { snapshot = nil }
                 if snapshot == nil && !readingLost {
                     // UI r5 M1/M2: nothing Plateau asked for stands without a reading, so nothing is shown
                     // as running: not the last mode, not a charger held off.
                     readingLost = true
+                    updateSleepAssertion(false)   // nothing to charge towards without a reading (code r5 minor 8)
                     requested = .passthrough
                     chargerHeldOff = false
                     chargerReleasedSinceReading = false
