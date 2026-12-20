@@ -52,6 +52,39 @@ struct EnergyModeRulesTests {
         #expect(e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 37.9) == [EnergyModeChange(.high, .charger)])
     }
 
+    /// Below the threshold means High: the 2 °C band applies only once the battery has reached it.
+    @Test func justBelowTheThresholdIsHighAtPlugInAndOnAStrongerCharger() {
+        var e = EnergyModeRuleEngine()
+        _ = e.step(rules(), pluggedIn: false, adapterWatts: nil, temperatureC: 39)
+        #expect(e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 39) == [EnergyModeChange(.high, .charger)])
+        var weakFirst = EnergyModeRuleEngine()
+        _ = weakFirst.step(rules(), pluggedIn: false, adapterWatts: nil, temperatureC: 39)
+        #expect(weakFirst.step(rules(), pluggedIn: true, adapterWatts: 60, temperatureC: 39) == [EnergyModeChange(.automatic, .charger)])
+        #expect(weakFirst.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 39) == [EnergyModeChange(.high, .charger)])
+        // The first reading after launch at 39 °C records "High" too.
+        var fresh = EnergyModeRuleEngine()
+        _ = fresh.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 39)
+        #expect(fresh.lastSituation == .chargerHigh)
+    }
+
+    /// A battery that reached the threshold (on battery, say) still counts as too warm until it is 2 °C
+    /// below it, whatever the power source did meanwhile.
+    @Test func aBatteryThatReachedTheThresholdStaysTooWarmUntilTwoDegreesBelow() {
+        var e = EnergyModeRuleEngine()
+        _ = e.step(rules(), pluggedIn: false, adapterWatts: nil, temperatureC: 41)
+        #expect(e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 39) == [EnergyModeChange(.automatic, .charger)])
+        #expect(e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 38.5).isEmpty)
+        #expect(e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 37.9) == [EnergyModeChange(.high, .charger)])
+        // An unknown temperature keeps what is known.
+        _ = e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: 40)
+        #expect(e.tooWarm)
+        _ = e.step(rules(), pluggedIn: true, adapterWatts: 140, temperatureC: nil)
+        #expect(e.tooWarm)
+        // Turning the rules off forgets it.
+        _ = e.step(EnergyModeRules(), pluggedIn: true, adapterWatts: 140, temperatureC: nil)
+        #expect(!e.tooWarm && e.lastSituation == nil)
+    }
+
     @Test func missingReadingsNeverFlipTheMode() {
         var e = EnergyModeRuleEngine()
         _ = e.step(rules(), pluggedIn: false, adapterWatts: nil, temperatureC: 30)

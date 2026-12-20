@@ -33,8 +33,10 @@ extension PowerSourceScope {
 public struct EnergyModeRules: Codable, Equatable, Sendable {
     public static let wattChoices = [60, 90, 140]
     public static let temperatureRange = 30...45
-    /// Back to High only this far below the threshold, so a reading hovering at it doesn't flip the
-    /// mode (a root write each time) on every tick.
+    /// Once the battery reaches the threshold it counts as too warm until it is this far below it, so a
+    /// reading hovering at the threshold doesn't flip the mode (a root write each time) on every tick.
+    /// A battery that hasn't reached the threshold is simply "below it": plugging in at 39 °C with a
+    /// 40 °C threshold gives High Power.
     public static let hysteresisC: Double = 2
 
     public var enabled = false
@@ -67,6 +69,8 @@ public struct EnergyModeChange: Equatable, Sendable {
 /// Remembers the last situation, so the rules fire only on a change of it.
 public struct EnergyModeRuleEngine: Equatable, Sendable {
     public private(set) var lastSituation: EnergyModeRules.Situation?
+    /// Set when the battery reaches the threshold, cleared only once it is `hysteresisC` below it.
+    public private(set) var tooWarm = false
 
     public init() {}
 
@@ -78,7 +82,11 @@ public struct EnergyModeRuleEngine: Equatable, Sendable {
     ///   - temperatureC: the battery's temperature (nil: unknown). Unknown never turns High Power on; on
     ///     the charger it keeps the last situation rather than flipping it.
     public mutating func step(_ rules: EnergyModeRules, pluggedIn: Bool, adapterWatts: Double?, temperatureC: Double?) -> [EnergyModeChange] {
-        guard rules.enabled else { lastSituation = nil; return [] }
+        guard rules.enabled else { lastSituation = nil; tooWarm = false; return [] }
+        if let t = temperatureC {
+            let threshold = Double(rules.maxBatteryTemperatureC)
+            if t >= threshold { tooWarm = true } else if t < threshold - EnergyModeRules.hysteresisC { tooWarm = false }
+        }
         let now: EnergyModeRules.Situation
         if !pluggedIn {
             now = .battery
@@ -86,9 +94,8 @@ public struct EnergyModeRuleEngine: Equatable, Sendable {
             let onCharger = lastSituation == .chargerHigh || lastSituation == .chargerAutomatic
             if watts < Double(rules.minimumChargerWatts) {
                 now = .chargerAutomatic
-            } else if let t = temperatureC {
-                let threshold = Double(rules.maxBatteryTemperatureC)
-                now = t < (lastSituation == .chargerHigh ? threshold : threshold - EnergyModeRules.hysteresisC) ? .chargerHigh : .chargerAutomatic
+            } else if temperatureC != nil {
+                now = tooWarm ? .chargerAutomatic : .chargerHigh
             } else if onCharger, let last = lastSituation {
                 now = last
             } else {
