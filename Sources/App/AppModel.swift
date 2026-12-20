@@ -1365,6 +1365,7 @@ final class AppModel {
             default: break
             }
             if let why { self?.lastActionMessage = "Low Power Mode wasn't changed: \(why)." }
+            else { self?.lastEnergyModeRead = .distantPast }   // Energy Mode shows the change at once (UI r4 M3)
             self?.tick(advanceSimulation: false)
             completion?(why)
         }

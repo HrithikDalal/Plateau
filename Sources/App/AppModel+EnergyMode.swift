@@ -102,6 +102,10 @@ extension AppModel {
         guard let mode = energyModeReading?.mode(for: scope) else {
             return low ? (EnergyMode.low.title, nil) : ("–", "not read yet")
         }
+        // macOS's own Low Power flag is live; a reading can be up to a minute old. Where they disagree the
+        // flag wins (UI r4 M3): on means Low Power; off rules Low Power out until the next reading.
+        if low && mode != .low { return (EnergyMode.low.title, scope == .charger ? "on the charger" : "on battery") }
+        if !low && mode == .low { return ("–", "updating") }
         let bySource = scope == .charger ? "on the charger" : "on battery"
         // Plateau's own High (saved, so it survives a relaunch) is named as Plateau's.
         let byPlateau = scope == .charger && mode == .high && energyModeSetHigh

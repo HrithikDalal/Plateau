@@ -76,6 +76,26 @@ struct EnergyModeShownTests {
         #expect(reads == 2)
     }
 
+    @Test func aLowPowerChangeIsShownAtOnce() async {
+        let mac = FakeMac(policy: WritePolicy(lowPowerMode: true))
+        var reads = 0
+        let model = start(mac) { reads += 1; return EnergyModeReading(battery: .automatic, charger: mac.lowPower[.charger] == true ? .low : .automatic) }
+        mac.run(5, model: model)
+        #expect(model.energyModeShown.value == "Automatic")
+        model.setLowPowerMode(true)
+        await drainMain()
+        #expect(reads == 2, "read again straight after the change")
+        #expect(model.energyModeShown.value == "Low Power")
+    }
+
+    @Test func theLiveLowPowerFlagWinsOverAnOldReading() {
+        let mac = FakeMac(policy: WritePolicy())
+        mac.lowPower[.charger] = true
+        let model = start(mac) { EnergyModeReading(battery: .automatic, charger: .automatic) }
+        mac.run(5, model: model)
+        #expect(model.energyModeShown.value == "Low Power")
+    }
+
     @Test func withoutAReadingOnlyLowPowerIsKnown() {
         let mac = FakeMac(policy: WritePolicy())
         let model = start(mac) { nil }
