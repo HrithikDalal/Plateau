@@ -96,11 +96,15 @@ extension AppModel {
     /// Overview's Energy Mode statistic for the source in use: macOS's reading where there is one;
     /// otherwise only Low Power Mode is known (from macOS's own flag), and the rest is "–".
     var energyModeShown: (value: String, detail: String?) {
-        let scope: PowerSourceScope = effectivelyPluggedIn ? .charger : .battery
+        // The source macOS itself says it's on: while Plateau holds the charger off this Mac reports it
+        // unplugged and uses its battery settings, as "Low Power Mode now" does (UI r4 m8).
+        let scope: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let low = snapshot?.lowPowerMode ?? false
         if simulation { return (low ? EnergyMode.low.title : EnergyMode.automatic.title, "simulated") }
         guard let mode = energyModeReading?.mode(for: scope) else {
-            return low ? (EnergyMode.low.title, nil) : ("–", "not read yet")
+            // Read and not reported (pmset failed, or printed no powermode line) isn't "not read yet" (UI r4 m7).
+            let read = lastEnergyModeRead != .distantPast && !energyModeReadInFlight
+            return low ? (EnergyMode.low.title, nil) : ("–", read ? "macOS doesn't report it" : "not read yet")
         }
         // macOS's own Low Power flag is live; a reading can be up to a minute old. Where they disagree the
         // flag wins (UI r4 M3): on means Low Power; off rules Low Power out until the next reading.

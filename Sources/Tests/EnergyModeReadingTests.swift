@@ -96,11 +96,23 @@ struct EnergyModeShownTests {
         #expect(model.energyModeShown.value == "Low Power")
     }
 
+    @Test func whileThePlateauHoldsTheChargerOffTheBatterysModeIsShown() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 80
+        let model = start(mac) { EnergyModeReading(battery: .automatic, charger: .high) }
+        mac.run(5, model: model)
+        #expect(model.startDischarge(to: 50) == nil)
+        mac.run(5, model: model)
+        #expect(model.chargerHeldOff)
+        #expect(model.energyModeShown.value == "Automatic", "macOS reports it unplugged and uses its battery setting")
+    }
+
     @Test func withoutAReadingOnlyLowPowerIsKnown() {
         let mac = FakeMac(policy: WritePolicy())
         let model = start(mac) { nil }
         mac.run(5, model: model)
         #expect(model.energyModeShown.value == "–")
+        #expect(model.energyModeShown.detail == "macOS doesn't report it", "read, and nothing reported")
         #expect(model.energyModeNowText == nil)
     }
 }
