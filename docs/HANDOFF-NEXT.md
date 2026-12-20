@@ -548,7 +548,8 @@ the local branch `helper-next`.
 
 ### Afternoon and evening 2026-12-20: review rounds 1–3 and their fixes (code only; fakes and renders)
 Four independent reviewers (app architect, Swift engineer, Apple designer, UI/UX and accessibility)
-read frozen copies of the code three times. Every MAJOR they flagged was fixed, with a test that fails
+read frozen copies of the code three times; round 4 used two (code, UI), round 5 two again, limited to
+MAJORs. Every MAJOR they flagged was fixed, with a test that fails
 when the fix is undone (mutation checks). Reports: `review-r2/` and `review-r3/` in the session
 scratchpad; round 1 is summarised in `docs/REVIEW-2026-12-20.md`.
 
@@ -556,6 +557,7 @@ scratchpad; round 1 is summarised in `docs/REVIEW-2026-12-20.md`.
 |---|---|---|---|
 | 2 | 3 | the dashboard's mode banner scrolled out of view; the charger counted as off before the helper confirmed it; link-error retries could hold a pause past the helper's watchdog | `86a2990`, `694b2b7`, helper-next `8735185` |
 | 3 | 4 | Charge Control's Discharge drawn solid when it can't run; "Not enforced" for one reading after every discharge start; the power-flow diagram drew the charger from the request; with "Keep the limit after quitting" on, retries asked the helper to hold a pause after the app went | `054ed90`, `a91c59a`, `26eb1c9`, helper-next `dbd5544` |
+| 4 | 5 | Top up and Discharge offered during a calibration; a saved Automatic discharge steered where it couldn't run; Energy Mode lagged a Low Power change by up to a minute; an old battery reading stayed on screen as live; "Keep the limit after quitting" could still outlast a running but silent app (not reachable on this Mac) | `b76d648`, helper-next `2267035`, `2054894` |
 
 Also fixed (minors), app side on main: Discharge and Top up on Charge Control show why they can't run
 next to the button; the limit mark dims while the limit isn't holding; an unreadable battery is a solid
@@ -566,6 +568,12 @@ back a High Power Mode that Plateau set keeps a 5-minute retry after five failur
 (`pmset -g custom`, read-only) and shown on Overview ("Energy Mode") and in Settings ("Energy Mode
 now"); the Settings rows are titled "Switch Low/High Power Mode automatically".
 
+Round 4 also changed (minors): the answer to a button press is pinned under the banner and a repeat is
+announced again; the banner keeps one height on every page; Move up/down are arrow buttons; a scheduled
+Low Power task is logged when the helper answers; a limit link names the limit really set and says a
+block before asking; the "hasn't confirmed" notice waits 2 s for the reply; **"Keep the limit after
+quitting" is now asked for only in the quit request** (a crash no longer keeps the limit: it fails safe).
+
 Hand checks for these (simulation is enough unless noted):
   8. Charge Control below the discharge target: Discharge is dashed with "At or below N%" beside it;
      Top up on battery is dashed with "Plug in first".
@@ -574,6 +582,8 @@ Hand checks for these (simulation is enough unless noted):
   10. Scroll any dashboard page: the Simulation banner stays pinned above it.
   11. Popover with Automatic discharge running: the first tile reads "Stop discharge".
   12. With the other app open (real battery): Discharge is dashed, "the other app is running".
+  13. Start a calibration (simulation): Discharge and Top up turn dashed, "Calibrating".
+  14. Press a dashed button twice on a scrolled page: the message shows pinned under the banner both times.
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
@@ -633,9 +643,10 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-**Current (2026-12-20 evening):** main `22a5e97`: 512 tests in 90 suites pass; helper-next `2192ec9`
-(main merged): 637 tests in 115 suites pass; strict concurrency 0 warnings for app and helper on both;
-every fix from review rounds 2 and 3 has a mutation check, all caught. The table below is the earlier
+**Current (2026-12-21, after round 4):** main `2054894`: 526 tests in 95 suites pass; helper-next
+`bf6f8ed` (main merged): 655 tests in 121 suites pass; strict concurrency 0 warnings for app and helper on both;
+every fix from review rounds 2–4 has a mutation check, all caught (one test was tightened after its
+mutation first survived). The table below is the earlier
 baseline, kept for its history.
 
 All from `make all` at commit `16464bd` (the macOS-limit restore-wait fix; earlier rows' mutation

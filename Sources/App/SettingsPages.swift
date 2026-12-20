@@ -97,6 +97,7 @@ struct SettingsPage: View {
                            feature: model.feature("Low Power Mode toggle")) {
                     Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
                         .labelsHidden().toggleStyle(.switch)
+                        .disabled(model.readingLost)   // no reading: neither its state nor the source is known
                 }
                 Hairline()
                 SettingRow(title: "Switch Low Power Mode automatically", detail: lowPowerDetail) {

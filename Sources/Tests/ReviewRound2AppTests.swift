@@ -72,6 +72,6 @@ struct DischargeConfirmedAtOnceTests {
         readable = false
         mac.run(5, model: model)
         model.refreshHelper(force: true)
-        #expect(model.notices == [AppModel.batteryUnreadableNotice])
+        #expect(model.batteryReadFailing && model.warnings.contains(AppModel.batteryUnreadableNotice))
     }
 }
