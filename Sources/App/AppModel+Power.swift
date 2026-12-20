@@ -67,10 +67,15 @@ extension AppModel {
     /// The line under Overview's power flow: how its numbers are made, and where power by component
     /// stands (shown, waiting for a sample, or why not).
     var powerFlowFootnote: String {
-        let base = "Battery power is voltage times current. The Mac's draw comes from a read-only sensor."
+        let draw = probe.systemPowerKey != nil || simulation ? "comes from a read-only sensor" : "is estimated"
+        let base = "Battery power is voltage times current. The Mac's draw \(draw)."
         if currentPowerSample != nil { return base + " CPU, GPU and Neural Engine power come from powermetrics, through the helper, about every 10 seconds." }
-        if canSamplePower { return base + " Power by component: waiting for the helper's first sample." }
-        if !simulation && helper == .connected && !policy.powerMetrics {
+        if simulation { return base + " Power by component isn't part of the simulator." }
+        if canSamplePower {
+            if let why = powerBreakdown.lastError, why != "No sample yet" { return base + " Power by component: \(why)." }
+            return base + " Power by component: waiting for the helper's first sample."
+        }
+        if helper == .connected && !policy.powerMetrics {
             return base + " Power by component is off until a supervised check of powermetrics on this Mac."
         }
         return base + " Power by component needs the helper."

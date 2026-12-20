@@ -29,7 +29,7 @@ struct PowerViewsTests {
         let sim = FakeMac(policy: WritePolicy(powerMetrics: true))
         let m3 = start(sim)
         m3.simulation = true
-        #expect(m3.powerFlowFootnote.hasSuffix("needs the helper."))
+        #expect(m3.powerFlowFootnote.hasSuffix("isn't part of the simulator."))
     }
 
     @Test func wattsAreReadable() {

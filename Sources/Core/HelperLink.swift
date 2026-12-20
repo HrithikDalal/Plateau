@@ -58,6 +58,9 @@ public struct HelperLink: Equatable, Sendable {
     /// charger would come back on mid-discharge). The 5 s keeps a hung helper from collecting a queue of
     /// requests (each can take 2 s to time out; ticks can come every 2 s, or 0.35 s after a change).
     public func statusPollDue(lastCheck: Date, now: Date) -> Bool {
+        // The wall clock was set back (engineer r1 minor 4): without this nothing would be due until it
+        // caught up again, and the heartbeat would stop.
+        if now < lastCheck { return true }
         if case .error = connection { return now.timeIntervalSince(lastCheck) >= Self.retryInterval }
         return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
     }
@@ -91,7 +94,7 @@ public struct HelperLink: Equatable, Sendable {
     /// so the helper's watchdog never mistakes a steady state for a vanished app.
     public mutating func stateToSend(_ state: AppliedState, now: Date) -> AppliedState? {
         guard connection == .connected else { return nil }
-        guard state != lastSent || now.timeIntervalSince(lastSentAt) >= Self.heartbeatInterval else { return nil }
+        guard state != lastSent || now.timeIntervalSince(lastSentAt) >= Self.heartbeatInterval || now < lastSentAt else { return nil }
         lastSent = state
         lastSentAt = now
         connectedState = state

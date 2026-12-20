@@ -140,9 +140,35 @@ struct TimedCaptureTests {
     @Test func aStuckProgramIsStoppedAtTheLimit() {
         let started = Date()
         #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
-            try TimedProcess.capture("/bin/sleep", ["30"], timeout: 0.3, limit: 100)
+            try TimedProcess.capture("/bin/sleep", ["31.4159"], timeout: 0.3, limit: 100)
         }
         #expect(Date().timeIntervalSince(started) < 2.5, "stopped, not waited for")
+        #expect(Self.goneSoon("^/bin/sleep 31[.]4159$"), "the program was stopped, not left running")
+    }
+
+    /// Engineer r1 minor 5: `run` must stop the program too, not just stop waiting for it.
+    @Test func runStopsAStuckProgram() {
+        #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
+            try TimedProcess.run("/bin/sleep", ["27.1828"], timeout: 0.3)
+        }
+        #expect(Self.goneSoon("^/bin/sleep 27[.]1828$"))
+    }
+
+    /// Gone within 2 s: a runner that never stops the program leaves it running for 30 s.
+    static func goneSoon(_ commandLine: String) -> Bool {
+        for _ in 0..<20 { if !running(commandLine) { return true }; Thread.sleep(forTimeInterval: 0.1) }
+        return false
+    }
+
+    /// Whether a process whose whole command line matches this pattern is running (pgrep: read-only).
+    /// Anchored, so a shell or tool that merely mentions the command doesn't count.
+    static func running(_ commandLine: String) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        p.arguments = ["-f", commandLine]
+        p.standardOutput = FileHandle.nullDevice
+        try? p.run(); p.waitUntilExit()
+        return p.terminationStatus == 0
     }
 }
 
@@ -177,10 +203,17 @@ struct PowerSampleServiceTests {
         #expect(cached.powerSample?.ageSeconds == 6 && runs.n == 1)
         _ = s.process(HelperRequest(command: .powerSample), now: t0 + 10)
         #expect(runs.n == 2)
-        // A failed run: no sample (an old one doesn't pass for new), and the next is tried 10 s on.
+        // A failed run: no sample (an old one doesn't pass for new), the reply says why, and the next run
+        // waits 60 s, not 10 (engineer r1 minor 3).
         runs.output = .failure(TimedProcess.Failure.timedOut(PowerMetrics.path, PowerMetrics.timeout))
         #expect(s.process(HelperRequest(command: .powerSample), now: t0 + 20).powerSample == nil)
-        #expect(s.process(HelperRequest(command: .powerSample), now: t0 + 25).ok && runs.n == 3)
+        let failed = s.process(HelperRequest(command: .powerSample), now: t0 + 25)
+        #expect(!failed.ok && failed.error?.hasPrefix("No power sample: powermetrics didn't finish") == true && runs.n == 3)
+        _ = s.process(HelperRequest(command: .powerSample), now: t0 + 50)
+        #expect(runs.n == 3, "backed off after the failure")
+        runs.output = .success(PowerMetricsParseTests.modern)
+        let back = s.process(HelperRequest(command: .powerSample), now: t0 + 80)
+        #expect(runs.n == 4 && back.ok && back.powerSample != nil)
     }
 
     /// A launcher that hands back later (as the daemon's does): the reply never waits for the run.

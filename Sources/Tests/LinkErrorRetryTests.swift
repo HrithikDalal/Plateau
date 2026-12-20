@@ -98,3 +98,25 @@ struct LinkErrorRetryTests {
         #expect(fresh.pollRequest(wanted: held, now: t0).command == .status)
     }
 }
+
+/// Engineer round 1, minor 4: a wall clock set back must not stop the heartbeat until it catches up.
+@Suite("Link: a clock set back doesn't stop the heartbeat")
+struct LinkClockSetBackTests {
+    let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+
+    @Test func aStatusPollIsDueRightAway() {
+        let link = HelperLink()
+        #expect(!link.statusPollDue(lastCheck: t0, now: t0 + 1), "in step: not due yet")
+        #expect(link.statusPollDue(lastCheck: t0, now: t0 - 3600), "set back an hour: due now, not in an hour")
+    }
+
+    @Test func theStateIsSentAgainRightAway() {
+        var link = HelperLink()
+        link.absorb(HelperResponse(ok: true), now: t0)
+        #expect(link.connection == .connected)
+        let state = AppliedState(adapterEnabled: false)
+        #expect(link.stateToSend(state, now: t0) == state)
+        #expect(link.stateToSend(state, now: t0 + 1) == nil, "in step: an unchanged state waits for the heartbeat")
+        #expect(link.stateToSend(state, now: t0 - 3600) == state, "set back an hour: the heartbeat goes now")
+    }
+}

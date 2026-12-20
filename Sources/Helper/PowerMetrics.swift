@@ -19,6 +19,9 @@ enum PowerMetrics {
     static let outputLimit = 512 * 1024
     /// Runs start at most this often; requests in between get the last sample.
     static let minInterval: TimeInterval = 10
+    /// After a run that gave nothing, the next waits this long: a powermetrics that fails here shouldn't
+    /// run as root every 10 s for nothing.
+    static let intervalAfterFailure: TimeInterval = 60
     /// Values past this (10 kW) are taken as garbage, not power.
     static let plausibleMilliwatts: ClosedRange<Double> = 0...10_000_000
 
@@ -78,7 +81,8 @@ struct PowerSampleCache: Equatable {
     /// Starting is recorded here.
     mutating func startIfDue(now: Date) -> Bool {
         guard !running else { return false }
-        if let last = lastStart, now.timeIntervalSince(last) < PowerMetrics.minInterval, now >= last { return false }
+        let interval = lastFailure == nil ? PowerMetrics.minInterval : PowerMetrics.intervalAfterFailure
+        if let last = lastStart, now.timeIntervalSince(last) < interval, now >= last { return false }
         lastStart = now
         running = true
         return true
