@@ -23,7 +23,7 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 4. Action tiles: available ones have readable black/white text and a coloured icon. Unavailable ones
    have a dashed outline, readable grey text and a short caption saying why ("Off until checked",
    "Plug in first"); hovering one shows the full reason.
-4a. The popover is never taller than about 640 pt. With Settings → Menu bar popover → Power user, the
+4a. The popover is never taller than about 640 pt. With Menu Bar → Popover → Power user, the
    middle scrolls (trackpad or wheel) while the banner and the footer stay put, and a hairline sits
    above the footer. With Minimalist there's no hairline and nothing scrolls. The popover sizes itself
    after measuring its content, so watch the first opening: it shouldn't flash a short, empty middle
@@ -35,7 +35,7 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 6. Repeat 4 and 5 in Dark Mode (System Settings → Appearance; your choice, Plateau doesn't change it).
 7. The power-flow lines are solid only where power is moving; dashed legs carry nothing.
 
-## Driving the simulator (Dashboard → Settings → Simulator)
+## Driving the simulator (Dashboard → Simulator)
 
 8. Set Speed to 600×. Turn "Charger connected" off: the popover changes to "On battery" and the
    charger leg goes dashed. Turn it back on.
@@ -78,10 +78,10 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
     simulator's "Charger connected" off: the Overview's Low Power Mode reads On. Turn the charger back
     on (On the charger: Off): it reads Off. Start a discharge: Low Power Mode doesn't change, because
     Plateau's own discharge doesn't count as being on battery.
-21. Settings → Menu bar shows: try each choice. "Charge only" hides the icon (except the simulator's
+21. Menu Bar → Menu bar shows: try each choice. "Charge only" hides the icon (except the simulator's
     flask, which always shows); "Icon and time left" shows h:mm or falls back to the charge; "Icon and
     battery power" shows +W while charging, −W while discharging. The item never goes blank.
-22. Settings → Menu bar popover: pick Minimalist, then Power user, and open the popover after each.
+22. Menu Bar → Popover: pick Minimalist, then Power user, and open the popover after each.
     Hide a section and move another up or down: the popover follows at once, the Layout row says
     "Custom", and the choice survives quitting and reopening Plateau. The banner, the charge readout and
     any warnings always stay at the top whatever is hidden. The top row's up arrow and the bottom row's
@@ -118,8 +118,8 @@ None of these need root or hardware writes unless noted. Each can be built and c
 
 | Feature | Plan | Needs |
 |---|---|---|
-| Menu-bar customisation | **Partly built (2026-12-17).** Settings → Menu bar shows: icon and charge, charge only, icon only, icon and time left, icon and battery power. **Not built:** several items and spacing, and right-click actions (quick limit presets, pause, quit), which need an `NSStatusItem` in place of SwiftUI's `MenuBarExtra`; that is a rewrite of the menu-bar item, best checked hands-on. | App only |
-| Popover editing | **Built (2026-12-17).** Settings → Menu bar popover: show, hide and reorder the limit gauge, actions, keep awake, power flow, battery details and a new 24-hour chart; presets Standard, Minimalist and Power user. Saved; an older or newer saved layout loads tolerantly. The banner, readout and notices can't be hidden. Done in Settings, not an edit mode inside the popover. | App only |
+| Menu-bar customisation | **Partly built (2026-12-17).** Menu Bar → Menu bar shows: icon and charge, charge only, icon only, icon and time left, icon and battery power. **Not built:** several items and spacing, and right-click actions (quick limit presets, pause, quit), which need an `NSStatusItem` in place of SwiftUI's `MenuBarExtra`; that is a rewrite of the menu-bar item, best checked hands-on. | App only |
+| Popover editing | **Built (2026-12-17).** Menu Bar → Popover: show, hide and reorder the limit gauge, actions, keep awake, power flow, battery details and a new 24-hour chart; presets Standard, Minimalist and Power user. Saved; an older or newer saved layout loads tolerantly. The banner, readout and notices can't be hidden. Done in Settings, not an edit mode inside the popover. | App only |
 | Sleep Control | **Built (2026-12-17).** Popover row and Settings → Keep awake: 30 min, 1 h, 3 h or until turned off, optionally keeping the display on, through a public power assertion. Released when the time is up or Plateau quits; a crash releases it too, since macOS drops a process's assertions when it exits. `plateau://awake/60`, `/on`, `/off`. Not saved between sessions. | App only. **Not yet tried live** (normal mode): ask first |
 | Low Power Mode rules | **Built (2026-12-17).** Settings → Low Power Mode: on the charger, on battery, and on at low battery (10/20/30%). Rules act only when the situation changes, so a change made by hand stays. Plateau's own discharge counts as plugged in. Works in the simulator; the real switch (`pmset -a lowpowermode` via the helper) stays off by policy. | Helper and policy for the real switch |
 | Launch at login | `SMAppService`. Adds a login item, which is a system setting, so ask first; may need the app in /Applications. | Your go-ahead |

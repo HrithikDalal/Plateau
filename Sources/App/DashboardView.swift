@@ -9,6 +9,10 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case schedule = "Schedule"
     case hardware = "Hardware & Safety"
     case settings = "Settings"
+    case menuBar = "Menu Bar"
+    case notifications = "Notifications"
+    case simulator = "Simulator"
+    case shortcuts = "Shortcuts"
 
     var id: String { rawValue }
 
@@ -21,6 +25,10 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .schedule: return "calendar.badge.clock"
         case .hardware: return "checkmark.shield"
         case .settings: return "gearshape"
+        case .menuBar: return "menubar.rectangle"
+        case .notifications: return "bell.badge"
+        case .simulator: return "flask"
+        case .shortcuts: return "link"
         }
     }
 
@@ -32,7 +40,11 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
         case .schedule: return "What runs next, and actions at set times while the Mac is awake."
         case .hardware: return "What this Mac allows, what's switched off, and why."
-        case .settings: return "The simulator, opening at login, reading the battery, the menu bar, notifications, keeping the Mac awake and Low Power Mode."
+        case .settings: return "Opening at login, reading the battery, keeping the Mac awake and Low Power Mode."
+        case .menuBar: return "What the menu bar shows, and what the popover holds and in which order."
+        case .notifications: return "Which events Plateau tells you about."
+        case .simulator: return "A pretend battery to try every feature on, without touching the real one."
+        case .shortcuts: return "Links the Shortcuts app can open to drive Plateau."
         }
     }
 
@@ -40,7 +52,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     static let groups: [(String, [DashboardPage])] = [
         ("Battery", [.overview, .history]),
         ("Charging", [.control, .calibration, .schedule]),
-        ("Plateau", [.hardware, .settings]),
+        ("Plateau", [.settings, .menuBar, .notifications, .simulator, .shortcuts, .hardware]),
     ]
 }
 
@@ -65,6 +77,10 @@ struct PageShell: View {
             case .schedule: SchedulePage()
             case .hardware: HardwarePage()
             case .settings: SettingsPage()
+            case .menuBar: MenuBarSettingsPage()
+            case .notifications: NotificationsPage()
+            case .simulator: SimulatorPage()
+            case .shortcuts: ShortcutsPage()
             }
         }
         .padding(Space.xxl)

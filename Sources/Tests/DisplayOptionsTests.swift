@@ -41,6 +41,21 @@ struct PopoverLayoutTests {
         #expect(l.entries.last?.section == .history)
     }
 
+    /// Designer #14: drag a section onto another's row to take its place, either way.
+    @Test func droppingASectionOnAnotherTakesItsPlace() {
+        var l = PopoverLayout()
+        let order = { l.entries.map(\.section) }
+        let start = order()
+        do { let moved = l.move(start[0], onto: start[2]); #expect(moved) }
+        #expect(order() == [start[1], start[2], start[0]] + start.dropFirst(3), "dragged down: lands after the row")
+        do { let moved = l.move(start[0], onto: start[1]); #expect(moved) }
+        #expect(order() == [start[0], start[1], start[2]] + start.dropFirst(3), "dragged up: lands before the row")
+        let last = start[start.count - 1]
+        do { let moved = l.move(start[0], onto: last); #expect(moved) }
+        #expect(order().last == start[0], "the end of the list can be reached")
+        do { let moved = l.move(last, onto: last); #expect(!moved) }
+    }
+
     @Test func roundTripsThroughJSON() throws {
         var l = PopoverLayout(preset: .powerUser)
         l.move(.history, by: -2)

@@ -368,7 +368,7 @@ code, not copied (it has a different project layout).
 ### Overnight 2026-12-20: the other line's app features, rebuilt one at a time (app only, fakes and renders)
 - **Notifications** (`Core/Notifications.swift`, `App/NotificationDispatcher.swift`): limit reached
   (off by default: it would come daily), Top up done, discharge done, calibration done, battery too
-  warm, charger too weak, helper problem. One switch each in Settings → Notifications, plus "in the
+  warm, charger too weak, helper problem. One switch each on the Notifications page, plus "in the
   simulator too" (off). Each kind is rate-limited (10 minutes to an hour), and the limit is saved
   across launches. A condition already true at launch isn't news. "Helper problem" means a helper that
   answered this session and then went quiet for over a minute, or a version mismatch; a helper that was
@@ -380,7 +380,7 @@ code, not copied (it has a different project layout).
   in the popover and on every dashboard page, and a notification goes out. It's never shown while
   Plateau holds the charger off. It uses only the charger's rating and the Mac's draw, which Plateau
   already read. The simulator's charger now covers the Mac first (a 5 W charger drains a 9 W Mac even
-  "while charging"), and Settings → Simulator has a charger rating to try it.
+  "while charging"), and the Simulator page has a charger rating to try it.
   Not built, your call: its charger details (adds its voltage and current, two more numbers read
   from the charger). Say if you want them.
 - **Accessibility**: see [accessibility.md](accessibility.md). Contrast is computed and tested for every
@@ -388,8 +388,8 @@ code, not copied (it has a different project layout).
   each readout, power-flow node, statistic and chart as one sentence; headings; the gauge takes Tab and
   arrow keys. Not checked live: VoiceOver and the keyboard by hand (its "Still to check" list).
 - Hand checks for these (simulation-only is enough, `open build/Plateau.app --args --simulation-only`):
-  1. Settings → Notifications → Send a test: macOS asks once, then the sample shows.
-  2. Settings → Simulator → Charger rating 5 W: after about a minute the ochre warning shows, and a
+  1. Notifications → Send a test: macOS asks once, then the sample shows.
+  2. the Simulator page → Charger rating 5 W: after about a minute the ochre warning shows, and a
      "Charger too weak" notification if "In the simulator too" is on.
   3. VoiceOver (⌘F5) over the popover; Tab to the gauge and press the arrow keys.
 
@@ -499,9 +499,9 @@ PID 94463 throughout, charger key `00` in all 134 rows, no record, macOS limit 8
 charger (macOS reports none on battery).
 
 **Hand checks for these** (simulation-only is enough unless marked; none done yet):
-1. Settings → Notifications → Send a test, with Plateau's dashboard in front: the banner shows.
+1. Notifications → Send a test, with Plateau's dashboard in front: the banner shows.
 2. Popover → Calibrate: the "Start calibration?" question; Cancel leaves nothing started.
-3. Settings → Simulator → Charger rating 5 W: the ochre warning after about a minute; then 96 W: it
+3. the Simulator page → Charger rating 5 W: the ochre warning after about a minute; then 96 W: it
    goes at once.
 4. Schedule page while simulating: the "waits while the simulator is on" note; pick "Set charge limit"
    and check the hint and the stepper's range.

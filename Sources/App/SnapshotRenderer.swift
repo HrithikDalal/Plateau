@@ -48,7 +48,7 @@ enum SnapshotRenderer {
         model.popoverLayout.move(.history, by: -3)
         model.popoverLayout.setVisible(.keepAwake, false)
         model.menuBarStyle = .iconAndPower
-        render(DashboardPageSnapshot(page: .settings), model: model, width: 868, name: "page-settings-popover-custom", to: url)
+        render(DashboardPageSnapshot(page: .menuBar), model: model, width: 868, name: "page-menu-bar-popover-custom", to: url)
         model.popoverLayout = PopoverLayout()
         model.menuBarStyle = .iconAndPercent
 

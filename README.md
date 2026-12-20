@@ -41,7 +41,7 @@ default and need per-Mac verification.
 
 **Not built (yet), from the other app's feature list** (build plan and a hands-on simulation checklist in [docs/hands-on-check.md](docs/hands-on-check.md)):
 several menu-bar items, spacing and right-click actions (what the one item shows is now a setting);
-editing the popover from inside it (Settings → Menu bar popover does this, with presets and a chart); High Power Mode rules (`pmset` documents no power-mode option on this Mac); handling of macOS-forced
+editing the popover from inside it (Menu Bar → Popover does this, with presets and a chart); High Power Mode rules (`pmset` documents no power-mode option on this Mac); handling of macOS-forced
 calibration; launch at login. Calibration is refused while macOS's Charge Limit holds and Plateau may not lift it, because its charge to 100% would stop at the limit. Two logged-in users are handled by the helper: one user's Plateau is in control at a time (SAFETY §3).
 
 **What changed and what's left to test** after the latest work sessions: [docs/HANDOFF-2026-12-17.md](docs/HANDOFF-2026-12-17.md), then [docs/HANDOFF-NEXT.md](docs/HANDOFF-NEXT.md).

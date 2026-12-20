@@ -1,0 +1,291 @@
+import SwiftUI
+
+// Settings, split into pages by what they're for (designer #14): each sidebar page holds one kind of
+// setting, instead of one long scroll mixing preferences, a layout editor, the simulator and links.
+
+/// Plateau's general preferences; ⌘, opens it.
+struct SettingsPage: View {
+    @Environment(AppModel.self) private var model
+
+    private var lowPowerDetail: String {
+        if model.simulation { return "Switches the pretend battery's Low Power Mode. Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then." }
+        if !model.policy.lowPowerMode { return "Switching needs the helper with Low Power Mode allowed in its policy, which is off. The rules are kept but do nothing." }
+        if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
+        return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
+    }
+
+    private var loginDetail: String {
+        switch model.loginItemState {
+        case .needsApproval:
+            return "macOS is waiting for you to allow it in System Settings → General → Login Items."
+        case .unavailable(let why):
+            return why
+        case .on, .off:
+            let base = "Opens Plateau in the menu bar when you log in. It's listed in System Settings → General → Login Items."
+            return model.runsFromBuildFolder
+                ? base + " Plateau is running from its build folder: move it to Applications first, or the login item stops working when the build moves."
+                : base
+        }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Startup") {
+                SettingRow(title: "Open at login", detail: loginDetail) {
+                    Toggle("Open Plateau at login",
+                           isOn: Binding(get: { model.loginItemState == .on || model.loginItemState == .needsApproval },
+                                         set: { model.setOpenAtLogin($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled({ if case .unavailable = model.loginItemState { return true }; return false }())
+                }
+            }
+            .onAppear { model.refreshLoginItem() }
+
+            PageSection(title: "Reading the battery") {
+                SettingRow(title: "Update interval", detail: "How often Plateau reads the battery. Every 5 to 10 seconds is plenty.") {
+                    HStack(spacing: Space.s) {
+                        Slider(value: Binding(get: { model.updateInterval }, set: { model.updateInterval = $0.rounded() }), in: 2...20) { Text("Update interval") }
+                            .labelsHidden().frame(width: 150)
+                        Text("\(Int(model.updateInterval)) s").font(TypeScale.smallValue).frame(width: 36, alignment: .trailing)
+                    }
+                }
+            }
+
+            PageSection(title: "Keep awake") {
+                SettingRow(title: "Keep the Mac awake",
+                           detail: model.sleepControlIsReal
+                           ? "Stops the Mac sleeping when idle, with a standard macOS power assertion (like caffeinate). Closing the lid or choosing Sleep still sleeps it. Ends when the time is up or Plateau quits."
+                           : "In the simulation nothing is held. This only shows how it works.") {
+                    KeepAwakeMenu()
+                }
+                Hairline()
+                SettingRow(title: "Keep the display on too", detail: "Otherwise the display may still turn off while the Mac stays awake.") {
+                    Toggle("Keep the display on too", isOn: Binding(get: { model.sleepControl.keepDisplayOn },
+                                             set: { model.sleepControl.keepDisplayOn = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                Hairline()
+                // Lives here with Keep awake: the same kind of power assertion, held only while charging.
+                SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
+                           feature: model.feature("Prevent sleep until limit")) {
+                    Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
+                                                                       set: { model.settings.preventSleepUntilLimit = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+
+            PageSection(title: "Low Power Mode") {
+                SettingRow(title: "Low Power Mode now", detail: "For the power source in use. Shows the current state; changing it from Plateau has to be allowed first.",
+                           feature: model.feature("Low Power Mode toggle")) {
+                    Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                Hairline()
+                SettingRow(title: "Switch it automatically", detail: lowPowerDetail) {
+                    Toggle("Switch Low Power Mode automatically", isOn: $model.lowPowerRules.enabled).labelsHidden().toggleStyle(.switch)
+                }
+                if model.lowPowerRules.enabled {
+                    Hairline()
+                    SettingRow(title: "On the charger", detail: "When you plug in.") {
+                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onCharger,
+                                  label: "Low Power Mode on the charger")
+                    }
+                    Hairline()
+                    SettingRow(title: "On battery", detail: "When you unplug.") {
+                        Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onBattery,
+                                  label: "Low Power Mode on battery")
+                    }
+                    Hairline()
+                    SettingRow(title: "Turn it on at low battery", detail: "On battery, at or below this level.") {
+                        Segmented(options: [("Never", nil), ("10%", 10), ("20%", 20), ("30%", 30)] as [(String, Int?)],
+                                  selection: $model.lowPowerRules.lowPercent, label: "Low Power Mode at low battery")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the menu bar shows, and the popover's layout.
+struct MenuBarSettingsPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Menu bar") {
+                SettingRow(title: "Menu bar shows", detail: "Time left and battery power fall back to the charge when the battery doesn't report them. In the simulator the flask always shows.") {
+                    Picker("Menu bar shows", selection: $model.menuBarStyle) {
+                        ForEach(MenuBarStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 190)
+                }
+            }
+
+            PageSection(title: "Popover") {
+                SettingRow(title: "Layout", detail: model.popoverLayout.preset == nil
+                           ? "Custom. Pick a preset to start again."
+                           : "The charge, the status and any warnings always show at the top.") {
+                    Segmented(options: PopoverLayout.Preset.allCases.map { ($0.title, Optional($0)) },
+                              selection: Binding(get: { model.popoverLayout.preset },
+                                                 set: { if let p = $0 { model.popoverLayout.apply(p) } }),
+                              label: "Popover layout")
+                }
+                ForEach(model.popoverLayout.entries, id: \.section) { entry in
+                    Hairline()
+                    PopoverSectionRow(entry: entry)
+                }
+            }
+        }
+    }
+}
+
+/// Which events post a notification, and macOS's permission for them.
+struct NotificationsPage: View {
+    @Environment(AppModel.self) private var model
+
+    private var notificationPermissionDetail: String {
+        guard model.canPostNotifications else { return "Not in this window: screenshots and tests post nothing." }
+        switch model.notificationPermission {
+        case nil: return "Not asked yet. macOS asks the first time Plateau has something to tell you, or when you send a test."
+        case true?: return "Allowed. Change how they look in System Settings → Notifications → Plateau."
+        case false?: return "Turned off in System Settings → Notifications → Plateau, so nothing is shown. Allow them there to use the switches below."
+        }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "What to tell you about") {
+                SettingRow(title: "Permission", detail: notificationPermissionDetail) {
+                    // Refused in System Settings: the way out is there, not a test that shows nothing.
+                    if model.notificationPermission == false {
+                        Button("Open Notifications Settings") { model.openNotificationSettings() }
+                            .plateauButton()
+                    } else {
+                        Button("Send a test") { model.sendTestNotification() }
+                            .plateauButton()
+                            .disabled(!model.canPostNotifications)
+                    }
+                }
+                ForEach(NotificationKind.allCases, id: \.self) { kind in
+                    Hairline()
+                    let unavailable = model.notificationUnavailable(kind)
+                    SettingRow(title: kind.title, detail: unavailable.map { "\(kind.detail) \($0)" } ?? kind.detail) {
+                        Toggle(kind.title, isOn: Binding(get: { model.notificationSettings.isOn(kind) && unavailable == nil },
+                                                         set: { model.notificationSettings.set(kind, on: $0) }))
+                            .labelsHidden().toggleStyle(.switch)
+                            .disabled(unavailable != nil || model.notificationPermission == false)
+                    }
+                }
+                Hairline()
+                SettingRow(title: "In the simulator too", detail: "Off: the simulator's pretend events only show on screen.") {
+                    Toggle("Notify in the simulator", isOn: $model.notificationSettings.notifyInSimulation)
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+            .onAppear { model.refreshNotificationPermission() }
+        }
+    }
+}
+
+/// The pretend battery: a mode that changes every screen, so it has a page of its own.
+struct SimulatorPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Pretend battery") {
+                SettingRow(title: "Use the simulator", detail: model.hardwareAvailable
+                           ? "Drive a pretend battery instead of the real one. While it's on, the real battery is left entirely to macOS."
+                           : "Plateau was opened for the simulation only, so the real battery is never touched.") {
+                    Toggle("Use the simulator", isOn: $model.simulation).labelsHidden().toggleStyle(.switch).disabled(!model.hardwareAvailable)
+                }
+                if model.simulation {
+                    Hairline()
+                    SettingRow(title: "Speed", detail: "Simulated seconds per real second.") {
+                        Segmented(options: [("1×", 1.0), ("60×", 60.0), ("600×", 600.0)], selection: $model.simSpeed, label: "Simulator speed")
+                    }
+                    Hairline()
+                    SettingRow(title: "Charger connected", detail: "Plug or unplug the pretend charger.") {
+                        Toggle("Charger connected", isOn: $model.sim.pluggedIn).labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
+                    SettingRow(title: "Charger rating", detail: "The pretend Mac draws about 9 W. A 5 W phone charger can't keep up: after a minute Plateau warns that it's too weak.") {
+                        Segmented(options: [("5 W", 5.0), ("30 W", 30.0), ("67 W", 67.0), ("96 W", 96.0)], selection: $model.sim.adapterW,
+                                  label: "Simulated charger rating")
+                    }
+                    Hairline()
+                    SettingRow(title: "Room temperature", detail: "Raise it to watch heat protection step in.") {
+                        HStack(spacing: Space.s) {
+                            Text(String(format: "%.0f °C", model.sim.ambientC)).font(TypeScale.smallValue)
+                            Stepper("Room temperature", value: $model.sim.ambientC, in: 15...40).labelsHidden()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Links the Shortcuts app can open.
+struct ShortcutsPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Links") {
+                Text("In the Shortcuts app, use the Open URL action with one of these links.")
+                    .font(TypeScale.body).foregroundStyle(Theme.muted)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    ForEach(["plateau://limit/80", "plateau://discharge/50", "plateau://topup", "plateau://calibrate",
+                             "plateau://pause", "plateau://stop", "plateau://lowpower/1", "plateau://awake/60",
+                             "plateau://awake/off"], id: \.self) { link in
+                        Text(link).font(TypeScale.code).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One popover section in Settings: shown or hidden, and dragged by its handle to a new place.
+/// VoiceOver and the keyboard get Move up and Move down as actions instead.
+private struct PopoverSectionRow: View {
+    @Environment(AppModel.self) private var model
+    let entry: PopoverLayout.Entry
+    private let _targeted = State<Bool>(initialValue: false)
+    private var targeted: Bool { get { _targeted.wrappedValue } nonmutating set { _targeted.wrappedValue = newValue } }
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(Theme.muted)
+                .help("Drag to move")
+                .accessibilityHidden(true)
+            Text(entry.section.title).font(TypeScale.body)
+                .foregroundStyle(entry.visible ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
+            Spacer()
+            Toggle("Show \(entry.section.title)", isOn: Binding(get: { entry.visible },
+                                                               set: { model.popoverLayout.setVisible(entry.section, $0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        .padding(.vertical, Space.xs)
+        .contentShape(Rectangle())
+        // The row a dragged section would take the place of.
+        .background {
+            if targeted { RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.plateau.opacity(0.12)).padding(.horizontal, -Space.s) }
+        }
+        .draggable(entry.section.rawValue)
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let dragged = PopoverLayout.Section(rawValue: raw) else { return false }
+            return model.popoverLayout.move(dragged, onto: entry.section)
+        } isTargeted: { targeted = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Move up") { model.popoverLayout.move(entry.section, by: -1) }
+        .accessibilityAction(named: "Move down") { model.popoverLayout.move(entry.section, by: 1) }
+    }
+}
