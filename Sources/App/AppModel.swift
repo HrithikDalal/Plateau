@@ -1010,12 +1010,14 @@ final class AppModel {
         }
     }
 
-    /// The project's docs/SAFETY.md when Plateau runs from the folder it was built in (build/Plateau.app);
-    /// nil anywhere else, where the page names the file instead.
+    /// The safety guide: the project's docs/SAFETY.md when Plateau runs from the folder it was built in
+    /// (build/Plateau.app, the freshest copy), else the copy inside the app, so an installed Plateau can
+    /// open it too (UX r1 M12). Nil only if neither is there; the page then names the file.
     var safetyGuideURL: URL? {
-        let url = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let project = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/SAFETY.md")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        if FileManager.default.fileExists(atPath: project.path) { return project }
+        return Bundle.main.url(forResource: "SAFETY", withExtension: "md")
     }
 
     /// Opens System Settings → Notifications, where Plateau's notifications are allowed. Changes nothing itself.
