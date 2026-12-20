@@ -543,3 +543,48 @@ struct ReviewRound5CodeMinorTests {
         #expect(!model.effectivelyPluggedIn, "the pretend battery is unplugged")
     }
 }
+
+@Suite("Review round 6: UI")
+@MainActor
+struct ReviewRound6UITests {
+    /// M1: the simulator isn't marked unreadable because the real battery was.
+    @Test func theSimulatorIsntMarkedUnreadable() {
+        let mac = FakeMac()
+        var hooks = mac.hooks
+        hooks.readBattery = { _ in nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(30, model: model)
+        #expect(model.readingLost && model.batteryReadFailing)
+        model.simulation = true
+        mac.run(600, model: model)
+        #expect(!model.readingLost && !model.batteryReadFailing)
+        #expect(model.topUpBlocker?.short != "Battery unreadable")
+        #expect(!model.warnings.contains(AppModel.batteryUnreadableNotice))
+    }
+
+    /// M2: a reading that shows the battery charging confirms a charger asked back on.
+    @Test func aChargingReadingConfirmsTheChargerAskedBack() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        _ = model.startDischarge(to: 50)
+        mac.run(10, model: model)
+        #expect(model.chargerShownOff)
+        mac.replyDelay = 30                        // replies lost; the helper still acts
+        model.stopDischarge()
+        mac.charging = true                        // once the charger is back, the battery charges
+        mac.amperageMA = 2000
+        mac.run(20, model: model)
+        #expect(!mac.chargerOff, "the helper switched it back on")
+        #expect(model.chargerHeldOff, "the reply that would confirm it is lost")
+        let s = model.snapshot
+        #expect(s?.isPluggedIn == true && (s?.isCharging == true || (s?.amperageMA ?? 0) > 50), "the reading shows it charging")
+        #expect(!model.chargerShownOff && !model.chargerReturnAsked, "the reading confirms it")
+        #expect(model.powerFlowChargerOn)
+        mac.charging = false; mac.amperageMA = -800  // no charge flowing: nothing confirms it, so it stays "asked"
+        mac.run(5, model: model)
+        if model.chargerHeldOff { #expect(model.chargerReturnAsked) }
+    }
+}

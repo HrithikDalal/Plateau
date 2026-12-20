@@ -223,8 +223,8 @@ struct OverviewPage: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Text("\(s.percent)%").font(TypeScale.display)
-                                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked)).font(TypeScale.body).foregroundStyle(Theme.muted)
-                                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerHeldOff) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
+                                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked)).font(TypeScale.body).foregroundStyle(Theme.muted)
+                                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: Space.s) {
@@ -252,7 +252,7 @@ struct OverviewPage: View {
 
                 PageSection(title: "Power flow") {
                     Surface {
-                        PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked)
+                        PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked)
                     }
                     Text("Battery power is voltage times current. The Mac's draw comes from a read-only sensor; a breakdown by component isn't available.")
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
@@ -269,8 +269,8 @@ struct OverviewPage: View {
                                   detail: "macOS shows \(s.percent)%", symbol: "gauge.with.needle")
                         StatValue(title: "Voltage", value: String(format: "%.2f V", Double(s.voltageMV) / 1000), symbol: "bolt")
                         StatValue(title: "Current", value: formatMilliamps(s.amperageMA), symbol: "waveform.path")
-                        StatValue(title: "Charger", value: model.chargerHeldOff ? (model.chargerReturnAsked ? "Asked back on" : "Switched off") : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
-                                  detail: model.chargerHeldOff ? (model.chargerReturnAsked ? "not confirmed" : "by Plateau") : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
+                        StatValue(title: "Charger", value: model.chargerShownOff ? (model.chargerReturnAsked ? "Asked back on" : "Switched off") : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
+                                  detail: model.chargerShownOff ? (model.chargerReturnAsked ? "not confirmed" : "by Plateau") : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
                         StatValue(title: "Low Power Mode", value: s.lowPowerMode ? "On" : "Off", symbol: "leaf")
                     }
                 }

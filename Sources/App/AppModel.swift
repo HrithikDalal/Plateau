@@ -266,6 +266,8 @@ final class AppModel {
             }
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
+            // Entering the simulator: the real battery's read failures aren't the pretend battery's (UI r6 M1).
+            if simulation { batteryReadFailing = false; readingLost = false }
             if simulation && launchMode == .normal && helper == .connected {
                 link.handBack()
                 helperSend(HelperRequest(command: .reset)) { _ in }

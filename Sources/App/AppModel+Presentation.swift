@@ -24,12 +24,21 @@ extension AppModel {
     /// macOS's limit in Monitoring only).
     /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
     /// asked for isn't what happened when a write fails, the other app runs or the helper refuses (architect r3 M1).
-    var powerFlowChargerOn: Bool { !chargerHeldOff }
+    var powerFlowChargerOn: Bool { !chargerShownOff }
+
+    /// What the views draw as switched off: the helper's confirmation, except when Plateau has asked for
+    /// the charger back and the reading shows it charging the battery. That reading confirms it is on,
+    /// whatever the unanswered reply says (code r6 UI M2).
+    var chargerShownOff: Bool {
+        guard chargerHeldOff else { return false }
+        if requested.adapterEnabled, let s = snapshot, s.isPluggedIn, s.isCharging || s.amperageMA > 50 { return false }
+        return true
+    }
 
     /// Plateau has asked for the charger back on and the helper hasn't confirmed it yet: in a link error
     /// that can last up to the watchdog's bound, with the charger perhaps already on. Shown as asked,
     /// neither as switched off nor as on (code r5 MAJOR 2).
-    var chargerReturnAsked: Bool { chargerHeldOff && requested.adapterEnabled }
+    var chargerReturnAsked: Bool { chargerShownOff && requested.adapterEnabled }
 
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
