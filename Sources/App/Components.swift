@@ -404,6 +404,7 @@ struct ModeBanner: View {
                     Button(link.title, action: link.action)
                         .buttonStyle(.link)
                         .font(TypeScale.caption)
+                        .underline()   // UX r1 M10: reads as a link, like the footer's
                         .foregroundStyle(Theme.ink(color))
                         .padding(.top, 2)
                 }
@@ -574,7 +575,9 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
                 if let shown = disabled ? disabledCaption : caption {
-                    Text(shown).font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                    // A tile that opens its explanation says so with a chevron (UX r1 M10).
+                    (disabled && explains ? Text(shown) + Text(" ") + Text(Image(systemName: "chevron.forward")) : Text(shown))
+                        .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -598,6 +601,8 @@ struct ActionTile: View {
         .help(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Click for Hardware & Safety." : "") : title)
         .accessibilityLabel(disabled && explains ? "\(title), unavailable" : (caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title))
         .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Opens Hardware & Safety to show why." : "") : "")
+        // The short reason as the value too, so it's heard with hints off (UX r1 M9).
+        .accessibilityValue(disabled ? (disabledCaption ?? "") : "")
     }
 }
 

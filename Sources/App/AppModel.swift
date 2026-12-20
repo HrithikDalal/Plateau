@@ -161,7 +161,15 @@ final class AppModel {
     /// The result of the last action that didn't go as asked, shown in the popover and on every
     /// dashboard page until dismissed or for `actionMessageLifetime`.
     var lastActionMessage: String? {
-        didSet { if lastActionMessage != oldValue { lastActionMessageAt = lastActionMessage == nil ? nil : currentDate() } }
+        didSet {
+            guard lastActionMessage != oldValue else { return }
+            lastActionMessageAt = lastActionMessage == nil ? nil : currentDate()
+            // The bar appears silently; VoiceOver hears it too (UX r1 M9). Not in tests.
+            if let m = lastActionMessage, hooks == nil {
+                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                     userInfo: [.announcement: m, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            }
+        }
     }
     private(set) var lastActionMessageAt: Date?
     static let actionMessageLifetime: TimeInterval = 300   // long enough to be seen on coming back to the Mac
@@ -1251,12 +1259,16 @@ final class AppModel {
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
     /// Sets the charge limit to the current charge (it stays there until changed), through the same path
     /// as the limit control: macOS's limit where Plateau sets that, never a saved value with no effect.
+    /// Why a limit change from a link or a menu wouldn't take on this Mac: macOS's Charge Limit holds
+    /// the battery and Plateau can't change it. Nil when it would take.
+    var limitChangeBlocked: String? {
+        guard limitHeldByMacOS && !canSetMacOSLimit else { return nil }
+        return "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery."
+    }
+
     func pauseChargingNow() {
         guard let p = snapshot?.percent else { return }
-        if limitHeldByMacOS && !canSetMacOSLimit {
-            lastActionMessage = "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery."
-            return
-        }
+        if let why = limitChangeBlocked { lastActionMessage = why; return }
         setLimit(max(ChargeSettings.limitRange.lowerBound, p))
     }
 
@@ -1472,7 +1484,9 @@ final class AppModel {
             return
         }
         switch parts[0] {
-        case "limit": if let v = value { setLimit(v) }
+        case "limit":
+            // UX r1 M13: asked, then nothing changed, with no word. Say why instead.
+            if let why = limitChangeBlocked { lastActionMessage = why } else if let v = value { setLimit(v) }
         // The same checks as the buttons: a link can't start what the button wouldn't.
         case "discharge":
             guard let v = value else { break }
