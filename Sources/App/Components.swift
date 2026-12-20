@@ -393,6 +393,9 @@ struct ModeBanner: View {
     let message: String
     /// A link under the message, such as "See why in Hardware & Safety".
     var link: (title: String, action: () -> Void)? = nil
+    /// Plain words in the link's place, where the link would lead to the page already shown: the banner
+    /// keeps one height on every page, so pages don't jump under it (designer r3 minor 2).
+    var note: String? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(color))
@@ -407,6 +410,8 @@ struct ModeBanner: View {
                         .underline()   // UX r1 M10: reads as a link, like the footer's
                         .foregroundStyle(Theme.ink(color))
                         .padding(.top, 2)
+                } else if let note {
+                    Text(note).font(TypeScale.caption).foregroundStyle(Theme.ink(color)).padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)

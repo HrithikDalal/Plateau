@@ -86,7 +86,8 @@ struct ModeBannerView: View {
                        message: model.limitHeldByMacOS
                            ? "macOS's own Charge Limit is set to \(model.limitInForce)%. Plateau reads the battery and changes nothing."
                            : "Plateau reads the battery and changes nothing.",
-                       link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil)
+                       link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil,
+                       note: linksToHardware ? nil : "Why is listed on this page.")
         }
     }
 }

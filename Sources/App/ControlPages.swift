@@ -88,7 +88,9 @@ struct ChargeControlPage: View {
                             // The same blockers as the popover's tile, with the reason beside the button, not
                             // a silent dashed button (designer r2 minor 8, UX r1 M11).
                             let why = model.dischargeBlocker(to: dischargeTarget)
-                            if let why { BlockerCaption(text: why.short) }
+                            // The row's chip already names a feature-level reason ("Needs helper"); the
+                            // caption is for the moment's reason only ("At or below 60%", "Plug in first").
+                            if let why, model.canUse("Discharge / automatic discharge") { BlockerCaption(text: why.short) }
                             Button("Discharge") {
                                 if let why = model.startDischarge(to: dischargeTarget) { model.say("Discharge didn't start: \(why.lowercasedFirst).") }
                             }
@@ -104,7 +106,7 @@ struct ChargeControlPage: View {
                            : "Charge to 100% once, before a trip for example. Ends when you unplug.", feature: f("Top Up")) {
                     let why = model.controller.topUpActive ? nil : model.topUpBlocker
                     HStack(spacing: Space.s) {
-                        if let why { BlockerCaption(text: why.short) }
+                        if let why, model.canUse("Top Up") { BlockerCaption(text: why.short) }
                         Button(model.controller.topUpActive ? "Stop top up" : "Top up") { model.toggleTopUp() }
                             .plateauButton(.secondary, tint: Theme.meadow)
                             .disabled(why != nil)
