@@ -3,8 +3,9 @@ import Testing
 
 /// Engineer E14: an unreadable record is read as "the charger and charging may be changed". On a Mac
 /// whose charge-inhibit keys exist but can't be read, that guess used to stay on record forever, so
-/// `--reset` exited 1 and uninstalling stopped, with nothing anyone could restore. Now an entry that is
-/// only a guess, with no usable key on a fresh probe, is cleared; a real entry stays.
+/// `--reset` exited 1 and uninstalling stopped, with nothing anyone could restore. Now an explicit
+/// `--reset` clears an entry that is only a guess, with no usable key on a fresh probe; the service keeps
+/// it listed and retries (the key may read again, and the guess may be true); a real entry always stays.
 @Suite("Rollback record: a guess from an unreadable record doesn't stay forever")
 struct AssumedRecordTests {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-e14-\(UUID().uuidString)").path
@@ -28,11 +29,11 @@ struct AssumedRecordTests {
         try Data("{not json".utf8).write(to: URL(fileURLWithPath: path))
     }
 
-    @Test func aGuessWithNoUsableKeyIsClearedAtTheFirstRollback() throws {
+    @Test func aGuessWithNoUsableKeyIsClearedByAnExplicitReset() throws {
         try corruptRecord()
         let smc = mac()
         let ctl = controller(smc)
-        let restored = ctl.rollBack(why: "startup")
+        let restored = ctl.rollBack(why: "manual --reset", clearingGuesses: true)
         #expect(ctl.outstandingChanges.isEmpty, "--reset can finish")
         #expect(restored.contains { $0.hasPrefix("inhibit: listed only because the record was unreadable") })
         #expect(smc.keys["CHIE"]!.bytes == [0x00], "the charger itself was restored, as before")
@@ -53,8 +54,39 @@ struct AssumedRecordTests {
         #expect(onDisk.state.assumed == ["inhibit"], "adapter was really written; inhibit is still a guess")
         let restarted = controller(smc)
         restarted.rollBack(why: "startup")
-        #expect(restarted.outstandingChanges.isEmpty)
+        #expect(restarted.outstandingChanges == ["inhibit"], "the service keeps a guess listed")
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        let reset = controller(smc)
+        reset.rollBack(why: "manual --reset", clearingGuesses: true)
+        #expect(reset.outstandingChanges.isEmpty)
+    }
+
+    /// The service (start-up, watchdog, floor, sleep) never clears a guess: the charger may really have
+    /// been left off before the record was damaged, and its key may read again a moment later. A guessed
+    /// charger entry stays listed while CHIE can't be read and is restored once it reads.
+    @Test func theServiceKeepsAGuessedChargerEntryAndRestoresItWhenTheKeyReads() throws {
+        try corruptRecord()
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x08]), "CHTE": ("ui32", [0, 0, 0, 0])])
+        smc.unreadableKeys = ["CHIE"]
+        let ctl = controller(smc)
+        ctl.rollBack(why: "startup")
+        #expect(ctl.outstandingChanges.contains("adapter"), "still listed, so it is retried")
+        #expect(!ctl.current.adapterEnabled, "still counted as off")
+        smc.unreadableKeys = []
+        ctl.rollBack(why: "watchdog")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00], "the charger is back on")
+        #expect(!ctl.outstandingChanges.contains("adapter") && ctl.current.adapterEnabled)
+    }
+
+    /// Clearing a guess is only for an entry whose key can't be found: an explicit --reset with the key
+    /// readable restores through it.
+    @Test func anExplicitResetStillRestoresAGuessWhoseKeyReads() throws {
+        try corruptRecord()
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x08]), "CHTE": ("ui32", [1, 0, 0, 0])])
+        let ctl = controller(smc)
+        ctl.rollBack(why: "manual --reset", clearingGuesses: true)
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && smc.keys["CHTE"]!.bytes == [0, 0, 0, 0])
+        #expect(ctl.outstandingChanges.isEmpty)
     }
 
     /// Fail safe: a change Plateau really recorded stays listed while its key can't be read, as before.

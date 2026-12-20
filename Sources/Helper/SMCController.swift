@@ -762,8 +762,13 @@ final class SMCController {
     /// macOS's Charge Limit is a lasting setting, like the one in System Settings, not a temporary
     /// override: start-up, the watchdog, sleep and the app's own reset leave it alone. Only an explicit
     /// `--reset` (which uninstalling runs) or the app's "restore" request puts it back.
+    ///
+    /// `clearingGuesses` is for the explicit `--reset` only (E14): an entry listed only because the record
+    /// was unreadable, whose key can't be found even on a fresh probe, is cleared there so the reset (and
+    /// uninstalling) can finish. Everywhere else such an entry stays listed and is retried, because the
+    /// key may read again later and the guess may be true (a charger left off).
     @discardableResult
-    func rollBack(why: String, includingMacOSLimit: Bool = false) -> [String] {
+    func rollBack(why: String, includingMacOSLimit: Bool = false, clearingGuesses: Bool = false) -> [String] {
         var restored: [String] = []
         // What this process itself switched, whatever the record says now: another process (--reset)
         // may have cleared the record between this one's recording a change and making it.
@@ -800,8 +805,10 @@ final class SMCController {
                 }
                 // E14: listed only because an unreadable record was read as "may be changed", and no usable
                 // key turns up. Nothing says Plateau ever wrote it, and nothing here could restore it, so
-                // keeping it would block --reset (and uninstalling) forever. A real entry stays.
-                if state.assumed.contains(m) {
+                // keeping it would block --reset (and uninstalling) forever. Only an explicit --reset clears
+                // it: the service keeps it listed and retries, in case the key reads again and the guess was
+                // right. A real entry always stays.
+                if clearingGuesses && state.assumed.contains(m) {
                     if (try? record(m, dirty: false)) != nil {
                         restored.append("\(m): listed only because the record was unreadable, and no usable key was found: record cleared")
                     } else {

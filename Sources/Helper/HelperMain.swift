@@ -83,7 +83,7 @@ struct HelperMain {
             _ = lockFD
             do {
                 let ctl = try SMCController.live()
-                let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true)
+                let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true, clearingGuesses: true)
                 // The record on disk is the truth: anything still listed was not restored.
                 let still = ctl.outstandingChanges
                 let unrecorded = ctl.unrecordedChanges()
