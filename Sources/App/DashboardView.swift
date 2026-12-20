@@ -237,7 +237,7 @@ struct OverviewPage: View {
 
                 PageSection(title: "Power flow") {
                     Surface {
-                        PowerFlowView(snapshot: s, adapterEnabled: !model.chargerHeldOff && (model.requested.adapterEnabled || !model.isUsable("Discharge / automatic discharge")), chargerHeldOff: model.chargerHeldOff)
+                        PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff)
                     }
                     if let sample = model.currentPowerSample {
                         PowerBreakdownView(sample: sample)

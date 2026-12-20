@@ -90,3 +90,32 @@ struct LimitMarkTests {
         withExtendedLifetime(mac) {}
     }
 }
+
+/// Architect r3 M1: the power-flow diagram's charger follows what the helper confirmed, not the request.
+@Suite("Power flow: the charger as confirmed")
+@MainActor
+struct PowerFlowChargerTests {
+    @Test func aFailedChargerSwitchStillDrawsTheChargerOn() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        mac.smc.failWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 50)
+        mac.run(10, model: model)
+        #expect(!model.requested.adapterEnabled, "Plateau asked for the charger off")
+        #expect(!mac.chargerOff)
+        #expect(model.powerFlowChargerOn)
+    }
+
+    @Test func aConfirmedSwitchDrawsItOff() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 50)
+        #expect(!model.powerFlowChargerOn)
+    }
+}
