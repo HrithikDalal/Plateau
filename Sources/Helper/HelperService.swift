@@ -17,7 +17,7 @@ final class HelperService {
     /// until the holder's app goes quiet past the heartbeat timeout.
     private(set) var holder: UInt32?
     /// Runs `pmset <-b|-c|-a> lowpowermode <0|1>` and returns its exit status. Injected: tests never reach pmset.
-    private let setLowPowerMode: (Bool, PowerSourceScope?) throws -> Int32
+    private let setLowPowerMode: (Bool, PowerSourceScope) throws -> Int32
     private let sink: (String) -> Void
     /// The clock for holding back repeated log lines (tests set it).
     var clock: () -> Date = Date.init
@@ -46,7 +46,7 @@ final class HelperService {
     static let terminateRetries = 10, terminateRetryDelay: TimeInterval = 0.5 // about 5 s of launchd's 30 s
 
     init(controller: SMCController?, now: Date,
-         setLowPowerMode: @escaping (Bool, PowerSourceScope?) throws -> Int32,
+         setLowPowerMode: @escaping (Bool, PowerSourceScope) throws -> Int32,
          log: @escaping (String) -> Void = { _ in },
          otherController: @escaping () -> String? = { nil },
          pause: @escaping (TimeInterval) -> Void = { _ in },
@@ -215,7 +215,7 @@ final class HelperService {
     /// SIGTERM rollback) share one queue. So the daemon checks the request on that queue with
     /// `lowPowerModeGate`, runs `pmset` off it with a time limit, and builds the reply with
     /// `lowPowerModeReply`. `process` does all three in a row, for tests and anything without a queue.
-    enum LowPowerModeGate: Equatable { case refuse(String), run(Bool, PowerSourceScope?) }
+    enum LowPowerModeGate: Equatable { case refuse(String), run(Bool, PowerSourceScope) }
 
     func lowPowerModeGate(_ req: HelperRequest, uid: UInt32?, now: Date) -> LowPowerModeGate {
         if holder != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout { heartbeatLost() }
@@ -228,7 +228,9 @@ final class HelperService {
         guard controller.policy.lowPowerMode else { return .refuse("Low Power Mode changes are disabled in the write policy") }
         if isOtherUser { return .refuse(Self.otherUserInControl) }
         guard let on = req.lowPowerMode else { return .refuse("Missing value") }
-        return .run(on, req.lowPowerModeSource)
+        // Never every source at once (`pmset -a`): the other source's Energy Mode is the user's.
+        guard let scope = req.lowPowerModeSource else { return .refuse("Missing power source") }
+        return .run(on, scope)
     }
 
     // MARK: Energy Mode (High Power rules), in the same two halves

@@ -125,11 +125,13 @@ struct HelperLinkTests {
         #expect(link.stateToSend(dischargeState, now: t0 + 12) == dischargeState)
         #expect(link.stateToSend(dischargeState, now: t0 + 13) == nil, "sent once")
         #expect(link.stateToSend(dischargeState, now: t0 + 42) == dischargeState, "and again as the heartbeat")
-        // Not installed, or another protocol: nothing but status.
+        // Not installed: nothing but status. Another protocol: one reset (the only request it honours),
+        // then status.
         link.markNotInstalled()
         #expect(link.pollRequest(wanted: dischargeState, now: t0 + 50).command == .status)
         link.markIncompatible(1)
-        #expect(link.pollRequest(wanted: dischargeState, now: t0 + 55).command == .status)
+        #expect(link.pollRequest(wanted: dischargeState, now: t0 + 55).command == .reset)
+        #expect(link.pollRequest(wanted: dischargeState, now: t0 + 60).command == .status)
     }
 
     @Test func notInstalledResetsEverything() {
@@ -149,7 +151,7 @@ struct HelperServiceTests {
     let dir = tempDir()
 
     func make(_ smc: FakeSMC, policy: WritePolicy = WritePolicy(adapterControl: true), level: BatteryLevel = BatteryLevel(),
-              pmset: @escaping (Bool, PowerSourceScope?) throws -> Int32 = { _, _ in Issue.record("pmset must not run"); return 1 }) -> HelperService {
+              pmset: @escaping (Bool, PowerSourceScope) throws -> Int32 = { _, _ in Issue.record("pmset must not run"); return 1 }) -> HelperService {
         HelperService(controller: makeController(smc, policy: policy, level: level, dir: dir), now: t0, setLowPowerMode: pmset)
     }
 
@@ -172,7 +174,7 @@ struct HelperServiceTests {
         let s = make(smc)
         _ = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
         _ = s.process(HelperRequest(command: .status), now: t0 + 60)
-        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0 + 70)
+        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery), now: t0 + 70)
         _ = s.process(HelperRequest(command: .apply), now: t0 + 80)     // no state: refused
         #expect(s.watchdogTick(now: t0 + 95) == [.heartbeatLost])
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
@@ -224,17 +226,18 @@ struct HelperServiceTests {
     }
 
     /// macOS keeps Energy Mode per power source (here: High Power on the charger). A change is made only
-    /// for the source the app names; only a request without one (an older app) touches every source.
+    /// for the source the app names; a request without one is refused, never run for every source.
     @Test func lowPowerModeChangesOnlyTheNamedPowerSource() {
-        var got: [PowerSourceScope?] = []
+        var got: [PowerSourceScope] = []
         let s = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _, scope in got.append(scope); return 0 })
         _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery), now: t0)
         _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false, lowPowerModeSource: .charger), now: t0)
-        _ = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0)
-        #expect(got == [.battery, .charger, nil])
+        let noSource = s.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0)
+        #expect(!noSource.ok && noSource.error == "Missing power source")
+        #expect(got == [.battery, .charger])
         #expect(PowerSourceScope.pmsetArguments(lowPowerMode: true, scope: .battery) == ["-b", "lowpowermode", "1"])
         #expect(PowerSourceScope.pmsetArguments(lowPowerMode: false, scope: .charger) == ["-c", "lowpowermode", "0"])
-        #expect(PowerSourceScope.pmsetArguments(lowPowerMode: false, scope: nil) == ["-a", "lowpowermode", "0"])
+        #expect(PowerSourceScope.pmsetArguments(lowPowerMode: false, scope: .battery) == ["-b", "lowpowermode", "0"])
     }
 
     @Test func aRequestFromAnOlderAppWithoutASourceStillDecodes() throws {
@@ -246,14 +249,14 @@ struct HelperServiceTests {
     @Test func lowPowerModeGoesOnlyThroughTheInjectedRunnerAndOnlyWhenAllowed() {
         var calls: [Bool] = []
         let off = make(FakeSMC.thisMac(), policy: .disabled, pmset: { on, _ in calls.append(on); return 0 })
-        #expect(!off.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0).ok)
+        #expect(!off.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery), now: t0).ok)
         #expect(calls.isEmpty)
         let on = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { on, _ in calls.append(on); return 0 })
-        let r = on.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), now: t0)
+        let r = on.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery), now: t0)
         #expect(r.ok && r.policy?.lowPowerMode == true)
         #expect(calls == [true])
         let failing = make(FakeSMC.thisMac(), policy: WritePolicy(lowPowerMode: true), pmset: { _, _ in 1 })
-        #expect(failing.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false), now: t0).error == "pmset exited 1")
+        #expect(failing.process(HelperRequest(command: .setLowPowerMode, lowPowerMode: false, lowPowerModeSource: .charger), now: t0).error == "pmset exited 1")
     }
 
     @Test func secondUserCannotChangeWhatTheFirstUserHolds() {
@@ -423,6 +426,24 @@ struct HelperSocketTests {
         #expect(handled == 0)
     }
 
+    /// Architect r1 minor 3: a reset is the one request honoured from another version (it only moves
+    /// back to the Mac's defaults), so an app that no longer matches can release a held pause.
+    @Test func aResetFromAnotherProtocolVersionIsCarriedOut() throws {
+        var got: [HelperRequest.Command] = []
+        let server = try startServer { req, _ in got.append(req.command); return HelperResponse(ok: true) }
+        defer { server.stop() }
+        for body in [#"{"command":"reset"}"#,
+                     "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"reset\",\"state\":{\"newShape\":1}}"] {
+            let resp = try rawRequest(body)
+            #expect(resp.ok, "\(body)")
+            #expect(resp.error?.contains("Its reset was carried out") == true, "the reply still names the mismatch")
+        }
+        #expect(got == [.reset, .reset])
+        #expect(IncomingRequest.decode(Data(#"{"command":"reset"}"#.utf8)) == .resetFromOtherVersion(app: nil))
+        #expect(IncomingRequest.decode(Data("{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"apply\"}".utf8))
+                == .otherVersion(app: HelperIPC.protocolVersion + 1))
+    }
+
     /// A6, the app's side: a helper of another version shows as that, with every write off, even
     /// when its reply wouldn't decode as this version's response.
     @Test func anotherVersionsReplyMarksTheHelperIncompatible() throws {
@@ -566,7 +587,6 @@ final class FakeMac {
         }
         box.run = { [unowned self] on, scope in
             guard policy.lowPowerMode else { Issue.record("pmset must not run"); return 1 }
-            guard let scope else { Issue.record("the app always names a source"); return 1 }
             pmsetCalls.append(LowPowerChange(on, scope)); lowPower[scope] = on
             return 0
         }
@@ -627,7 +647,7 @@ extension FakeMac {
 }
 
 /// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
-final class PmsetBox { var run: ((Bool, PowerSourceScope?) -> Int32)? }
+final class PmsetBox { var run: ((Bool, PowerSourceScope) -> Int32)? }
 final class EnergyBox { var run: ((EnergyMode, PowerSourceScope) -> Int32)? }
 final class PowerBox { var run: ((@escaping (Result<Data, Error>) -> Void) -> Void)? }
 

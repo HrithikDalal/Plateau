@@ -26,6 +26,8 @@ public struct HelperLink: Equatable, Sendable {
     public static let notInstalledNote = "Helper not installed: all hardware writes disabled."
 
     public private(set) var connection: HelperConnection = .notInstalled
+    /// Whether the one reset for the current mismatch has gone (see `pollRequest`).
+    public private(set) var resetSentWhileIncompatible = false
     /// Something is known about the helper: it replied, failed, or isn't there. Until then `connection`
     /// is only the starting value, and isn't a state to compare later ones with.
     public private(set) var known = false
@@ -80,6 +82,12 @@ public struct HelperLink: Equatable, Sendable {
     /// on (a Stop, the end of a discharge): never switched off anew, never a pause released, nothing else.
     /// With nothing sent while connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
+        // Another protocol version: one reset, the only request a helper of another version honours, so
+        // a pause it holds for an app that no longer matches is released (architect r1 minor 3).
+        if case .incompatible = connection, !resetSentWhileIncompatible {
+            resetSentWhileIncompatible = true
+            return HelperRequest(command: .reset)
+        }
         guard case .error = connection, let wanted, var base = connectedState else { return HelperRequest(command: .status) }
         if wanted.adapterEnabled && !base.adapterEnabled {
             base.adapterEnabled = true
@@ -110,6 +118,7 @@ public struct HelperLink: Equatable, Sendable {
             return connection.label
         }
         connection = .connected
+        resetSentWhileIncompatible = false
         if let applied = r.applied {
             confirmedOff = !applied.adapterEnabled
             confirmedAt = now

@@ -135,13 +135,17 @@ final class HelperSocketServer: @unchecked Sendable {
         } else {
             UnixSocket.setTimeouts(fd, seconds: Self.readTimeoutSeconds)
             let data = UnixSocket.readMessage(fd, limit: Self.requestLimit, within: Double(Self.readTimeoutSeconds))
-            // The version first: a request from another version may not decode at all.
-            if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
-               env.protocolVersion != HelperIPC.protocolVersion {
-                response = HelperResponse(ok: false, error: ProtocolEnvelope.mismatchMessage(app: env.protocolVersion, helper: HelperIPC.protocolVersion))
-            } else if let req = try? JSONDecoder().decode(HelperRequest.self, from: data) {
+            switch IncomingRequest.decode(data) {
+            case .request(let req):
                 response = handle(req, uid)
-            } else {
+            case .resetFromOtherVersion(let app):
+                var r = handle(HelperRequest(command: .reset), uid)
+                r.error = [r.error, ProtocolEnvelope.mismatchMessage(app: app, helper: HelperIPC.protocolVersion) + " Its reset was carried out."]
+                    .compactMap { $0 }.joined(separator: " ")
+                response = r
+            case .otherVersion(let app):
+                response = HelperResponse(ok: false, error: ProtocolEnvelope.mismatchMessage(app: app, helper: HelperIPC.protocolVersion))
+            case .malformed:
                 response = HelperResponse(ok: false, error: "Malformed request")
             }
         }

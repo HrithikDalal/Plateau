@@ -106,7 +106,7 @@ final class HelperDaemon {
         }
     }
 
-    static func runPmset(_ on: Bool, _ scope: PowerSourceScope?) throws -> Int32 {
+    static func runPmset(_ on: Bool, _ scope: PowerSourceScope) throws -> Int32 {
         try TimedProcess.run("/usr/bin/pmset", PowerSourceScope.pmsetArguments(lowPowerMode: on, scope: scope), timeout: pmsetTimeout)
     }
 

@@ -163,6 +163,15 @@ final class AppModel {
     /// The conversation with the helper: what was sent, what it confirmed, its policy.
     private(set) var link = HelperLink()
     var helper: HelperConnection { link.connection }
+    /// Connected, or in error: a reply that timed out doesn't mean the helper isn't there (engineer r1
+    /// minor 2), so a hand-back still goes. Not when it's missing, nor when it speaks another version
+    /// (the link sends that one its reset).
+    var helperMayBeListening: Bool {
+        switch helper {
+        case .connected, .error: return true
+        case .notInstalled, .incompatible: return false
+        }
+    }
     var policy: WritePolicy { link.policy }
     var policyNote: String { link.policyNote }
     /// The result of the last action that didn't go as asked, shown in the popover and on every
@@ -238,7 +247,7 @@ final class AppModel {
             }
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
-            if simulation && launchMode == .normal && helper == .connected {
+            if simulation && launchMode == .normal && helperMayBeListening {
                 link.handBack()
                 helperSend(HelperRequest(command: .reset)) { _ in }
             }
@@ -405,7 +414,8 @@ final class AppModel {
     func shutdown() {
         persist()
         sleepControl.stop()   // releases any keep-awake assertion
-        guard launchMode == .normal, helper == .connected else { return }
+        guard launchMode == .normal else { return }
+        guard helperMayBeListening else { return }
         // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
         let final = AppliedState(allowCharging: settings.keepLimitWhenAppClosed ? requested.allowCharging : true,
                                  adapterEnabled: true, led: .system, holdOnDisconnect: settings.keepLimitWhenAppClosed)

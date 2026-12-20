@@ -55,16 +55,9 @@ public struct AppliedState: Codable, Equatable, Sendable {
 public enum PowerSourceScope: String, Codable, Sendable {
     case battery, charger
 
-    /// `pmset`'s arguments for this change. No scope (an app from before the field existed) means
-    /// every source, as before.
-    public static func pmsetArguments(lowPowerMode on: Bool, scope: PowerSourceScope?) -> [String] {
-        let flag: String
-        switch scope {
-        case .battery: flag = "-b"
-        case .charger: flag = "-c"
-        case nil: flag = "-a"
-        }
-        return [flag, "lowpowermode", on ? "1" : "0"]
+    /// `pmset`'s arguments for this change: one source, never `-a` (a request without a source is refused).
+    public static func pmsetArguments(lowPowerMode on: Bool, scope: PowerSourceScope) -> [String] {
+        [scope == .battery ? "-b" : "-c", "lowpowermode", on ? "1" : "0"]
     }
 }
 
@@ -141,6 +134,8 @@ public struct PowerSample: Codable, Equatable, Sendable {
 /// different version is recognised as that, whatever else about its shape has changed.
 public struct ProtocolEnvelope: Decodable, Sendable {
     public var protocolVersion: Int?
+    /// Read as plain text so a command this version doesn't know still decodes.
+    public var command: String?
 
     /// The helper's reply to a request from a different protocol version.
     public static func mismatchMessage(app: Int?, helper: Int) -> String {
@@ -183,5 +178,27 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
         self.helperBuild = helperBuild
         self.powerSample = powerSample
+    }
+}
+
+/// What the helper makes of a request's bytes, before anything is handled.
+public enum IncomingRequest: Equatable, Sendable {
+    case request(HelperRequest)
+    /// A `reset` from another protocol version (architect r1 minor 3). Honoured: it only moves back to
+    /// the Mac's defaults, and without it an app that no longer matches couldn't release a pause the
+    /// helper holds for it ("Keep limit when app is closed") until the helper was reinstalled.
+    case resetFromOtherVersion(app: Int?)
+    case otherVersion(app: Int?)
+    case malformed
+
+    public static func decode(_ data: Data) -> IncomingRequest {
+        // The version first: a request from another version may not decode at all.
+        if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
+           env.protocolVersion != HelperIPC.protocolVersion {
+            return env.command == HelperRequest.Command.reset.rawValue
+                ? .resetFromOtherVersion(app: env.protocolVersion) : .otherVersion(app: env.protocolVersion)
+        }
+        if let req = try? JSONDecoder().decode(HelperRequest.self, from: data) { return .request(req) }
+        return .malformed
     }
 }
