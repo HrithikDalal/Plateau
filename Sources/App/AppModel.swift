@@ -269,6 +269,14 @@ final class AppModel {
                 link.handBack()
                 helperSend(HelperRequest(command: .reset)) { _ in }
             }
+            // Leaving the simulator: its reading and what it asked for are not the real battery's.
+            // The next real reading decides; if there isn't one, the battery shows as unreadable.
+            if !simulation && !isLoading {
+                snapshot = nil
+                requested = .passthrough
+                chargerHeldOff = false
+                chargerReleasedSinceReading = false
+            }
             if !isLoading { tick() }
         }
     }
@@ -441,7 +449,8 @@ final class AppModel {
         guard launchMode == .normal, helper == .connected else { return }
         // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
         // Without a current reading there's no limit to keep: charging comes back (code r4 MAJOR (b)).
-        let keep = settings.keepLimitWhenAppClosed && snapshot != nil
+        // Nor from the simulator: its pause was taken from a pretend battery (code r5 MAJOR 1).
+        let keep = settings.keepLimitWhenAppClosed && !simulation && snapshot != nil
         let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
                                  adapterEnabled: true, led: .system, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)

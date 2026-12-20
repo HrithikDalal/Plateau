@@ -365,6 +365,16 @@ struct ReadingLostTests {
         #expect(model.readingLost && model.snapshot == nil)
         #expect(model.requested.mode != .discharging, "not the last mode")
         #expect(!model.chargerHeldOff)
+        #expect(model.displayMode != .discharging, "the menu bar's mode isn't the last one either")
+    }
+
+    /// Code r5 MAJOR 3: still true ten minutes later, after the helper's watchdog has acted.
+    @Test func itStaysThatWayAfterTheWatchdog() {
+        let (mac, model) = dropAfterADischarge()
+        mac.run(600, model: model)
+        #expect(model.readingLost && !model.chargerHeldOff)
+        #expect(model.displayMode != .discharging)
+        #expect(!mac.chargerOff, "the watchdog put the charger back")
     }
 
     @Test func everyActionSaysTheBatteryIsUnreadable() {
@@ -398,5 +408,53 @@ struct Round5UIMinorTests {
         #expect((model.lastActionMessage ?? "").count <= "Keep-awake links take 30, 60, 180, on or off: ".count + 60)
         #expect(AppModel.shortLink(URL(string: "plateau://topup")!) == "plateau://topup")
         withExtendedLifetime(mac) {}
+    }
+}
+
+@Suite("Review round 5: code")
+@MainActor
+struct ReviewRound5CodeTests {
+    /// MAJOR 1: quitting while simulating keeps nothing paused, even with "Keep the limit after quitting".
+    @Test func quittingWhileSimulatingKeepsNoPause() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
+        mac.level.percent = 40                      // the real battery wants charging
+        var states: [AppliedState] = []
+        var hooks = mac.hooks
+        let send = hooks.sendToHelper
+        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.settings.keepLimitWhenAppClosed = true
+        mac.run(10, model: model)
+        model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
+        model.simulation = true
+        mac.run(10, model: model)
+        #expect(!model.requested.allowCharging, "the simulator wants a pause")
+        states.removeAll()
+        model.shutdown()
+        #expect(states.last?.allowCharging == true, "nothing from the simulator is kept")
+        #expect(states.last?.holdOnDisconnect != true)
+    }
+
+    /// MAJOR 1: leaving the simulator, its reading doesn't stand in for the real battery's.
+    @Test func leavingTheSimulatorDropsItsReading() {
+        let mac = FakeMac()
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
+        model.simulation = true
+        mac.run(5, model: model)
+        #expect(model.snapshot != nil, "the simulator's reading")
+        readable = false
+        model.simulation = false
+        #expect(model.snapshot == nil, "the pretend reading is gone")
+        #expect(model.readingLost && model.requested.allowCharging)
+        readable = true
+        mac.run(5, model: model)
+        #expect(model.snapshot != nil && !model.readingLost)
     }
 }
