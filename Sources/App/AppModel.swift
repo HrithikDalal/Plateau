@@ -199,6 +199,12 @@ final class AppModel {
     /// High Power Mode rules (AppModel+EnergyMode.swift). Saved only when changed from the defaults.
     var energyModeRules = EnergyModeRules() { didSet { if energyModeRules != oldValue { save() } } }
     var energyModeEngine = EnergyModeRuleEngine()
+    /// Plateau set the charger's Energy Mode to High and hasn't put it back (saved: a relaunch while warm
+    /// must still put it back). See AppModel+EnergyMode.swift.
+    var energyModeSetHigh = false { didSet { if energyModeSetHigh != oldValue { save() } } }
+    /// A change the rules want that the helper hasn't confirmed yet, and when it was last sent.
+    var energyModePending: EnergyModeChange?
+    var energyModeLastAttempt = Date.distantPast
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
     var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
@@ -1454,6 +1460,9 @@ final class AppModel {
         /// Nil while at the defaults (so state saved before the rules existed, and state that never
         /// changed them, encode as before).
         var energyModeRules: EnergyModeRules?
+        /// True while Plateau has set the charger's Energy Mode to High; nil otherwise (so older state
+        /// and state that never used it encode as before).
+        var energyModeSetHigh: Bool?
         /// 1 from 2026-12-20. Absent in state saved before then.
         var schema: Int?
         static let currentSchema = 1
@@ -1498,6 +1507,7 @@ final class AppModel {
             notificationSettings = s.notificationSettings ?? NotificationSettings()
             notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
             energyModeRules = s.energyModeRules ?? EnergyModeRules()
+            energyModeSetHigh = s.energyModeSetHigh ?? false
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
             realHistory = h
@@ -1513,6 +1523,7 @@ final class AppModel {
                        lowPowerRules: lowPowerRules, lastReportedLimit: lastReportedLimit,
                        notificationSettings: notificationSettings, notificationPlanner: notificationPlanner,
                        energyModeRules: energyModeRules == EnergyModeRules() ? nil : energyModeRules,
+                       energyModeSetHigh: energyModeSetHigh ? true : nil,
                        schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
@@ -1571,6 +1582,7 @@ extension AppModel.Stored {
         notificationSettings = (try? c.decodeIfPresent(NotificationSettings.self, forKey: .notificationSettings)) ?? nil
         notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
         energyModeRules = (try? c.decodeIfPresent(EnergyModeRules.self, forKey: .energyModeRules)) ?? nil
+        energyModeSetHigh = (try? c.decodeIfPresent(Bool.self, forKey: .energyModeSetHigh)) ?? nil
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
     }
 }

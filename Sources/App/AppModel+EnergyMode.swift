@@ -12,14 +12,37 @@ extension AppModel {
     /// `powermode` for the charger on the same plug-in (both change the same macOS setting).
     var energyModeRulesActive: Bool { energyModeRules.enabled && canSwitchEnergyMode }
 
+    /// A change not confirmed by the helper is sent again at most this often.
+    static let energyModeRetryInterval: TimeInterval = 30
+
     /// One reading's worth of the rules. The first reading after they can act only records.
+    ///
+    /// Architect r1 M2: the rules fire on transitions, but the heat half must not be missed. So:
+    /// - while the helper can't be asked (link error, policy off), the engine is held, not reset, so a
+    ///   transition during an outage is acted on when it's back;
+    /// - a change is kept until the helper confirms it, and sent again every `energyModeRetryInterval`;
+    /// - High that Plateau set is put back to Automatic whenever the rules no longer want High (too warm,
+    ///   a weak charger) or are switched off, even with no transition (after a relaunch, say): it's saved.
     func stepEnergyModeRules(_ s: BatterySnapshot) {
-        guard canSwitchEnergyMode else { energyModeEngine = EnergyModeRuleEngine(); return }
+        guard canSwitchEnergyMode else { return }
+        let now = currentDate()
         let changes = energyModeEngine.step(energyModeRules, pluggedIn: effectivelyPluggedIn,
                                             adapterWatts: s.adapterRatedWatts, temperatureC: s.temperatureC)
-        guard !changes.isEmpty else { return }
+        var fresh = false
+        if let c = changes.last {
+            energyModePending = c
+            fresh = true
+        } else if energyModeSetHigh, energyModePending == nil,
+                  !energyModeRules.enabled || energyModeEngine.lastSituation == .chargerAutomatic {
+            energyModePending = EnergyModeChange(.automatic, .charger)
+            fresh = true
+        }
+        guard let pending = energyModePending,
+              fresh || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModeRetryInterval
+                || now < energyModeLastAttempt else { return }
+        energyModeLastAttempt = now
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { for c in changes { self?.setEnergyMode(c.mode, source: c.source) } }
+            MainActor.assumeIsolated { self?.sendEnergyMode(pending) }
         }
     }
 
@@ -29,13 +52,20 @@ extension AppModel {
             lastActionMessage = "Energy Mode changes are disabled (helper policy)."
             return
         }
-        helperSend(HelperRequest(command: .setEnergyMode, energyMode: mode, energyModeSource: source)) { [weak self] r in
+        sendEnergyMode(EnergyModeChange(mode, source))
+    }
+
+    private func sendEnergyMode(_ change: EnergyModeChange) {
+        helperSend(HelperRequest(command: .setEnergyMode, energyMode: change.mode, energyModeSource: change.source)) { [weak self] r in
+            guard let self else { return }
             switch r {
-            case .success(let resp) where !resp.ok:
-                self?.lastActionMessage = "Energy Mode wasn't changed: \(resp.error ?? "the helper refused")."
+            case .success(let resp) where resp.ok:
+                if self.energyModePending == change { self.energyModePending = nil }
+                if change.source == .charger { self.energyModeSetHigh = change.mode == .high }
+            case .success(let resp):
+                self.lastActionMessage = "Energy Mode wasn't changed: \(resp.error ?? "the helper refused"). Plateau tries again."
             case .failure:
-                self?.lastActionMessage = "Energy Mode wasn't changed: the helper didn't answer."
-            default: break
+                self.lastActionMessage = "Energy Mode wasn't changed: the helper didn't answer. Plateau tries again."
             }
         }
     }

@@ -538,6 +538,8 @@ final class FakeMac {
     /// Energy Mode per source as the fake pmset keeps it, and each change made (protocol 3).
     var energyMode: [PowerSourceScope: EnergyMode] = [.battery: .automatic, .charger: .high]
     var energyModeCalls: [EnergyModeChange] = []
+    /// The fake pmset's exit status for powermode (0: done; anything else: failed, nothing changed).
+    var energyModeExitStatus: Int32 = 0
 
     /// `unreadableAtStart`: SMC keys that can't be read while the helper starts (and probes).
     init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil,
@@ -552,7 +554,9 @@ final class FakeMac {
                                 setEnergyMode: { mode, scope in energy.run?(mode, scope) ?? 1 })
         energy.run = { [unowned self] mode, scope in
             guard policy.powerMode else { Issue.record("pmset powermode must not run"); return 1 }
-            energyModeCalls.append(EnergyModeChange(mode, scope)); energyMode[scope] = mode
+            energyModeCalls.append(EnergyModeChange(mode, scope))
+            guard energyModeExitStatus == 0 else { return energyModeExitStatus }
+            energyMode[scope] = mode
             return 0
         }
         power.run = { [unowned self] done in
