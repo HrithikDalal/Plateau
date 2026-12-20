@@ -35,6 +35,10 @@ public struct HelperLink: Equatable, Sendable {
     public private(set) var macOSLimitChanged = false
     /// The source tree the connected helper was built from (nil: not connected, or it didn't say).
     public private(set) var helperBuild: String?
+    /// The helper's own probe, from its last reply (nil: it didn't send one).
+    private var helperProbe: HardwareProbe?
+    /// The helper's probe while it's connected (architect 8), else nil.
+    public var probeFromHelper: HardwareProbe? { connection == .connected ? helperProbe : nil }
     private var lastSent: AppliedState?
     private var lastSentAt = Date.distantPast
     /// The helper's last reply said the charger is switched off, and when that reply came.
@@ -97,6 +101,7 @@ public struct HelperLink: Equatable, Sendable {
         policy = r.policy ?? .disabled
         if let note = r.policyNote { policyNote = note }
         helperBuild = r.helperBuild
+        if let p = r.probe { helperProbe = p }
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
         return r.ok ? nil : r.error
     }
@@ -120,6 +125,7 @@ public struct HelperLink: Equatable, Sendable {
         policyNote = "Helper version mismatch: all hardware writes disabled."
         lastSent = nil
         confirmedOff = false
+        helperProbe = nil
     }
 
     /// The socket isn't there at all: the helper is not installed (or not running).
@@ -130,6 +136,7 @@ public struct HelperLink: Equatable, Sendable {
         policyNote = Self.notInstalledNote
         lastSent = nil
         confirmedOff = false
+        helperProbe = nil
     }
 
     /// Whether Plateau has the charger switched off right now, as far as the helper last confirmed.

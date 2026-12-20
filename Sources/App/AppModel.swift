@@ -70,7 +70,14 @@ final class AppModel {
     }
     var tasks: [ScheduledTask] = []
     var taskLog: [ScheduleLogEntry] = []
-    var probe: HardwareProbe = .none
+    /// What the app's own read-only probe found (or the simulation's pretend Mac).
+    private var localProbe: HardwareProbe = .none
+    /// The probe Plateau goes by. Architect 8: in normal mode, while the helper is connected, its probe's
+    /// control mechanisms win (it runs as root and is what writes); the app's readings keep its own.
+    var probe: HardwareProbe {
+        get { launchMode == .normal ? localProbe.preferringControls(of: link.probeFromHelper) : localProbe }
+        set { localProbe = newValue }
+    }
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit?
     /// True while on battery, when `systemLimit` is an earlier report kept through macOS's silence. macOS doesn't
