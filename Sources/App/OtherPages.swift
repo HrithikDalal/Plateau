@@ -332,42 +332,13 @@ struct HardwarePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            PageSection(title: model.isPureSimulation ? "In the simulator" : "What works on this Mac") {
-                if model.isPureSimulation {
-                    Text("Features marked Simulated run against a pretend battery, so they say nothing about this Mac. Open Plateau normally to see its real status.")
-                        .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    legend
-                }
-                ForEach(model.features) { f in
-                    HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                        Text(Self.displayName[f.name] ?? f.name).font(TypeScale.heading).frame(width: 200, alignment: .leading)
-                        let simulated = model.isPureSimulation && (f.state == .works || f.state == .approximate)
-                        Group {
-                            if simulated {
-                                Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
-                            } else {
-                                Chip(text: f.title, color: Theme.color(f.state), symbol: Theme.symbol(f.state), dashed: Theme.isDashed(f.state))
-                            }
-                        }
-                        .frame(width: 180, alignment: .leading)
-                        if !simulated {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(f.detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                                if let tech = f.technical {
-                                    Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
+            ForEach(FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: Self.displayName)) { group in
+                PageSection(title: group.title) {
+                    groupHeader(group)
+                    ForEach(group.rows) { row in
+                        featureRow(row)
+                        Hairline()
                     }
-                    .padding(.vertical, Space.xs)
-                    .background {
-                        if DashboardNavigation.shared.highlightedFeature == f.name {
-                            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.plateau.opacity(0.12)).padding(.horizontal, -Space.s)
-                        }
-                    }
-                    .id(DashboardNavigation.rowID(f.name))
-                    Hairline()
                 }
             }
 
@@ -423,9 +394,58 @@ struct HardwarePage: View {
         }
     }
 
+    /// The state every row in the group shares, its meaning, and a key line they all have, said once.
+    private func groupHeader(_ group: FeatureGroup) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                if group.simulated {
+                    Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
+                } else {
+                    Chip(text: group.badge, color: Theme.color(group.state), symbol: Theme.symbol(group.state), dashed: Theme.isDashed(group.state))
+                }
+                Text(group.caption).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let tech = group.sharedTechnical {
+                Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.bottom, Space.xs)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Name on the left; on the right, a badge only where the row differs from its group, then its own
+    /// explanation and key line. Two columns, so the explanation gets the width.
+    private func featureRow(_ row: FeatureGroup.Row) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.l) {
+            Text(row.title).font(TypeScale.heading).frame(width: 220, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                if let badge = row.badge, let state = row.badgeState {
+                    Chip(text: badge, color: Theme.color(state), symbol: Theme.symbol(state), dashed: Theme.isDashed(state))
+                        .padding(.bottom, 2)
+                }
+                if let detail = row.detail {
+                    Text(detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                if let tech = row.technical {
+                    Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, Space.xs)
+        .background {
+            if DashboardNavigation.shared.highlightedFeature == row.name {
+                RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.plateau.opacity(0.12)).padding(.horizontal, -Space.s)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .id(DashboardNavigation.rowID(row.name))
+    }
+
     private func buildRow(_ title: String, _ value: String) -> some View {
         HStack(spacing: Space.m) {
-            Text(title).font(TypeScale.body).frame(width: 120, alignment: .leading)
+            Text(title).font(TypeScale.body).frame(width: 190, alignment: .leading)
             Text(value).font(TypeScale.code).textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
@@ -445,12 +465,6 @@ struct HardwarePage: View {
         "Hardware battery percentage": "Gauge reading",
     ]
 
-    private var legend: some View {
-        Text("Works, Approximate and Held by macOS mean it does its job here. No verified way here means Plateau has no documented, checked way to do it on this Mac, though other software may still manage it. Off until checked (dashed) means it might work here, but stays off until it has passed a check on this Mac and been allowed. Not implemented means Plateau doesn't do it yet.")
-            .font(TypeScale.footnote).foregroundStyle(Theme.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, Space.xs)
-    }
 }
 
 // MARK: - Settings
