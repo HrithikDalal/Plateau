@@ -507,3 +507,39 @@ struct ChargerReturnAskedTests {
         #expect(!model.chargerReturnAsked, "nothing left unconfirmed once replies arrive")
     }
 }
+
+@Suite("Review round 5: code minors")
+@MainActor
+struct ReviewRound5CodeMinorTests {
+    /// Minor 4: at a 20 s interval one failed read doesn't blank the readout.
+    @Test func oneFailedReadAtASlowIntervalKeepsTheReading() {
+        let mac = FakeMac()
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.updateInterval = 20
+        mac.run(40, every: 20, model: model)
+        readable = false
+        mac.run(20, every: 20, model: model)
+        #expect(model.snapshot != nil, "one missed read at 20 s")
+        mac.run(20, every: 20, model: model)
+        #expect(model.snapshot == nil, "two missed reads: dropped")
+    }
+
+    /// Minor 5: a Stop's bridge doesn't carry into the simulator.
+    @Test func theStopBridgeDoesntCarryIntoTheSimulator() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        _ = model.startDischarge(to: 50)
+        mac.run(5, model: model)
+        model.stopDischarge()
+        model.sim = SimulatedBattery(charge: 60, pluggedIn: false)
+        model.simulation = true
+        #expect(!model.effectivelyPluggedIn, "the pretend battery is unplugged")
+    }
+}
