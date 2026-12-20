@@ -168,9 +168,13 @@ extension BatterySnapshot {
 
     /// macOS's time to 100% is shown only where the battery is headed there (`toFullMeaningful`):
     /// under a lower limit it would promise a charge that stops early.
-    func timeDescription(toFullMeaningful: Bool) -> String? {
+    /// With the charger switched off by Plateau, macOS's time to empty is how long the battery would
+    /// last at this draw, not how long the discharge has left: said so.
+    func timeDescription(toFullMeaningful: Bool, chargerHeldOff: Bool = false) -> String? {
         if let m = minutesToFull, isPluggedIn, toFullMeaningful { return "\(formatDuration(m)) until 100%" }
-        if let m = minutesToEmpty, !isPluggedIn { return "\(formatDuration(m)) left" }
+        if let m = minutesToEmpty, !isPluggedIn {
+            return chargerHeldOff ? "Battery lasts \(formatDuration(m)) at this draw" : "\(formatDuration(m)) left"
+        }
         return nil
     }
 }

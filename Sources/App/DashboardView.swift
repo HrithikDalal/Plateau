@@ -184,7 +184,7 @@ struct OverviewPage: View {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Text("\(s.percent)%").font(TypeScale.display)
                                 Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff)).font(TypeScale.body).foregroundStyle(Theme.muted)
-                                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
+                                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerHeldOff) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: Space.s) {

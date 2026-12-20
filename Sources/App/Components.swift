@@ -150,6 +150,9 @@ private struct StrataFill: View {
                         LinearGradient(colors: [.white.opacity(0), .white.opacity(0.35), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
                             .frame(width: band)
                             .offset(x: -band + (geo.size.width + band) * p)
+                            // The full fill's size, so the clip below is the fill's capsule and the band
+                            // travels its whole length (clipped to the band's own width, it never moved).
+                            .frame(width: geo.size.width, height: h, alignment: .leading)
                     }
                     .clipShape(Capsule())
                     .allowsHitTesting(false)
@@ -821,6 +824,8 @@ struct KeepAwakeMenu: View {
             Text(control.status(now: model.snapshot?.timestamp ?? Date())).font(TypeScale.button)
         }
         .menuStyle(.borderlessButton)
+        // The ink version of plateau: the raw tint is under 4.5:1 for 12 pt text on the window grey.
+        .tint(Theme.ink(Theme.plateau))
         .fixedSize()
         .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "In the simulation nothing is held")
         .accessibilityLabel("Keep awake")

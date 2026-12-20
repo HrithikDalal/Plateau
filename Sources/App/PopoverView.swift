@@ -35,7 +35,7 @@ extension AppModel {
     func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
         Spoken.readout(percent: s.percent, state: isEnforced ? statusTitle : "Not enforced",
                        physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, compact: compact),
-                       time: s.timeDescription(toFullMeaningful: timeToFullMeaningful))
+                       time: s.timeDescription(toFullMeaningful: timeToFullMeaningful, chargerHeldOff: chargerHeldOff))
     }
 
     /// Plateau's colours are for what Plateau is doing; what merely happens is slate (charging stays meadow).
@@ -256,7 +256,7 @@ struct PopoverView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.percent)%").font(TypeScale.readout)
                 Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful) {
+                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerHeldOff) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
             }
