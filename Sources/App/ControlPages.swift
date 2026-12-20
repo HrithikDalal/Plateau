@@ -97,6 +97,8 @@ struct ChargeControlPage: View {
                                 .plateauButton(.secondary, tint: Theme.ochre)
                                 .disabled(why != nil)
                                 .help(why?.full ?? "Run from the battery to \(dischargeTarget)%")
+                                // Heard with hints off, as on the tiles (UI r4 m3); the caption is then hidden.
+                                .accessibilityValue(why?.short ?? "")
                         }
                     }
                 }
@@ -111,6 +113,7 @@ struct ChargeControlPage: View {
                             .plateauButton(.secondary, tint: Theme.meadow)
                             .disabled(why != nil)
                             .help(why?.full ?? "Charge to 100% once")
+                            .accessibilityValue(why?.short ?? "")
                     }
                 }
             }
@@ -271,5 +274,6 @@ private struct BlockerCaption: View {
     let text: String
     var body: some View {
         Text(text).font(TypeScale.footnote).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+            .accessibilityHidden(true)   // the button carries it as its value
     }
 }

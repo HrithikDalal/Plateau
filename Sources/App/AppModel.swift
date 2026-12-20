@@ -43,7 +43,16 @@ enum LaunchMode {
 final class AppModel {
     // MARK: Published state
     var snapshot: BatterySnapshot?
-    var requested: ControlOutput = .passthrough
+    var requested: ControlOutput = .passthrough {
+        didSet {
+            if requested.adapterEnabled { chargerOffAskedAt = nil }
+            else if oldValue.adapterEnabled { chargerOffAskedAt = currentDate() }
+        }
+    }
+    /// When Plateau last asked for the charger off; the "hasn't confirmed" notice waits
+    /// `chargerOffNoticeDelay` for the helper's reply, so an ordinary wait doesn't flash it (UI r4 m4).
+    private(set) var chargerOffAskedAt: Date?
+    static let chargerOffNoticeDelay: TimeInterval = 2
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
     var warnings: [String] { weakCharger.ratedWatts.map { [WeakChargerWatch.notice(watts: $0)] } ?? [] }
@@ -733,6 +742,12 @@ final class AppModel {
 
     static let batteryUnreadableNotice = "Battery status unreadable."
 
+    private var chargerOffOverdue: Bool {
+        guard let at = chargerOffAskedAt else { return true }
+        let now = currentDate()
+        return now < at || now.timeIntervalSince(at) >= Self.chargerOffNoticeDelay
+    }
+
     private func explainNow(_ out: ControlOutput) -> [String] {
         explain(out, probe: probe, policy: policy, helper: helper, macOSPauses: macOSPausesCharging(at: snapshot?.percent ?? 0))
     }
@@ -788,7 +803,7 @@ final class AppModel {
                 n.append("Discharge needs the helper, which isn't running.")
             } else if !policy.adapterControl {
                 n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
-            } else if !chargerHeldOff && effectivelyPluggedIn && !otherApps.otherAppRunning {
+            } else if !chargerHeldOff && effectivelyPluggedIn && !otherApps.otherAppRunning && chargerOffOverdue {
                 // Not while the other app runs: Plateau isn't asking then, and the other-app warning says so (UX r3 R3-2).
                 n.append("Plateau asked the helper to switch the charger off, and it hasn't confirmed that it did. Plateau keeps asking.")
             }
@@ -1532,16 +1547,17 @@ final class AppModel {
 
     /// What a `plateau://` link would do, in words, or nil when it changes nothing about charging
     /// (stop, keep awake) and so runs without asking.
-    /// `macOSLimitClamp`: set when macOS's Charge Limit takes the value (80–100%), so the question names
-    /// the limit that will really be set (UX r3 R3-4).
-    static func linkDescription(_ parts: [String], macOSLimitClamp: Bool = false) -> String? {
+    /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
+    /// will really be set (UX r3 R3-4, UI r4 m11). `byMacOS`: macOS's Charge Limit takes it.
+    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, byMacOS: Bool = false) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
         case "limit":
             return value.map { v in
-                let set = macOSLimitClamp ? min(100, max(80, v)) : v
-                return set == v ? "Set the charge limit to \(v)%"
-                    : "Set the charge limit to \(set)% (asked for \(v)%; macOS's Charge Limit goes from 80% to 100%)"
+                guard let range = limitRange, !range.contains(v) else { return "Set the charge limit to \(v)%" }
+                let set = min(range.upperBound, max(range.lowerBound, v))
+                let whose = byMacOS ? "macOS's Charge Limit" : "the limit"
+                return "Set the charge limit to \(set)% (asked for \(v)%; \(whose) goes from \(range.lowerBound)% to \(range.upperBound)%)"
             }
         case "discharge": return value.map { "Discharge the battery to \($0)%" }
         case "topup": return "Top up to 100%"
@@ -1595,7 +1611,9 @@ final class AppModel {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
-        if let what = Self.linkDescription(parts, macOSLimitClamp: canSetMacOSLimit), !confirmed(what) {
+        // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
+        if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
+        if let what = Self.linkDescription(parts, limitRange: limitInputRange, byMacOS: canSetMacOSLimit), !confirmed(what) {
             say("Link not followed: \(url.absoluteString)")
             return
         }

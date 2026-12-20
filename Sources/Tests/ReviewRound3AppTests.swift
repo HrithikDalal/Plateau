@@ -184,3 +184,48 @@ struct ReviewRound4AppTests {
         #expect(model.snapshot != nil)
     }
 }
+
+@Suite("Round 4 UI minors")
+@MainActor
+struct ReviewRound4MinorTests {
+    /// m4: a reply a moment late doesn't flash "hasn't confirmed"; one that stays missing still does.
+    @Test func theNoticeWaitsForAnOverdueReply() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        mac.smc.failWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
+        _ = model.startDischarge(to: 50)
+        #expect(!model.notices.contains { $0.contains("hasn't confirmed") }, "not at once")
+        mac.run(5, model: model)
+        #expect(model.notices.contains { $0.contains("hasn't confirmed") }, "but once it's overdue")
+    }
+
+    /// m11: Plateau's own limit range is named too, and a blocked limit isn't asked about first.
+    @Test func aLinkBelowPlateausRangeNamesTheLimitSet() throws {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.simulation = true
+        var asked: String?
+        model.confirmLink = { asked = $0; return true }
+        model.handle(url: try #require(URL(string: "plateau://limit/5")))
+        let low = model.limitInputRange.lowerBound
+        #expect(asked?.hasPrefix("Set the charge limit to \(low)% (asked for 5%") == true, "\(asked ?? "nil")")
+    }
+
+    @Test func aBlockedLimitLinkIsntAskedAbout() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        var asked = false
+        model.confirmLink = { _ in asked = true; return true }
+        model.handle(url: try #require(URL(string: "plateau://limit/90")))
+        #expect(!asked)
+        #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
+    }
+}
