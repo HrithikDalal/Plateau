@@ -546,6 +546,35 @@ the local branch `helper-next`.
   7. The selected sidebar row: off-screen renders draw it black (a known render gap); check the live
      window shows the accent colour with the white page icon readable.
 
+### Afternoon and evening 2026-12-20: review rounds 1–3 and their fixes (code only; fakes and renders)
+Four independent reviewers (app architect, Swift engineer, Apple designer, UI/UX and accessibility)
+read frozen copies of the code three times. Every MAJOR they flagged was fixed, with a test that fails
+when the fix is undone (mutation checks). Reports: `review-r2/` and `review-r3/` in the session
+scratchpad; round 1 is summarised in `docs/REVIEW-2026-12-20.md`.
+
+| Round | MAJORs flagged | What they were | Fixed in |
+|---|---|---|---|
+| 2 | 3 | the dashboard's mode banner scrolled out of view; the charger counted as off before the helper confirmed it; link-error retries could hold a pause past the helper's watchdog | `86a2990`, `694b2b7`, helper-next `8735185` |
+| 3 | 4 | Charge Control's Discharge drawn solid when it can't run; "Not enforced" for one reading after every discharge start; the power-flow diagram drew the charger from the request; with "Keep the limit after quitting" on, retries asked the helper to hold a pause after the app went | `054ed90`, `a91c59a`, `26eb1c9`, helper-next `dbd5544` |
+
+Also fixed (minors), app side on main: Discharge and Top up on Charge Control show why they can't run
+next to the button; the limit mark dims while the limit isn't holding; an unreadable battery is a solid
+warning; no discharge is queued behind the running other app, and no "Plateau keeps asking" under the
+other-app warning; a `plateau://limit/N` link names the limit that will really be set; no Stop discharge
+for a discharge that can't run. On helper-next: a late Stop past the retry bound is sent once; putting
+back a High Power Mode that Plateau set keeps a 5-minute retry after five failures; Energy Mode is read
+(`pmset -g custom`, read-only) and shown on Overview ("Energy Mode") and in Settings ("Energy Mode
+now"); the Settings rows are titled "Switch Low/High Power Mode automatically".
+
+Hand checks for these (simulation is enough unless noted):
+  8. Charge Control below the discharge target: Discharge is dashed with "At or below N%" beside it;
+     Top up on battery is dashed with "Plug in first".
+  9. Press Discharge (simulation): the chip reads "Discharging" at once, with no "hasn't confirmed"
+     notice.
+  10. Scroll any dashboard page: the Simulation banner stays pinned above it.
+  11. Popover with Automatic discharge running: the first tile reads "Stop discharge".
+  12. With the other app open (real battery): Discharge is dashed, "the other app is running".
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
@@ -604,6 +633,11 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
+**Current (2026-12-20 evening):** main `22a5e97`: 512 tests in 90 suites pass; helper-next `2192ec9`
+(main merged): 637 tests in 115 suites pass; strict concurrency 0 warnings for app and helper on both;
+every fix from review rounds 2 and 3 has a mutation check, all caught. The table below is the earlier
+baseline, kept for its history.
+
 All from `make all` at commit `16464bd` (the macOS-limit restore-wait fix; earlier rows' mutation
 counts are from `3549210`); nothing here touched root, the hardware or any setting.
 

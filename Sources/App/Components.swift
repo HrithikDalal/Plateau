@@ -393,6 +393,9 @@ struct ModeBanner: View {
     let message: String
     /// A link under the message, such as "See why in Hardware & Safety".
     var link: (title: String, action: () -> Void)? = nil
+    /// Plain words in the link's place, where the link would lead to the page already shown: the banner
+    /// keeps one height on every page, so pages don't jump under it (designer r3 minor 2).
+    var note: String? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(color))
@@ -407,6 +410,8 @@ struct ModeBanner: View {
                         .underline()   // UX r1 M10: reads as a link, like the footer's
                         .foregroundStyle(Theme.ink(color))
                         .padding(.top, 2)
+                } else if let note {
+                    Text(note).font(TypeScale.caption).foregroundStyle(Theme.ink(color)).padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)
@@ -575,8 +580,9 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
                 if let shown = disabled ? disabledCaption : caption {
-                    // A tile that opens its explanation says so with a chevron (UX r1 M10).
-                    (disabled && explains ? Text(shown) + Text(" ") + Text(Image(systemName: "chevron.forward")) : Text(shown))
+                    // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
+                    // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
+                    (disabled && explains ? Text(shown) + Text("\u{00A0}") + Text(Image(systemName: "chevron.forward")) : Text(shown))
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

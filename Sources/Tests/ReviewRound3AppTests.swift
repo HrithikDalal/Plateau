@@ -67,3 +67,65 @@ struct ReviewRound3AppTests {
         #expect(AppModel.linkDescription(["limit", "70"]) == "Set the charge limit to 70%", "Plateau's own limit takes 70")
     }
 }
+
+/// UX r3 R3-3: pressing a button twice for the same refusal still answers.
+@Suite("A repeated answer renews")
+@MainActor
+struct RepeatedAnswerTests {
+    @Test func theSameRefusalTwiceRenewsItsTimeAndCounts() {
+        let mac = FakeMac()
+        mac.cablePluggedIn = false
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.toggleTopUp()
+        let first = model.lastActionMessageAt
+        #expect(model.lastActionMessage?.hasPrefix("Top up didn't start") == true)
+        mac.run(60, model: model)
+        model.toggleTopUp()
+        #expect(model.actionMessageRepeats == 1)
+        #expect((model.lastActionMessageAt ?? .distantPast) > (first ?? .distantFuture), "the five minutes start again")
+    }
+
+    @Test func aMessageFromReadingsIsntCountedAsARepeat() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.lastActionMessage = "x"
+        model.lastActionMessage = "x"
+        #expect(model.actionMessageRepeats == 0)
+    }
+}
+
+/// UX r2 R2-1: a scheduled Low Power task is logged when the helper answers, not before.
+@Suite("Schedule: Low Power waits for the helper")
+@MainActor
+struct ScheduleLowPowerOutcomeTests {
+    func start(_ mac: FakeMac) -> AppModel {
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        return model
+    }
+
+    @Test func itSaysSentThenDone() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let model = start(mac)
+        mac.replyDelay = 2
+        var final: String?
+        #expect(model.perform(.lowPowerMode(true)) { final = $0 } == AppModel.sentToHelperOutcome)
+        #expect(final == nil, "not settled before the helper answers")
+        mac.run(5, model: model)
+        #expect(final == "Done")
+        #expect(mac.pmsetCalls.count == 1)
+    }
+
+    @Test func aHelperThatDoesntAnswerIsLoggedAsFailed() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let model = start(mac)
+        mac.replyDelay = 30                                  // past the client's timeout
+        var final: String?
+        _ = model.perform(.lowPowerMode(true)) { final = $0 }
+        mac.run(15, model: model)
+        #expect(final == "Failed: Low Power Mode wasn't changed: the helper didn't answer")
+    }
+}
