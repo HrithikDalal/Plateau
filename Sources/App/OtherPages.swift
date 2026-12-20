@@ -332,7 +332,7 @@ struct HardwarePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            ForEach(FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: Self.displayName)) { group in
+            ForEach(groups) { group in
                 PageSection(title: group.title) {
                     groupHeader(group)
                     ForEach(group.rows) { row in
@@ -340,6 +340,7 @@ struct HardwarePage: View {
                         Hairline()
                     }
                 }
+                .id(DashboardNavigation.groupID(group.id))
             }
 
             PageSection(title: "Helper and write permissions") {
@@ -392,6 +393,9 @@ struct HardwarePage: View {
                 }
             }
         }
+        .onChange(of: DashboardNavigation.shared.highlightedFeature, initial: true) { _, row in
+            if let row { voiceOverRow = row }
+        }
     }
 
     /// The state every row in the group shares, its meaning, and a key line they all have, said once.
@@ -416,6 +420,13 @@ struct HardwarePage: View {
 
     /// Name on the left; on the right, a badge only where the row differs from its group, then its own
     /// explanation and key line. Two columns, so the explanation gets the width.
+    private var groups: [FeatureGroup] {
+        FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: Self.displayName)
+    }
+
+    /// Where a greyed tile's click lands: VoiceOver moves to the row too (UX r1 M3).
+    @AccessibilityFocusState private var voiceOverRow: String?
+
     private func featureRow(_ row: FeatureGroup.Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             Text(row.title).font(TypeScale.heading).frame(width: 220, alignment: .leading)
@@ -440,6 +451,7 @@ struct HardwarePage: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityFocused($voiceOverRow, equals: row.name)
         .id(DashboardNavigation.rowID(row.name))
     }
 

@@ -116,11 +116,14 @@ final class DashboardNavigation {
     var page: DashboardPage = .overview
     /// A Hardware & Safety row to scroll to once the page shows; cleared after use.
     var focusFeature: String?
-    /// The row just scrolled to, tinted for a moment so the eye finds it.
+    /// The row just scrolled to, tinted so the eye finds it, until another row is asked for or the page
+    /// is left (UX r1 M3: two seconds was easy to miss).
     var highlightedFeature: String?
 
     /// The scroll id of a feature's row on Hardware & Safety.
     static func rowID(_ feature: String) -> String { "feature:" + feature }
+    /// The scroll id of a group on Hardware & Safety: its heading, where the reason its rows share is.
+    static func groupID(_ group: String) -> String { "group:" + group }
 }
 
 struct DashboardView: View {
@@ -146,7 +149,10 @@ struct DashboardView: View {
                     .navigationTitle(page.rawValue)
                     .onAppear { scrollToFocus(proxy) }
                     .onChange(of: nav.focusFeature) { scrollToFocus(proxy) }
-                    .onChange(of: page) { scrollToFocus(proxy) }
+                    .onChange(of: page) {
+                        if page != .hardware { nav.highlightedFeature = nil }
+                        scrollToFocus(proxy)
+                    }
             }
         }
         .frame(minWidth: 880, minHeight: 600)
@@ -155,17 +161,18 @@ struct DashboardView: View {
 }
 
 extension DashboardView {
-    /// Brings the requested Hardware & Safety row into view. Waits a moment so a window that has only
-    /// just opened is laid out first, then tints the row for two seconds.
+    /// Brings the requested Hardware & Safety row into view, from its group's heading, which holds the
+    /// reason the group's rows share. Waits a moment so a window that has only just opened is laid out
+    /// first, then tints the row (and Hardware & Safety moves VoiceOver to it).
     func scrollToFocus(_ proxy: ScrollViewProxy) {
         guard page == .hardware, let feature = nav.focusFeature else { return }
         nav.focusFeature = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(DashboardNavigation.rowID(feature), anchor: .top) }
+            let group = FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: HardwarePage.displayName)
+                .first { $0.rows.contains { $0.name == feature } }
+            let target = group.map { DashboardNavigation.groupID($0.id) } ?? DashboardNavigation.rowID(feature)
+            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .top) }
             nav.highlightedFeature = feature
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                if nav.highlightedFeature == feature { withAnimation { nav.highlightedFeature = nil } }
-            }
         }
     }
 }
