@@ -164,16 +164,35 @@ final class AppModel {
         didSet {
             guard lastActionMessage != oldValue else { return }
             lastActionMessageAt = lastActionMessage == nil ? nil : currentDate()
-            // The bar appears silently; VoiceOver hears it too (UX r1 M9). Not in tests.
-            if let m = lastActionMessage, hooks == nil {
-                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                     userInfo: [.announcement: m, .priority: NSAccessibilityPriorityLevel.high.rawValue])
-            }
+            if let m = lastActionMessage { announce(m) }
         }
     }
     private(set) var lastActionMessageAt: Date?
     static let actionMessageLifetime: TimeInterval = 300   // long enough to be seen on coming back to the Mac
     func dismissActionMessage() { lastActionMessage = nil }
+
+    /// The answer to something the user just did. Unlike setting `lastActionMessage`, a repeat of the
+    /// same words still counts: its time is renewed and VoiceOver hears it again, so pressing a button
+    /// twice never looks like nothing happened (UX r3 R3-3). Messages from readings, which repeat on
+    /// every tick, set `lastActionMessage` and are announced once.
+    func say(_ message: String) {
+        if lastActionMessage == message {
+            lastActionMessageAt = currentDate()
+            actionMessageRepeats += 1
+            announce(message)
+        } else {
+            lastActionMessage = message
+        }
+    }
+    /// Counts repeats, so a view can show that the same answer came again.
+    private(set) var actionMessageRepeats = 0
+
+    /// The bar appears silently; VoiceOver hears it too (UX r1 M9). Not in tests.
+    private func announce(_ m: String) {
+        guard hooks == nil else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: m, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     /// the other app, if found running (looked for about every 30 s in normal mode). While the other app
     /// runs, Plateau sends the helper nothing but "back to normal": both changing the charger would
     /// undo each other.
@@ -903,7 +922,7 @@ final class AppModel {
     private func sendMacOSLimit(_ value: Int, updateSetting: Bool, onlyIfUnchanged: Bool = false,
                                 completion: ((MacOSLimitSend) -> Void)? = nil) {
         if otherApps.otherAppRunning {
-            lastActionMessage = "macOS's Charge Limit wasn't changed: the other app is running, and it sets the same limit. Quit it first."
+            say("macOS's Charge Limit wasn't changed: the other app is running, and it sets the same limit. Quit it first.")
             completion?(.failed)
             return
         }
@@ -1128,7 +1147,7 @@ final class AppModel {
     /// A button that starts or stops Top up; a refusal is said where the result shows.
     func toggleTopUp() {
         if controller.topUpActive { stopTopUp(); return }
-        if let why = startTopUp() { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)." }
+        if let why = startTopUp() { say("Top up didn't start: \(why.lowercasedFirst).") }
     }
     /// Every reason calibration can't start right now, in plain words.
     var calibrationBlockers: [String] {
@@ -1295,7 +1314,7 @@ final class AppModel {
     }
 
     func startCalibration() {
-        if let why = calibrationBlocker { lastActionMessage = "Calibration didn't start: \(why.lowercasedFirst)."; return }
+        if let why = calibrationBlocker { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
         controller.startCalibration(now: currentDate(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
     }
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
@@ -1310,7 +1329,7 @@ final class AppModel {
 
     func pauseChargingNow() {
         guard let p = snapshot?.percent else { return }
-        if let why = limitChangeBlocked { lastActionMessage = why; return }
+        if let why = limitChangeBlocked { say(why); return }
         setLimit(max(ChargeSettings.limitRange.lowerBound, p))
     }
 
@@ -1326,7 +1345,7 @@ final class AppModel {
             tick(advanceSimulation: false); return
         }
         guard policy.lowPowerMode, helper == .connected else {
-            lastActionMessage = "Low Power Mode changes are disabled (helper policy)."
+            say("Low Power Mode changes are disabled (helper policy).")
             return
         }
         helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on, lowPowerModeSource: source)) { [weak self] r in
@@ -1519,7 +1538,7 @@ final class AppModel {
     /// Calibration from a button or the right-click menu: hours long and a full cycle of wear, so it's
     /// confirmed first. (A link asks its own question; a scheduled run was set up on purpose.)
     func startCalibrationAfterConfirming() {
-        if let why = calibrationBlocker { lastActionMessage = "Calibration didn't start: \(why.lowercasedFirst)."; return }
+        if let why = calibrationBlocker { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
         let yes: Bool
         if let confirmCalibration { yes = confirmCalibration() }
         else if hooks != nil { yes = false }                 // tests that don't answer get "no"
@@ -1552,19 +1571,19 @@ final class AppModel {
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
         if let what = Self.linkDescription(parts, macOSLimitClamp: canSetMacOSLimit), !confirmed(what) {
-            lastActionMessage = "Link not followed: \(url.absoluteString)"
+            say("Link not followed: \(url.absoluteString)")
             return
         }
         switch parts[0] {
         case "limit":
             // UX r1 M13: asked, then nothing changed, with no word. Say why instead.
-            if let why = limitChangeBlocked { lastActionMessage = why } else if let v = value { setLimit(v) }
+            if let why = limitChangeBlocked { say(why) } else if let v = value { setLimit(v) }
         // The same checks as the buttons: a link can't start what the button wouldn't.
         case "discharge":
             guard let v = value else { break }
-            if let why = startDischarge(to: v) { lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
+            if let why = startDischarge(to: v) { say("Discharge didn't start: \(why.lowercasedFirst).") }
         case "topup":
-            if let why = startTopUp() { lastActionMessage = "Top up didn't start: \(why.lowercasedFirst)." }
+            if let why = startTopUp() { say("Top up didn't start: \(why.lowercasedFirst).") }
         case "calibrate": startCalibration()
         case "pause": pauseChargingNow()
         case "stop": stopDischarge(); controller.stopTopUp(); stopCalibration()
@@ -1574,8 +1593,8 @@ final class AppModel {
             if arg == "off" { sleepControl.stop() }
             else if arg == "on" { sleepControl.start(.untilTurnedOff, now: currentDate()) }
             else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: currentDate()) }
-            else { lastActionMessage = "Keep-awake links take 30, 60, 180, on or off: \(url.absoluteString)" }
-        default: lastActionMessage = "Unknown link: \(url.absoluteString)"
+            else { say("Keep-awake links take 30, 60, 180, on or off: \(url.absoluteString)") }
+        default: say("Unknown link: \(url.absoluteString)")
         }
     }
 

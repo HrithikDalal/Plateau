@@ -81,6 +81,9 @@ struct PageShell: View {
     /// Off in the window, which pins the banner above the scrolling page instead (designer r2 MAJOR:
     /// scrolled out of view, pretend readings looked real).
     var showsModeBanner = true
+    /// Off in the window too: the answer to a button press is pinned under the banner, so it shows
+    /// however far down the button was (UX r3 R3-3).
+    var showsActionMessage = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -89,7 +92,7 @@ struct PageShell: View {
             WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             WarningBox(lines: model.warnings)
             NoticeBox(lines: model.notices)
-            ActionMessageBar()
+            if showsActionMessage { ActionMessageBar() }
             switch page {
             case .overview: OverviewPage()
             case .history: HistoryPage()
@@ -153,14 +156,19 @@ struct DashboardView: View {
                 GeometryReader { geo in
                     VStack(spacing: 0) {
                         // Pinned: the mode stays in view however far the page scrolls (designer r2 MAJOR).
-                        if ModeBannerView.isShown(model) {
-                            ModeBannerView(linksToHardware: page != .hardware)
-                                .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)
-                                .frame(maxWidth: 780, alignment: .leading)
-                                .frame(maxWidth: .infinity)   // centred, as the scroll view centres the page
+                        let banner = ModeBannerView.isShown(model)
+                        let message = model.lastActionMessage != nil
+                        if banner || message {
+                            VStack(alignment: .leading, spacing: Space.s) {
+                                if banner { ModeBannerView(linksToHardware: page != .hardware) }
+                                if message { ActionMessageBar() }
+                            }
+                            .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)
+                            .frame(maxWidth: 780, alignment: .leading)
+                            .frame(maxWidth: .infinity)   // centred, as the scroll view centres the page
                             Hairline()
                         }
-                        ScrollView { PageShell(page: page, showsModeBanner: false) }
+                        ScrollView { PageShell(page: page, showsModeBanner: false, showsActionMessage: false) }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }

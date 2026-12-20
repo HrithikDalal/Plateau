@@ -90,7 +90,7 @@ struct ChargeControlPage: View {
                             let why = model.dischargeBlocker(to: dischargeTarget)
                             if let why { BlockerCaption(text: why.short) }
                             Button("Discharge") {
-                                if let why = model.startDischarge(to: dischargeTarget) { model.lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
+                                if let why = model.startDischarge(to: dischargeTarget) { model.say("Discharge didn't start: \(why.lowercasedFirst).") }
                             }
                                 .plateauButton(.secondary, tint: Theme.ochre)
                                 .disabled(why != nil)

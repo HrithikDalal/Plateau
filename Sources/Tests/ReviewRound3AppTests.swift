@@ -67,3 +67,31 @@ struct ReviewRound3AppTests {
         #expect(AppModel.linkDescription(["limit", "70"]) == "Set the charge limit to 70%", "Plateau's own limit takes 70")
     }
 }
+
+/// UX r3 R3-3: pressing a button twice for the same refusal still answers.
+@Suite("A repeated answer renews")
+@MainActor
+struct RepeatedAnswerTests {
+    @Test func theSameRefusalTwiceRenewsItsTimeAndCounts() {
+        let mac = FakeMac()
+        mac.cablePluggedIn = false
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.toggleTopUp()
+        let first = model.lastActionMessageAt
+        #expect(model.lastActionMessage?.hasPrefix("Top up didn't start") == true)
+        mac.run(60, model: model)
+        model.toggleTopUp()
+        #expect(model.actionMessageRepeats == 1)
+        #expect((model.lastActionMessageAt ?? .distantPast) > (first ?? .distantFuture), "the five minutes start again")
+    }
+
+    @Test func aMessageFromReadingsIsntCountedAsARepeat() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.lastActionMessage = "x"
+        model.lastActionMessage = "x"
+        #expect(model.actionMessageRepeats == 0)
+    }
+}

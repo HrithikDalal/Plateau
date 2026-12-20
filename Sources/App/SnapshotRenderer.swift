@@ -205,6 +205,10 @@ enum SnapshotRenderer {
         model.sim = SimulatedBattery(charge: 78, pluggedIn: true, temperatureC: 31)
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window", to: url)
+        // The answer to a button press, pinned under the banner (UX r3 R3-3).
+        model.lastActionMessage = "Top up didn't start: plug in the charger first."
+        render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-message", to: url)
+        model.lastActionMessage = nil
         print("Rendered snapshots to \(url.path)")
     }
 
