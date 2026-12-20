@@ -26,6 +26,11 @@ extension AppModel {
     /// asked for isn't what happened when a write fails, the other app runs or the helper refuses (architect r3 M1).
     var powerFlowChargerOn: Bool { !chargerHeldOff }
 
+    /// Plateau has asked for the charger back on and the helper hasn't confirmed it yet: in a link error
+    /// that can last up to the watchdog's bound, with the charger perhaps already on. Shown as asked,
+    /// neither as switched off nor as on (code r5 MAJOR 2).
+    var chargerReturnAsked: Bool { chargerHeldOff && requested.adapterEnabled }
+
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
         guard let s = snapshot else { return true }

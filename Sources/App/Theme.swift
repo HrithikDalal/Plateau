@@ -158,7 +158,9 @@ enum Space {
 
 extension BatterySnapshot {
     /// - Parameter chargerHeldOff: Plateau has the charger switched off, so macOS may call it unplugged.
-    func physicalDescription(chargerHeldOff: Bool = false, compact: Bool = false) -> String {
+    /// - Parameter returnAsked: Plateau has asked for it back on, not yet confirmed.
+    func physicalDescription(chargerHeldOff: Bool = false, returnAsked: Bool = false, compact: Bool = false) -> String {
+        if chargerHeldOff && returnAsked { return compact ? "Charger asked back on" : "Charger asked back on, not confirmed yet" }
         if chargerHeldOff { return compact ? "Charger switched off by Plateau" : "Charger switched off by Plateau, running on battery" }
         if !isPluggedIn { return "On battery" }
         if amperageMA < -100 { return "Plugged in, drawing on the battery" }

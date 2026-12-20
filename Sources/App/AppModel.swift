@@ -309,6 +309,14 @@ final class AppModel {
                 link.handBack()
                 helperSend(HelperRequest(command: .reset)) { _ in }
             }
+            // Leaving the simulator: its reading and what it asked for are not the real battery's.
+            // The next real reading decides; if there isn't one, the battery shows as unreadable.
+            if !simulation && !isLoading {
+                snapshot = nil
+                requested = .passthrough
+                chargerHeldOff = false
+                chargerReleasedSinceReading = false
+            }
             if !isLoading { tick() }
         }
     }
@@ -481,7 +489,8 @@ final class AppModel {
         guard helperMayBeListening else { return }
         // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
         // Without a current reading there's no limit to keep: charging comes back (code r4 MAJOR (b)).
-        let keep = settings.keepLimitWhenAppClosed && snapshot != nil
+        // Nor from the simulator: its pause was taken from a pretend battery (code r5 MAJOR 1).
+        let keep = settings.keepLimitWhenAppClosed && !simulation && snapshot != nil
         let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
                                  adapterEnabled: true, led: .system, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
@@ -1679,9 +1688,15 @@ final class AppModel {
             if arg == "off" { sleepControl.stop() }
             else if arg == "on" { sleepControl.start(.untilTurnedOff, now: currentDate()) }
             else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: currentDate()) }
-            else { say("Keep-awake links take 30, 60, 180, on or off: \(url.absoluteString)") }
-        default: say("Unknown link: \(url.absoluteString)")
+            else { say("Keep-awake links take 30, 60, 180, on or off: \(Self.shortLink(url))") }
+        default: say("Unknown link: \(Self.shortLink(url))")
         }
+    }
+
+    /// A link as echoed in a message: at most 60 characters, so a long one can't fill the window (UI r5 minor 1).
+    nonisolated static func shortLink(_ url: URL, limit: Int = 60) -> String {
+        let text = url.absoluteString
+        return text.count <= limit ? text : String(text.prefix(limit - 1)) + "\u{2026}"
     }
 
     // MARK: Persistence

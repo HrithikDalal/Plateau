@@ -339,7 +339,7 @@ struct ActionMessageBar: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "info.circle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
                     .accessibilityHidden(true)
-                Text(message).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                Text(message).font(TypeScale.caption).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.dismissActionMessage() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
@@ -683,6 +683,8 @@ struct PowerFlowView: View {
     let adapterEnabled: Bool
     /// Plateau has the charger switched off: show it as switched off, not unplugged (macOS may say unplugged).
     var chargerHeldOff = false
+    /// Asked back on and not yet confirmed: shown as asked, not as switched off.
+    var returnAsked = false
     var compact = false
 
     private var batteryW: Double { snapshot.batteryPowerW }
@@ -694,7 +696,7 @@ struct PowerFlowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            node("powerplug.fill", "Charger", chargerHeldOff ? (compact ? "Off" : "Switched off") : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
+            node("powerplug.fill", "Charger", chargerHeldOff ? (returnAsked ? (compact ? "Asked on" : "Asked back on") : (compact ? "Off" : "Switched off")) : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
                  active: snapshot.isPluggedIn && adapterEnabled)
             // Neutral: power from the charger is just power. The battery leg's colour says charging or draining.
             flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.slate)
