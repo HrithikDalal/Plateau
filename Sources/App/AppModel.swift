@@ -1171,6 +1171,12 @@ final class AppModel {
         }
         return nil
     }
+    /// Why a discharge to `target` (Charge Control's own target) can't start now.
+    func dischargeBlocker(to target: Int) -> (full: String, short: String)? {
+        if let why = dischargeUnavailable { return why }
+        if let p = snapshot?.percent, p <= target { return ("Already at or below \(target)%", "At or below \(target)%") }
+        return nil
+    }
     var topUpBlocker: (full: String, short: String)? {
         if !canUse("Top Up") {
             // UX r1 M7: the reason follows the feature's state; "no verified way" only where that's true.

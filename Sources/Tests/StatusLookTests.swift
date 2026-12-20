@@ -59,3 +59,34 @@ struct StatusLookTests {
         #expect(model.gaugeFlow == .into)
     }
 }
+
+/// Designer r2 minor 9: the limit mark isn't solid while the battery charges above the limit.
+@Suite("Limit mark: dashed while charging above the limit")
+@MainActor
+struct LimitMarkTests {
+    func model(percent: Int, charging: Bool) -> (FakeMac, AppModel) {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        mac.level.percent = percent
+        mac.charging = charging
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(5, model: model)
+        return (mac, model)
+    }
+
+    @Test func chargingAboveTheLimitIsntDrawnAsHolding() {
+        let (mac, m) = model(percent: 85, charging: true)
+        #expect(m.isEnforced, "macOS holds the limit, so Plateau's mode stands")
+        #expect(!m.limitMarkHolds)
+        withExtendedLifetime(mac) {}
+    }
+
+    @Test func atTheLimitNotChargingIsHolding() {
+        let (mac, m) = model(percent: 80, charging: false)
+        #expect(m.limitMarkHolds)
+        withExtendedLifetime(mac) {}
+    }
+}

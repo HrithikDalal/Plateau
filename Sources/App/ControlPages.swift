@@ -85,11 +85,16 @@ struct ChargeControlPage: View {
                         if model.controller.manualDischargeTarget != nil {
                             Button("Stop discharge") { model.stopDischarge() }.plateauButton(.secondary, tint: Theme.ochre)
                         } else {
+                            // The same blockers as the popover's tile, with the reason beside the button, not
+                            // a silent dashed button (designer r2 minor 8, UX r1 M11).
+                            let why = model.dischargeBlocker(to: dischargeTarget)
+                            if let why { BlockerCaption(text: why.short) }
                             Button("Discharge") {
                                 if let why = model.startDischarge(to: dischargeTarget) { model.lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
                             }
-                                .plateauButton(.primary, tint: Theme.ochre)
-                                // Left enabled at or below the target (UX r1 M11): pressing it says why.
+                                .plateauButton(.secondary, tint: Theme.ochre)
+                                .disabled(why != nil)
+                                .help(why?.full ?? "Run from the battery to \(dischargeTarget)%")
                         }
                     }
                 }
@@ -97,8 +102,14 @@ struct ChargeControlPage: View {
                 SettingRow(title: "Top up", detail: model.canSetMacOSLimit
                            ? "Charge to 100% once, before a trip for example. Ends when you unplug. Plateau lifts macOS's Charge Limit to 100% for it and puts yours back after; not yet tried on this Mac."
                            : "Charge to 100% once, before a trip for example. Ends when you unplug.", feature: f("Top Up")) {
-                    Button(model.controller.topUpActive ? "Stop top up" : "Top up") { model.toggleTopUp() }
-                        .plateauButton(.secondary, tint: Theme.meadow)
+                    let why = model.controller.topUpActive ? nil : model.topUpBlocker
+                    HStack(spacing: Space.s) {
+                        if let why { BlockerCaption(text: why.short) }
+                        Button(model.controller.topUpActive ? "Stop top up" : "Top up") { model.toggleTopUp() }
+                            .plateauButton(.secondary, tint: Theme.meadow)
+                            .disabled(why != nil)
+                            .help(why?.full ?? "Charge to 100% once")
+                    }
                 }
             }
 
@@ -250,5 +261,13 @@ struct CalibrationPage: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Spoken.step(phase.rawValue + 1, of: CalibrationRun.Phase.allCases.count - 1, phase.title,
                                         state: state == 2 ? "done" : state == 1 ? "in progress" : nil))
+    }
+}
+
+/// The short reason beside a button that can't be used right now ("Plug in first").
+private struct BlockerCaption: View {
+    let text: String
+    var body: some View {
+        Text(text).font(TypeScale.footnote).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
     }
 }

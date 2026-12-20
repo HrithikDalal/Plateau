@@ -186,8 +186,10 @@ struct PopoverView: View {
                 }
             } else if !model.notices.isEmpty {
                 // No reading, and the model has said why (such as "Battery status unreadable."): say it,
-                // rather than "Reading the battery…" forever.
-                NoticeBox(lines: model.notices).reportsBlockBottom()
+                // rather than "Reading the battery…" forever. A present fault, so solid, not the dashed
+                // "can't do right now" (designer r2 minor 13).
+                WarningBox(lines: model.notices + ["Plateau keeps trying. If it lasts, restart the Mac."],
+                           color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)
             }
@@ -246,7 +248,7 @@ struct PopoverView: View {
             limitRow
             PlateauGauge(percent: s.percent, limit: model.limitInForce,
                          sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
-                         color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                         color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                          range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                 .frame(height: 52)
                 .padding(.top, Space.xs)

@@ -225,7 +225,7 @@ struct OverviewPage: View {
                                             + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
-                                     color: model.gaugeColor, enforced: model.isEnforced, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                                     color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
