@@ -7,15 +7,19 @@ struct MenuBarLabel: View {
         let text = model.menuBarStyle.text(for: model.snapshot, toFullMeaningful: model.timeToFullMeaningful)
         HStack(spacing: 3) {
             // The simulator's flask always shows, so pretend data is never mistaken for real.
-            if model.isPureSimulation || model.menuBarStyle.showsIcon(text: text) {
+            if model.readingLost {
+                // UI r5 M1: never the last mode's symbol over a reading that's gone.
+                Image(systemName: "exclamationmark.triangle")
+            } else if model.isPureSimulation || model.menuBarStyle.showsIcon(text: text) {
                 Image(systemName: model.isPureSimulation ? "flask" : model.statusSymbol)
             }
             if let text { Text(text).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Spoken.menuBar(percent: model.snapshot?.percent,
-                                           state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
-                                           simulated: model.isPureSimulation))
+        .accessibilityLabel(model.readingLost ? "Plateau, battery unreadable"
+                            : Spoken.menuBar(percent: model.snapshot?.percent,
+                                             state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
+                                             simulated: model.isPureSimulation))
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
     }
@@ -185,11 +189,10 @@ struct PopoverView: View {
                 ForEach(model.popoverLayout.visibleSections.filter { !(limitJoinsReadout && $0 == .limit) }, id: \.self) { section in
                     self.section(section, s).reportsBlockBottom()
                 }
-            } else if !model.notices.isEmpty {
-                // No reading, and the model has said why (such as "Battery status unreadable."): say it,
-                // rather than "Reading the battery…" forever. A present fault, so solid, not the dashed
-                // "can't do right now" (designer r2 minor 13).
-                WarningBox(lines: model.notices + ["Plateau keeps trying. If it lasts, restart the Mac."],
+            } else if model.batteryReadFailing {
+                // No reading, and the reads are failing: say so, rather than "Reading the battery…" forever.
+                // A present fault, so solid, not the dashed "can't do right now" (designer r2 minor 13).
+                WarningBox(lines: [AppModel.batteryUnreadableNotice, "Plateau keeps trying. If it lasts, restart the Mac."],
                            color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)

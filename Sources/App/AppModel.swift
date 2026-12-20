@@ -55,7 +55,14 @@ final class AppModel {
     static let chargerOffNoticeDelay: TimeInterval = 2
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
-    var warnings: [String] { weakCharger.ratedWatts.map { [WeakChargerWatch.notice(watts: $0)] } ?? [] }
+    var warnings: [String] {
+        (batteryReadFailing ? [Self.batteryUnreadableNotice] : []) + (weakCharger.ratedWatts.map { [WeakChargerWatch.notice(watts: $0)] } ?? [])
+    }
+    /// The last battery read failed (normal mode). Settable for screenshots.
+    var batteryReadFailing = false
+    /// Reads have failed long enough that no reading is shown (`staleReadingGrace`): every action and
+    /// the menu bar say so first, instead of reading "no reading" as "unplugged, nothing running".
+    private(set) var readingLost = false
     /// Another battery app found running: a real condition, shown solid above the notices (dashed
     /// notices are for what Plateau can't do here). Never in the simulator, which doesn't touch the Mac.
     var otherAppWarnings: [String] {
@@ -482,13 +489,25 @@ final class AppModel {
             s = sim.snapshot(at: now)
         } else {
             guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else {
-                notices = [Self.batteryUnreadableNotice]
+                // A present fault: a solid warning (`warnings`), not a dashed notice.
+                notices = []
+                batteryReadFailing = true
                 // UX r4 M4: an old reading isn't shown as live for long. Past the grace it's dropped, so the
                 // chip, gauge and menu bar stop saying "Discharging" while the helper's watchdog (no
                 // heartbeats are sent without a reading) puts the charger back to normal.
                 if let last = lastGoodRead, now.timeIntervalSince(last) >= Self.staleReadingGrace || now < last { snapshot = nil }
+                if snapshot == nil && !readingLost {
+                    // UI r5 M1/M2: nothing Plateau asked for stands without a reading, so nothing is shown
+                    // as running: not the last mode, not a charger held off.
+                    readingLost = true
+                    requested = .passthrough
+                    chargerHeldOff = false
+                    chargerReleasedSinceReading = false
+                }
                 return
             }
+            batteryReadFailing = false
+            readingLost = false
             lastGoodRead = now
             chargerReleasedSinceReading = false
             s = r
@@ -748,6 +767,7 @@ final class AppModel {
     }
 
     static let batteryUnreadableNotice = "Battery status unreadable."
+    static let readingLostReason = (full: "Plateau can't read the battery right now", short: "Battery unreadable")
 
     private var chargerOffOverdue: Bool {
         guard let at = chargerOffAskedAt else { return true }
@@ -763,7 +783,7 @@ final class AppModel {
     /// a discharge that has started isn't shown as "Not enforced" until the next reading (UX r3 R3-1).
     private func absorbHeldOffAfterReply() {
         // Not over "unreadable": that reading's notice stands until a reading succeeds.
-        guard !simulation, launchMode == .normal, snapshot != nil, notices != [Self.batteryUnreadableNotice] else { return }
+        guard !simulation, launchMode == .normal, snapshot != nil, !batteryReadFailing else { return }
         let wasHeldOff = chargerHeldOff
         chargerHeldOff = link.chargerHeldOff(now: currentDate())
         if wasHeldOff && !chargerHeldOff && snapshot?.isPluggedIn == false { chargerReleasedSinceReading = true }
@@ -1199,6 +1219,7 @@ final class AppModel {
     var calibrationBlockers: [String] {
         // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
         // wouldn't help.
+        if readingLost { return [Self.readingLostReason.full] }
         if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
         if !simulation && otherApps.otherAppRunning { return ["Quit the other app first: Plateau changes nothing while it runs"] }
         if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
@@ -1262,6 +1283,7 @@ final class AppModel {
     /// Why Discharge can't run on this Mac or right now, whatever the charge.
     private var dischargeUnavailable: (full: String, short: String)? {
         let name = "Discharge / automatic discharge"
+        if readingLost { return Self.readingLostReason }
         if !canUse(name) { return unavailableReason(name) }
         // UX r4 M1: not alongside a calibration, which would carry on regardless.
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
@@ -1288,6 +1310,7 @@ final class AppModel {
         return nil
     }
     var topUpBlocker: (full: String, short: String)? {
+        if readingLost { return Self.readingLostReason }
         if !canUse("Top Up") {
             // UX r1 M7: the reason follows the feature's state; "no verified way" only where that's true.
             switch feature("Top Up")?.state {
@@ -1354,7 +1377,9 @@ final class AppModel {
 
     /// Runs a quick action, unless it's one that can't run now.
     func run(_ action: QuickAction) {
-        guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason == nil else { return }
+        // A menu opened a moment ago can offer what's no longer possible: say why instead of nothing (UI r5 M2).
+        guard let item = quickItems.first(where: { $0.action == action }) else { say("That isn't possible right now."); return }
+        if let why = item.disabledReason { say(why); return }
         switch action {
         case .discharge: _ = startDischarge(to: limitInForce)
         case .stopDischarge: stopDischarge()
@@ -1389,6 +1414,12 @@ final class AppModel {
     /// as macOS reports it (not counting a charger Plateau has switched off as connected).
     /// `completion` gets the helper's answer: nil when it changed, else why not (a scheduled task logs it).
     func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, completion: ((String?) -> Void)? = nil) {
+        // Without a reading the power source in use isn't known (UI r5 M2).
+        if source == nil && !simulation && snapshot == nil {
+            say("Low Power Mode wasn't changed: Plateau can't read the battery, so it doesn't know which power source is in use.")
+            completion?("the battery can't be read")
+            return
+        }
         let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let source = source ?? inUse
         if simulation {

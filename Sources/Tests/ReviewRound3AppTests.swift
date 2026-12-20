@@ -337,3 +337,46 @@ struct OtherAppStartsDuringDischargeTests {
         #expect(!mac.chargerOff, "nothing restarts when the other app quits")
     }
 }
+
+/// UI r5 M1/M2: once a reading is dropped, nothing reads "no reading" as "unplugged, nothing running".
+@Suite("Reading lost")
+@MainActor
+struct ReadingLostTests {
+    func dropAfterADischarge() -> (FakeMac, AppModel) {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        mac.level.percent = 70
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 50)
+        mac.run(5, model: model)
+        #expect(model.chargerHeldOff)
+        readable = false
+        mac.run(20, model: model)
+        return (mac, model)
+    }
+
+    @Test func nothingIsShownAsRunning() {
+        let (_, model) = dropAfterADischarge()
+        #expect(model.readingLost && model.snapshot == nil)
+        #expect(model.requested.mode != .discharging, "not the last mode")
+        #expect(!model.chargerHeldOff)
+    }
+
+    @Test func everyActionSaysTheBatteryIsUnreadable() {
+        let (mac, model) = dropAfterADischarge()
+        #expect(model.dischargeBlocker?.short == "Battery unreadable")
+        #expect(model.topUpBlocker?.short == "Battery unreadable")
+        #expect(model.calibrationBlocker == AppModel.readingLostReason.full)
+        model.setLowPowerMode(true)
+        #expect(mac.pmsetCalls.isEmpty, "no source is guessed")
+        #expect(model.lastActionMessage?.contains("can't read the battery") == true)
+        model.dismissActionMessage()
+        model.run(.topUp)
+        #expect(model.lastActionMessage != nil, "the right-click menu's choice says why it did nothing")
+    }
+}

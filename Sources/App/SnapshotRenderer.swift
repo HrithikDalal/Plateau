@@ -86,8 +86,9 @@ enum SnapshotRenderer {
 
         // No reading at all (the battery can't be read): the popover says why instead of "Reading the battery…".
         model.snapshot = nil
-        model.notices = ["Battery status unreadable."]
+        model.batteryReadFailing = true
         render(PopoverView(), model: model, width: 348, name: "popover-unreadable", to: url)
+        model.batteryReadFailing = false
 
         model.sim = SimulatedBattery(charge: 93, pluggedIn: true, temperatureC: 31)
         model.controller = ChargeController()
@@ -209,6 +210,13 @@ enum SnapshotRenderer {
         model.lastActionMessage = "Top up didn't start: plug in the charger first."
         render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-message", to: url)
         model.lastActionMessage = nil
+        // Reads failing with no reading left: the solid warning is pinned (UI r5 M2).
+        let kept = model.snapshot
+        model.snapshot = nil
+        model.batteryReadFailing = true
+        render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-unreadable", to: url)
+        model.batteryReadFailing = false
+        model.snapshot = kept
         print("Rendered snapshots to \(url.path)")
     }
 

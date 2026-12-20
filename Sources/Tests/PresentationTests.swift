@@ -123,7 +123,8 @@ struct PresentationTests {
         model.start()
         mac.run(10, model: model)
         #expect(model.snapshot == nil)
-        #expect(model.notices == ["Battery status unreadable."], "the popover shows this in place of \"Reading the battery…\"")
+        #expect(model.batteryReadFailing && model.readingLost, "the popover shows a solid warning in place of \"Reading the battery…\"")
+        #expect(model.warnings.contains("Battery status unreadable."))
     }
 
     @Test func theLimitInputFollowsWhoSetsTheLimit() {

@@ -90,7 +90,8 @@ struct PageShell: View {
             PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
             if showsModeBanner { ModeBannerView(linksToHardware: page != .hardware) }
             WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
-            WarningBox(lines: model.warnings)
+            // In the window the unreadable warning is pinned above the page instead.
+            WarningBox(lines: showsActionMessage ? model.warnings : model.warnings.filter { $0 != AppModel.batteryUnreadableNotice })
             NoticeBox(lines: model.notices)
             if showsActionMessage { ActionMessageBar() }
             switch page {
@@ -158,9 +159,15 @@ struct DashboardView: View {
                         // Pinned: the mode stays in view however far the page scrolls (designer r2 MAJOR).
                         let banner = ModeBannerView.isShown(model)
                         let message = model.lastActionMessage != nil
-                        if banner || message {
+                        let unreadable = model.batteryReadFailing
+                        if banner || message || unreadable {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if banner { ModeBannerView(linksToHardware: page != .hardware) }
+                                // A present fault stays in view on every page (UI r5 M2).
+                                if unreadable {
+                                    WarningBox(lines: [AppModel.batteryUnreadableNotice, "Plateau keeps trying. If it lasts, restart the Mac."],
+                                               color: Theme.slate, symbol: "exclamationmark.triangle")
+                                }
                                 if message { ActionMessageBar() }
                             }
                             .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)
@@ -286,7 +293,8 @@ struct OverviewPage: View {
                     }
                 }
             }
-        } else {
+        } else if !model.batteryReadFailing {
+            // While reads fail, the pinned warning says so; no "Reading the battery…" under it.
             Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted)
         }
     }
