@@ -156,6 +156,18 @@ struct RetryPauseBoundTests {
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 110).command == .status, "once: it can't keep the watchdog away")
     }
 
+    @Test func aRetryNeverAsksTheHelperToHoldAfterTheAppGoes() {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(chargeInhibit: true)), now: t0)
+        let kept = AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true)
+        _ = link.stateToSend(kept, now: t0)
+        link.absorbFailure("timed out", notInstalled: false)
+        let retry = link.pollRequest(wanted: kept, now: t0 + 10)
+        #expect(retry.command == .apply && retry.state?.allowCharging == false, "the pause is repeated")
+        #expect(retry.state?.holdOnDisconnect == false, "but not kept past the watchdog")
+    }
+
     @Test func handingBackForgetsTheConnectedState() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)

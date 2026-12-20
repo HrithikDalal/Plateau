@@ -63,17 +63,19 @@ struct LateReplyTests {
     /// fed, so a discharge isn't ended by the helper's 90 s timeout. It ends on the app's side instead:
     /// the app's last confirmation of "charger off" expires after the same 90 s, macOS's "unplugged"
     /// then reads as a real unplug, the discharge stops, and the next retry switches the charger on.
-    @Test func aBlindDischargeEndsFromTheAppSideNotTheHelpersTimeout() {
+    /// Off the 5 s grid too (engineer r3 minor 1): 4, 7 and 20 s readings end it from the app side as well.
+    @Test(arguments: [5.0, 4.0, 7.0, 20.0])
+    func aBlindDischargeEndsFromTheAppSideNotTheHelpersTimeout(every step: TimeInterval) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
         let model = start(mac)
-        mac.run(20, model: model)
+        mac.run(20, every: step, model: model)
         #expect(model.startDischarge(to: 50) == nil)
         mac.run(5, model: model)
         mac.replyDelay = 5
-        mac.run(60, model: model)
+        mac.run(60, every: step, model: model)
         #expect(mac.chargerOff, "the retries keep the discharge going past the first failures")
-        mac.run(60, model: model)
+        mac.run(60, every: step, model: model)
         #expect(!mac.chargerOff, "about 90 s after the last reply heard, the app gives the charger back")
         #expect(model.controller.manualDischargeTarget == nil)
         #expect(!mac.watchdogActions.contains(.heartbeatLost))

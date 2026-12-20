@@ -108,6 +108,10 @@ public struct HelperLink: Equatable, Sendable {
             base.allowCharging = true
             connectedState = base
         }
+        // Engineer r3 MAJOR: a retry never asks the helper to keep the state after the app goes. The app
+        // hasn't quit, it can't be heard; with "Keep the limit after quitting" on, a held pause would
+        // otherwise outlast the retries, below the limit, for as long as the outage lasts.
+        base.holdOnDisconnect = false
         lastSent = base
         lastSentAt = now
         return HelperRequest(command: .apply, state: base)
