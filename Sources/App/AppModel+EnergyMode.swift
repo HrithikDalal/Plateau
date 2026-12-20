@@ -1,7 +1,7 @@
 import Foundation
 
 /// High Power Mode rules (EnergyModeRules, Core) wired to the helper's `setEnergyMode` (protocol 3).
-/// Only with the helper connected and its policy's `powerMode` on (off by default). No views yet.
+/// Only with the helper connected and its policy's `powerMode` on (off by default). Shown in Settings.
 extension AppModel {
     /// Energy Mode can be switched: the real battery, the helper connected, its policy allowing it.
     /// Never in the simulator, which has no Energy Mode of its own.
@@ -14,6 +14,9 @@ extension AppModel {
 
     /// A change not confirmed by the helper is sent again at most this often.
     static let energyModeRetryInterval: TimeInterval = 30
+    /// Tries before giving up until the situation changes (a pmset that always fails mustn't run as
+    /// root every 30 s for good: architect r2 minor 3, engineer r2 minor 4).
+    static let energyModeMaxTries = 5
 
     /// One reading's worth of the rules. The first reading after they can act only records.
     ///
@@ -29,10 +32,14 @@ extension AppModel {
         let changes = energyModeEngine.step(energyModeRules, pluggedIn: effectivelyPluggedIn,
                                             adapterWatts: s.adapterRatedWatts, temperatureC: s.temperatureC)
         var fresh = false
+        // Rules switched off: a High still waiting isn't wanted any more (the put-back below handles High
+        // already set).
+        if !energyModeRules.enabled, energyModePending?.mode == .high { energyModePending = nil }
         if let c = changes.last {
             energyModePending = c
+            energyModeFailures = 0   // a new situation: try again
             fresh = true
-        } else if energyModeSetHigh, energyModePending == nil,
+        } else if energyModeSetHigh, energyModePending == nil, energyModeFailures < Self.energyModeMaxTries,
                   !energyModeRules.enabled || energyModeEngine.lastSituation == .chargerAutomatic {
             energyModePending = EnergyModeChange(.automatic, .charger)
             fresh = true
@@ -66,15 +73,26 @@ extension AppModel {
             guard let self else { return }
             switch r {
             case .success(let resp) where resp.ok:
+                self.energyModeFailures = 0
                 if self.energyModePending == change { self.energyModePending = nil }
                 self.energyModeLastSwitched = change
                 self.energyModeLastSwitchedAt = self.currentDate()
                 if change.source == .charger { self.energyModeSetHigh = change.mode == .high }
             case .success(let resp):
-                self.lastActionMessage = "Energy Mode wasn't changed: \(resp.error ?? "the helper refused"). Plateau tries again."
+                self.energyModeFailed(change, why: resp.error ?? "the helper refused")
             case .failure:
-                self.lastActionMessage = "Energy Mode wasn't changed: the helper didn't answer. Plateau tries again."
+                self.energyModeFailed(change, why: "the helper didn't answer")
             }
+        }
+    }
+
+    private func energyModeFailed(_ change: EnergyModeChange, why: String) {
+        energyModeFailures += 1
+        if energyModeFailures >= Self.energyModeMaxTries {
+            if energyModePending == change { energyModePending = nil }
+            lastActionMessage = "Energy Mode wasn't changed after \(Self.energyModeMaxTries) tries: \(why). Plateau stops trying until you plug in, unplug or the temperature crosses the threshold."
+        } else {
+            lastActionMessage = "Energy Mode wasn't changed: \(why). Plateau tries again."
         }
     }
 }

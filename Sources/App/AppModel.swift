@@ -224,6 +224,8 @@ final class AppModel {
     var energyModeLastAttempt = Date.distantPast
     /// The last change the helper confirmed, and when: shown so a rule's action can be seen (UX r1 M6).
     var energyModeLastSwitched: EnergyModeChange?
+    /// Failed tries in a row; at `energyModeMaxTries` Plateau stops until the situation changes.
+    var energyModeFailures = 0
     var energyModeLastSwitchedAt: Date?
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.

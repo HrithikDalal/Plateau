@@ -121,4 +121,47 @@ struct EnergyModeRecoveryTests {
         await drainMain()
         #expect(mac.energyModeCalls.isEmpty, "the first reading only records; High set by hand stays")
     }
+
+    /// Architect r2 minor 3 / engineer r2 minor 4: a pmset that always fails isn't run for good.
+    @Test func aChangeThatAlwaysFailsIsGivenUpAfterFiveTries() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac)
+        await pluggedInHigh(mac, model)
+        let before = mac.energyModeCalls.count
+        mac.energyModeExitStatus = 1
+        mac.temperatureC = 43
+        for _ in 0..<6 { mac.run(30, model: model); await drainMain() }    // past the fifth try
+        #expect(model.lastActionMessage?.contains("stops trying") == true, "said once it gives up")
+        for _ in 0..<54 { mac.run(30, model: model); await drainMain() }   // 30 minutes in all
+        let tries = mac.energyModeCalls.count - before
+        #expect(tries == AppModel.energyModeMaxTries, "\(tries) pmset runs in 30 minutes")
+        // A new situation tries again.
+        mac.energyModeExitStatus = 0
+        mac.cablePluggedIn = false
+        mac.run(10, model: model); await drainMain()
+        mac.cablePluggedIn = true
+        mac.run(10, model: model); await drainMain()
+        #expect(mac.energyMode[.charger] == .automatic, "too warm: Automatic, once it works again")
+    }
+
+    @Test func aHighStillWaitingIsDroppedWhenTheRulesGoOff() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac)
+        mac.cablePluggedIn = false
+        mac.temperatureC = 31
+        model.energyModeRules.enabled = true
+        mac.run(10, model: model); await drainMain()
+        mac.energyModeExitStatus = 1                  // the High fails and waits
+        mac.cablePluggedIn = true
+        mac.adapterWatts = 140
+        mac.run(10, model: model); await drainMain()
+        #expect(model.energyModePending?.mode == .high)
+        model.energyModeRules.enabled = false
+        mac.energyModeExitStatus = 0
+        mac.run(120, model: model); await drainMain()
+        // macOS's own charger setting here is already High (the fake starts as this Mac does), so the
+        // check is what Plateau sent: the one High that failed, and nothing after the rules went off.
+        #expect(mac.energyModeCalls == [EnergyModeChange(.high, .charger)])
+        #expect(model.energyModePending == nil)
+    }
 }
