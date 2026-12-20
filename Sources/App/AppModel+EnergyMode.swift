@@ -17,6 +17,9 @@ extension AppModel {
     /// Tries before giving up until the situation changes (a pmset that always fails mustn't run as
     /// root every 30 s for good: architect r2 minor 3, engineer r2 minor 4).
     static let energyModeMaxTries = 5
+    /// After giving up, putting back a High that Plateau set is still tried this often: a High left on
+    /// with the battery warm, or with the rules off, mustn't stay for the session (architect r3 minor 2).
+    static let energyModePutBackSlowRetry: TimeInterval = 300
 
     /// One reading's worth of the rules. The first reading after they can act only records.
     ///
@@ -39,7 +42,9 @@ extension AppModel {
             energyModePending = c
             energyModeFailures = 0   // a new situation: try again
             fresh = true
-        } else if energyModeSetHigh, energyModePending == nil, energyModeFailures < Self.energyModeMaxTries,
+        } else if energyModeSetHigh, energyModePending == nil,
+                  energyModeFailures < Self.energyModeMaxTries
+                    || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModePutBackSlowRetry || now < energyModeLastAttempt,
                   !energyModeRules.enabled || energyModeEngine.lastSituation == .chargerAutomatic {
             energyModePending = EnergyModeChange(.automatic, .charger)
             fresh = true
@@ -139,6 +144,11 @@ extension AppModel {
         energyModeFailures += 1
         if energyModeFailures >= Self.energyModeMaxTries {
             if energyModePending == change { energyModePending = nil }
+            if change == EnergyModeChange(.automatic, .charger) && energyModeSetHigh {
+                let minutes = Int(Self.energyModePutBackSlowRetry / 60)
+                lastActionMessage = "High Power Mode wasn't put back to Automatic: \(why). Plateau tries again every \(minutes) minutes."
+                return
+            }
             lastActionMessage = "Energy Mode wasn't changed after \(Self.energyModeMaxTries) tries: \(why). Plateau stops trying until you plug in, unplug or the temperature crosses the threshold."
         } else {
             lastActionMessage = "Energy Mode wasn't changed: \(why). Plateau tries again."

@@ -91,13 +91,17 @@ public struct HelperLink: Equatable, Sendable {
             resetSentWhileIncompatible = true
             return HelperRequest(command: .reset)
         }
-        guard case .error = connection, let wanted, var base = connectedState,
-              // Engineer r2 MAJOR: each retry counts as contact, so repeating a state for good would keep
-              // the helper's watchdog from ever restoring the defaults. Past its timeout with no reply,
-              // only status polls go (they don't count), and the watchdog does what it's for.
-              now >= lastReplyAt, now.timeIntervalSince(lastReplyAt) <= HelperIPC.heartbeatTimeout
-        else { return HelperRequest(command: .status) }
-        if wanted.adapterEnabled && !base.adapterEnabled {
+        guard case .error = connection, let wanted, var base = connectedState else { return HelperRequest(command: .status) }
+        // The charger coming back on is decided before the bound below (architect r3 minor 1): a Stop
+        // pressed late in an outage goes at once, not when the helper's watchdog gets round to it. It is
+        // sent once (connectedState then has the charger on), so it can't keep the watchdog away for good.
+        let releasing = wanted.adapterEnabled && !base.adapterEnabled
+        // Engineer r2 MAJOR: each retry counts as contact, so repeating a state for good would keep
+        // the helper's watchdog from ever restoring the defaults. Past its timeout with no reply,
+        // only status polls go (they don't count), and the watchdog does what it's for.
+        let withinBound = now >= lastReplyAt && now.timeIntervalSince(lastReplyAt) <= HelperIPC.heartbeatTimeout
+        guard withinBound || releasing else { return HelperRequest(command: .status) }
+        if releasing {
             base.adapterEnabled = true
             // The pause came with the charger-off state (a discharge): it goes with it, or charging would
             // stay paused below the limit for as long as the retries last.

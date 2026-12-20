@@ -131,10 +131,11 @@ struct EnergyModeRecoveryTests {
         mac.energyModeExitStatus = 1
         mac.temperatureC = 43
         for _ in 0..<6 { mac.run(30, model: model); await drainMain() }    // past the fifth try
-        #expect(model.lastActionMessage?.contains("stops trying") == true, "said once it gives up")
+        #expect(model.lastActionMessage?.contains("tries again every 5 minutes") == true, "said once it slows down")
         for _ in 0..<54 { mac.run(30, model: model); await drainMain() }   // 30 minutes in all
         let tries = mac.energyModeCalls.count - before
-        #expect(tries == AppModel.energyModeMaxTries, "\(tries) pmset runs in 30 minutes")
+        // Five quick tries, then putting High back is tried every 5 minutes (architect r3 minor 2).
+        #expect(tries > AppModel.energyModeMaxTries && tries <= AppModel.energyModeMaxTries + 6, "\(tries) pmset runs in 30 minutes")
         // A new situation tries again.
         mac.energyModeExitStatus = 0
         mac.cablePluggedIn = false
@@ -142,6 +143,20 @@ struct EnergyModeRecoveryTests {
         mac.cablePluggedIn = true
         mac.run(10, model: model); await drainMain()
         #expect(mac.energyMode[.charger] == .automatic, "too warm: Automatic, once it works again")
+    }
+
+    @Test func aHighPlateauSetIsPutBackOnceItWorksAgainWithoutANewSituation() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac)
+        await pluggedInHigh(mac, model)
+        mac.energyModeExitStatus = 1
+        model.energyModeRules.enabled = false          // put back to Automatic, which fails
+        for _ in 0..<8 { mac.run(30, model: model); await drainMain() }
+        #expect(model.energyModeSetHigh, "still High: every try failed")
+        mac.energyModeExitStatus = 0                   // works again; no plug-in, no temperature change
+        for _ in 0..<12 { mac.run(30, model: model); await drainMain() }
+        #expect(mac.energyMode[.charger] == .automatic, "put back within the slow retry")
+        #expect(!model.energyModeSetHigh)
     }
 
     @Test func aHighStillWaitingIsDroppedWhenTheRulesGoOff() async {

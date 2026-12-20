@@ -142,6 +142,20 @@ struct RetryPauseBoundTests {
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 135).command == .apply, "a new reply starts the window again")
     }
 
+    @Test func aStopLateInAnOutageIsSentAtOnceAndOnlyOnce() {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
+        _ = link.stateToSend(AppliedState(allowCharging: false, adapterEnabled: false), now: t0)   // a discharge
+        link.absorbFailure("timed out", notInstalled: false)
+        let stillDischarging = AppliedState(allowCharging: false, adapterEnabled: false)
+        #expect(link.pollRequest(wanted: stillDischarging, now: t0 + 105).command == .status, "past the bound: nothing held")
+        let release = link.pollRequest(wanted: AppliedState(), now: t0 + 105)
+        #expect(release.command == .apply, "the Stop goes at once, not with the watchdog")
+        #expect(release.state?.adapterEnabled == true && release.state?.allowCharging == true)
+        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 110).command == .status, "once: it can't keep the watchdog away")
+    }
+
     @Test func handingBackForgetsTheConnectedState() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
