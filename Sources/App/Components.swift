@@ -683,6 +683,8 @@ struct PowerFlowView: View {
     let adapterEnabled: Bool
     /// Plateau has the charger switched off: show it as switched off, not unplugged (macOS may say unplugged).
     var chargerHeldOff = false
+    /// Asked back on and not yet confirmed: shown as asked, not as switched off.
+    var returnAsked = false
     var compact = false
 
     private var batteryW: Double { snapshot.batteryPowerW }
@@ -694,7 +696,7 @@ struct PowerFlowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            node("powerplug.fill", "Charger", chargerHeldOff ? (compact ? "Off" : "Switched off") : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
+            node("powerplug.fill", "Charger", chargerHeldOff ? (returnAsked ? (compact ? "Asked on" : "Asked back on") : (compact ? "Off" : "Switched off")) : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
                  active: snapshot.isPluggedIn && adapterEnabled)
             // Neutral: power from the charger is just power. The battery leg's colour says charging or draining.
             flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.slate)

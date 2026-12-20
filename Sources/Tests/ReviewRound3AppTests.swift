@@ -458,3 +458,27 @@ struct ReviewRound5CodeTests {
         #expect(model.snapshot != nil && !model.readingLost)
     }
 }
+
+@Suite("Review round 5: code, MAJOR 2")
+@MainActor
+struct ChargerReturnAskedTests {
+    /// Replies lost during an automatic discharge: the app asks for the charger back at once and, until
+    /// the helper confirms, says so instead of "switched off".
+    @Test func aReturnNotYetConfirmedIsShownAsAsked() {
+        let mac = FakeMac()
+        mac.level.percent = 95
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(mac.chargerOff && model.chargerHeldOff && !model.chargerReturnAsked)
+        mac.replyDelay = 30                        // replies lost; the helper still acts
+        mac.run(40, model: model)
+        #expect(model.requested.adapterEnabled, "the app asks for the charger back")
+        #expect(model.chargerHeldOff, "on this branch the release isn't confirmed during the link error")
+        #expect(model.chargerReturnAsked, "so it's shown as asked, not as switched off")
+        mac.replyDelay = 0
+        mac.run(150, model: model)
+        #expect(!model.chargerReturnAsked, "nothing left unconfirmed once replies arrive")
+    }
+}

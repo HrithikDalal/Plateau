@@ -38,7 +38,7 @@ extension AppModel {
     /// The readout and its status chip as one sentence for VoiceOver.
     func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
         Spoken.readout(percent: s.percent, state: isEnforced ? statusTitle : "Not enforced",
-                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, compact: compact),
+                       physical: s.physicalDescription(chargerHeldOff: chargerHeldOff, returnAsked: chargerReturnAsked, compact: compact),
                        time: s.timeDescription(toFullMeaningful: timeToFullMeaningful, chargerHeldOff: chargerHeldOff))
     }
 
@@ -215,7 +215,7 @@ struct PopoverView: View {
             keepAwakeRow
         case .powerFlow:
             Surface(padding: Space.m) {
-                PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff, compact: true)
+                PowerFlowView(snapshot: s, adapterEnabled: model.powerFlowChargerOn, chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked, compact: true)
             }
         case .stats:
             stats(s)
@@ -267,7 +267,7 @@ struct PopoverView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(s.percent)%").font(TypeScale.readout)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                Text(s.physicalDescription(chargerHeldOff: model.chargerHeldOff, returnAsked: model.chargerReturnAsked, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerHeldOff) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
