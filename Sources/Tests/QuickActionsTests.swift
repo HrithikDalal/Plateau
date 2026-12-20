@@ -243,6 +243,21 @@ struct PauseChargingTests {
         #expect(model.lastActionMessage?.hasPrefix("The limit wasn't changed") == true)
     }
 
+    /// UX r1 M13: a limit link asked, then nothing changed, with no word.
+    @Test func aLimitLinkWhereMacOSHoldsTheLimitSaysWhy() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.confirmLink = { _ in true }
+        let before = model.settings.chargeLimit
+        model.handle(url: try #require(URL(string: "plateau://limit/70")))
+        #expect(model.settings.chargeLimit == before)
+        #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
+    }
+
     @Test func inTheSimulatorItSetsTheLimit() {
         let mac = FakeMac()
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)

@@ -92,12 +92,13 @@ $(BUILD)/com.plateau.helper: FORCE $(BUILDINFO) $(CORE) $(HARDWARE) $(HELPER) $(
 
 helper: $(BUILD)/com.plateau.helper
 
-app: $(BUILD)/Plateau Resources/Info.plist Resources/Plateau.icns
+app: $(BUILD)/Plateau Resources/Info.plist Resources/Plateau.icns docs/SAFETY.md
 	rm -rf $(APP_BUNDLE)
 	mkdir -p $(APP_BUNDLE)/Contents/MacOS $(APP_BUNDLE)/Contents/Resources
 	cp $(BUILD)/Plateau $(APP_BUNDLE)/Contents/MacOS/Plateau
 	cp Resources/Info.plist $(APP_BUNDLE)/Contents/Info.plist
 	cp Resources/Plateau.icns $(APP_BUNDLE)/Contents/Resources/Plateau.icns
+	cp docs/SAFETY.md $(APP_BUNDLE)/Contents/Resources/SAFETY.md
 	codesign --force --sign - $(APP_BUNDLE)
 	@echo "Built $(APP_BUNDLE)"
 

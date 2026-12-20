@@ -290,8 +290,8 @@ struct ShortcutsPage: View {
     }
 }
 
-/// One popover section in Settings: shown or hidden, and dragged by its handle to a new place.
-/// VoiceOver and the keyboard get Move up and Move down as actions instead.
+/// One popover section in Settings: shown or hidden, and dragged by its handle to a new place, or moved
+/// with its up and down buttons (the keyboard's way, UX r1 M8), its right-click menu, or VoiceOver's actions.
 private struct PopoverSectionRow: View {
     @Environment(AppModel.self) private var model
     let entry: PopoverLayout.Entry
@@ -306,6 +306,8 @@ private struct PopoverSectionRow: View {
             Text(entry.section.title).font(TypeScale.body)
                 .foregroundStyle(entry.visible ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
             Spacer()
+            moveButton(up: true).opacity(isFirst ? 0 : 1).disabled(isFirst)
+            moveButton(up: false).opacity(isLast ? 0 : 1).disabled(isLast)
             Toggle("Show \(entry.section.title)", isOn: Binding(get: { entry.visible },
                                                                set: { model.popoverLayout.setVisible(entry.section, $0) }))
                 .labelsHidden()
@@ -322,8 +324,28 @@ private struct PopoverSectionRow: View {
             guard let raw = items.first, let dragged = PopoverLayout.Section(rawValue: raw) else { return false }
             return model.popoverLayout.move(dragged, onto: entry.section)
         } isTargeted: { targeted = $0 }
+        .contextMenu {
+            Button("Move Up") { model.popoverLayout.move(entry.section, by: -1) }.disabled(isFirst)
+            Button("Move Down") { model.popoverLayout.move(entry.section, by: 1) }.disabled(isLast)
+        }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(entry.section.title)
         .accessibilityAction(named: "Move up") { model.popoverLayout.move(entry.section, by: -1) }
         .accessibilityAction(named: "Move down") { model.popoverLayout.move(entry.section, by: 1) }
+    }
+
+    private var index: Int { model.popoverLayout.entries.firstIndex { $0.section == entry.section } ?? 0 }
+    private var isFirst: Bool { index == 0 }
+    private var isLast: Bool { index == model.popoverLayout.entries.count - 1 }
+
+    private func moveButton(up: Bool) -> some View {
+        Button { model.popoverLayout.move(entry.section, by: up ? -1 : 1) } label: {
+            Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(up ? "Move up" : "Move down")
+        .accessibilityLabel(up ? "Move \(entry.section.title) up" : "Move \(entry.section.title) down")
     }
 }

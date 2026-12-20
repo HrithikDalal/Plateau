@@ -89,7 +89,7 @@ struct ChargeControlPage: View {
                                 if let why = model.startDischarge(to: dischargeTarget) { model.lastActionMessage = "Discharge didn't start: \(why.lowercasedFirst)." }
                             }
                                 .plateauButton(.primary, tint: Theme.ochre)
-                                .disabled((model.snapshot?.percent ?? 0) <= dischargeTarget)
+                                // Left enabled at or below the target (UX r1 M11): pressing it says why.
                         }
                     }
                 }
