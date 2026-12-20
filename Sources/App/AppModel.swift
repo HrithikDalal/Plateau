@@ -180,6 +180,8 @@ final class AppModel {
     private var lastOtherAppsScan = Date.distantPast
     /// Power by component through the helper (AppModel+Power.swift).
     var powerBreakdown = PowerBreakdownState()
+    /// Why the helper's last reply to an instruction didn't switch the charger off, if it didn't.
+    var chargerOffRefusal: String?
     /// The charger is switched off by Plateau right now: confirmed by the helper's applied state (or the
     /// simulator's), not merely requested. While true, macOS may report the charger as unplugged.
     var chargerHeldOff = false
@@ -353,6 +355,8 @@ final class AppModel {
     var isEnforced: Bool {
         let chargerOffWorks = canUse("Discharge / automatic discharge")
         if !requested.adapterEnabled && !chargerOffWorks { return false }
+        // The helper answered but didn't switch the charger off (architect r1 M1): not happening.
+        if !requested.adapterEnabled && helper == .connected && chargerOffRefusal != nil { return false }
         // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
         let chargerHeldOffByRequest = !requested.adapterEnabled && chargerOffWorks
         if !requested.allowCharging && !chargerHeldOffByRequest && !canPauseCharging
@@ -665,9 +669,21 @@ final class AppModel {
                 n.append("Discharge needs the helper, which isn't running.")
             } else if !policy.adapterControl {
                 n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
+            } else if let why = chargerOffRefusal {
+                n.append("The helper didn't switch the charger off: \(why). It keeps the charger on and Plateau asks again.")
             }
         }
         return n
+    }
+
+    /// The helper's reason for not switching the charger off, from a reply's `refused` list: the words in
+    /// brackets after "disable adapter", or after "every change" (another app in control). Nil if none.
+    static func chargerOffRefusal(in refused: [String]) -> String? {
+        guard let entry = refused.first(where: { $0.hasPrefix("disable adapter") || $0.hasPrefix("every change") }) else { return nil }
+        if let open = entry.firstIndex(of: "("), let close = entry.lastIndex(of: ")"), open < close {
+            return String(entry[entry.index(after: open)..<close])
+        }
+        return entry
     }
 
     private func scanOtherApps(now: Date) {
@@ -692,6 +708,8 @@ final class AppModel {
         switch result {
         case .success(let r):
             if let error = link.absorb(r, now: currentDate()) { lastActionMessage = error }
+            // Only replies to an instruction carry `refused` (empty when nothing was refused).
+            if let refused = r.refused { chargerOffRefusal = Self.chargerOffRefusal(in: refused) }
         case .failure(let e):
             absorbFailure(e)
         }
