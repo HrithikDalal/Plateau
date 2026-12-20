@@ -82,17 +82,6 @@ public struct PopoverLayout: Equatable, Sendable {
         entries.insert(e, at: i + offset)
     }
 
-    /// Moves a section to another's place (a drop on that row): dragged down, it lands after it; dragged
-    /// up, before it. True if anything moved.
-    @discardableResult
-    public mutating func move(_ s: Section, onto target: Section) -> Bool {
-        guard s != target, let from = entries.firstIndex(where: { $0.section == s }),
-              let to = entries.firstIndex(where: { $0.section == target }) else { return false }
-        let e = entries.remove(at: from)
-        entries.insert(e, at: to)
-        return true
-    }
-
     public mutating func apply(_ preset: Preset) { entries = Self.entries(for: preset) }
 }
 
