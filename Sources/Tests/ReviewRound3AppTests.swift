@@ -380,3 +380,23 @@ struct ReadingLostTests {
         #expect(model.lastActionMessage != nil, "the right-click menu's choice says why it did nothing")
     }
 }
+
+@Suite("Round 5 UI minors")
+@MainActor
+struct Round5UIMinorTests {
+    @Test func aLongUnknownLinkIsShortenedInTheMessage() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        let long = "plateau://" + String(repeating: "x", count: 3000)
+        model.handle(url: URL(string: long)!)
+        let message = model.lastActionMessage ?? ""
+        #expect(message.hasPrefix("Unknown link: plateau://xxx"))
+        #expect(message.count <= "Unknown link: ".count + 60)
+        #expect(message.hasSuffix("\u{2026}"))
+        model.handle(url: URL(string: "plateau://awake/" + String(repeating: "9", count: 500))!)
+        #expect((model.lastActionMessage ?? "").count <= "Keep-awake links take 30, 60, 180, on or off: ".count + 60)
+        #expect(AppModel.shortLink(URL(string: "plateau://topup")!) == "plateau://topup")
+        withExtendedLifetime(mac) {}
+    }
+}

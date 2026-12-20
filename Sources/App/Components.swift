@@ -339,7 +339,7 @@ struct ActionMessageBar: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "info.circle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
                     .accessibilityHidden(true)
-                Text(message).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                Text(message).font(TypeScale.caption).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.dismissActionMessage() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
