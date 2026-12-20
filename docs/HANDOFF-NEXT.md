@@ -241,6 +241,16 @@ mismatch, or the log shows anything beyond start-up lines. Uninstall and report.
 - Not seen directly: the uninstall script's own output (judged from the state it left), and whether
   Plateau reconnected to the reinstalled helper.
 
+**Reinstall, 2026-12-20 10:2x IST: PASS (read-only checks).** The user reinstalled the helper with
+`install-helper.sh` from commit `46261ce` (clean tree; protocol 2; helper source `b89959e1…`), checksum
+`cf5a36d7…0121cfa`, replacing the trial's `a950ed3b…` (protocol 1). Checked at 10:23: launchd running,
+runs 1, new PID; socket `srw-rw---- root admin`; binary root:wheel 755 with that checksum; launch file
+root:wheel 644, identical to the repo's; `--version` protocol 2 and the expected source; `--policy` "No
+policy file: all hardware writes disabled"; no rollback record; `CHIE` `00`; log 4 lines in all, every
+one a start-up line, no warning; Plateau (new build) started 10:22:50; 0 power assertions. The Mac was on
+battery, so macOS's limit couldn't be read (known: it goes quiet on battery). Not seen by me: the popover's
+"Helper connected" and the Builds row (the user's screen). Not in this install: engineer E5, E6, E14.
+
 ### Built during the trial (app only, 2026-12-18; tested with fakes, not yet tried by hand)
 - **macOS's own full charge.** When macOS charges past its limit for a minute (its periodic full
   charge, or Charge to Full Now) with nothing of Plateau's explaining it, Plateau says so and its
