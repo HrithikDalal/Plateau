@@ -696,7 +696,7 @@ struct PowerFlowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            node("powerplug.fill", "Charger", chargerHeldOff ? (returnAsked ? (compact ? "Asked on" : "Asked back on") : (compact ? "Off" : "Switched off")) : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
+            node("powerplug.fill", "Charger", chargerHeldOff ? (returnAsked ? (compact ? "Switching on" : "Asked back on") : (compact ? "Off" : "Switched off")) : (snapshot.isPluggedIn ? formatWatts(adapterW) : "Unplugged"),
                  active: snapshot.isPluggedIn && adapterEnabled)
             // Neutral: power from the charger is just power. The battery leg's colour says charging or draining.
             flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.slate)
