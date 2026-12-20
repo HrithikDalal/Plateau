@@ -512,6 +512,29 @@ charger (macOS reports none on battery).
    footer's "No helper": each opens Hardware & Safety. "Open the Safety Guide" opens SAFETY.md.
 8. Real Mac: below 80% on the charger, the chip says "Not charging" (slate).
 
+### Daytime 2026-12-20: last UI items, energy list, `make install` (app only; renders and fakes)
+Main never touches `Sources/Core`, `Hardware` or `Helper` until the next reinstall, so the app keeps
+reporting the installed helper (`b89959e1…`, protocol 2) as matching. Work that must change them goes on
+the local branch `helper-next`.
+- Tiles, Hardware & Safety, the popover's readout surface, Stay awake's place, Settings pages and drag
+  reorder: see REVIEW-2026-12-20.md, "Daytime".
+- **Apps using significant energy** (Overview): `/usr/bin/top -l 2 -s 1 -o power` (read-only, no
+  privileges; about 2 s per read), at most every 30 s and only while Overview shows. App names and icons
+  for regular apps, process names otherwise; `top` itself left out. Approximate: a relative score, not
+  watts. One real read checked 2026-12-20 10:5x: 11 rows parsed.
+- **`make install` / `make uninstall-app`**: copies `build/Plateau.app` to /Applications through a
+  staging copy, checks the signature, refuses while that copy runs; never touches the helper. Tried
+  against a scratch folder only. The user approved running it; it runs once, at the end, from main.
+- Hand checks for these (first one first):
+  1. The popover says "Helper connected" with the protocol-2 helper (not yet confirmed by the user), and
+     Hardware & Safety → Builds says the installed helper matches.
+  2. Click a greyed-out tile (Discharge): the dashboard opens on Hardware & Safety, scrolled to the
+     Discharge row, which is tinted for two seconds. "Plug in first" or "At the limit" tiles do nothing.
+  3. Menu Bar → Popover: drag a row onto another; the switches still work beside the drag handle.
+     VoiceOver offers Move up and Move down on each row.
+  4. Overview's energy list fills within a few seconds; leave Overview and check in Activity Monitor
+     that no `top` keeps running.
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
