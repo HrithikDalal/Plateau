@@ -109,11 +109,21 @@ final class HelperService {
                 state.adapterEnabled = true
                 held.append("disable adapter (no sleep notifications, so nothing could switch the charger back on before sleep)")
             }
+            let goingToSleep = sleepLatched(now: now)
+            if !state.adapterEnabled && goingToSleep {
+                state.adapterEnabled = true
+                held.append(Self.goingToSleep)
+            }
             do {
                 let refused = try controller.apply(state)
                 requested = state
                 holder = controller.current == .safeDefault ? nil : uid
                 lastContact = now
+                // A request that was waiting behind the sleep notification: make sure again, whatever it
+                // asked for, that the charger is on before the Mac sleeps.
+                if goingToSleep, !controller.prepareForSleep() {
+                    log("ERROR: a request arrived while the Mac was going to sleep and the charger could not be confirmed on")
+                }
                 return reply(refused: held + refused)
             } catch {
                 // Back to defaults, and forget the request so the watchdog doesn't re-apply it.
@@ -232,6 +242,38 @@ final class HelperService {
     }
 
     // MARK: Sleep and shutdown
+
+    static let goingToSleep = "disable adapter (the Mac is going to sleep)"
+    /// Engineer E6: set when macOS says it will sleep, cleared when it says it has powered on again. While
+    /// set, no request can switch the charger off: an `apply` queued behind the sleep notification would
+    /// otherwise undo what `willSleep` just did, with nothing awake to supervise it.
+    private(set) var sleepingSince: Date?
+    /// The latch lets go by itself after this long, in case the powered-on message never comes. The
+    /// daemon's clock keeps counting while the Mac sleeps, so after a longer sleep it has gone at wake.
+    static let sleepLatchTimeout: TimeInterval = 300
+
+    /// Whether the Mac is between "will sleep" and "has powered on" (and the latch hasn't timed out).
+    func sleepLatched(now: Date) -> Bool {
+        guard let since = sleepingSince else { return false }
+        guard now.timeIntervalSince(since) < Self.sleepLatchTimeout else {
+            sleepingSince = nil
+            log("no powered-on message within \(Int(Self.sleepLatchTimeout)) s of sleep: switching the charger off is allowed again")
+            return false
+        }
+        return true
+    }
+
+    /// kIOMessageSystemWillSleep: sleep that is going ahead. Latches, then switches the charger on.
+    @discardableResult
+    func systemWillSleep(now: Date) -> Bool {
+        sleepingSince = now
+        return willSleep()
+    }
+
+    /// kIOMessageSystemHasPoweredOn: awake again; the app's next request may switch the charger off.
+    func systemHasPoweredOn() {
+        sleepingSince = nil
+    }
 
     /// Before system sleep: nothing can supervise a discharge while the Mac is asleep. Retried for about
     /// 2 s; returns whether the charger is confirmed on (the daemon lets the Mac sleep either way).

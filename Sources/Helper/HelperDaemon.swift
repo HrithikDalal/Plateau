@@ -134,16 +134,21 @@ final class HelperDaemon {
 
     /// Runs on `queue` (the notification port is attached to it), so it is serialised with requests.
     private func handlePower(messageType: UInt32, argument: UnsafeMutableRawPointer?) {
-        // kIOMessageSystemWillSleep = 0xE0000280, kIOMessageCanSystemSleep = 0xE0000270
+        // kIOMessageCanSystemSleep = 0xE0000270, kIOMessageSystemWillSleep = 0xE0000280,
+        // kIOMessageSystemHasPoweredOn = 0xE0000300
         switch messageType {
         case 0xE000_0270:
-            // Idle sleep asks first: refuse it while the charger can't be confirmed on.
+            // Idle sleep asks first: refuse it while the charger can't be confirmed on. Not latched: another
+            // process may still refuse this sleep, and then no powered-on message follows.
             if service.willSleep() { IOAllowPowerChange(rootPort, Int(bitPattern: argument)) }
             else { IOCancelPowerChange(rootPort, Int(bitPattern: argument)) }
         case 0xE000_0280:
-            // Sleep that can't be refused (lid closed, menu): try, then let it go.
-            service.willSleep()
+            // Sleep that is going ahead (lid closed, menu, or idle sleep allowed): latch, so a request
+            // queued behind this can't switch the charger off again, try, then let it go.
+            service.systemWillSleep(now: MonotonicClock.now())
             IOAllowPowerChange(rootPort, Int(bitPattern: argument))
+        case 0xE000_0300:
+            service.systemHasPoweredOn()
         default:
             break
         }
