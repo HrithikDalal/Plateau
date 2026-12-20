@@ -772,10 +772,13 @@ struct AppHelperWiringTests {
         let before = mac.sent.count
         mac.run(300, every: 1, model: model)        // ticks every second for five minutes
         // Every request counts: while the link is in error the retry is an apply (the wanted state),
-        // not a status poll (HelperLink.pollRequest), but still one per 5 s slot.
+        // not a status poll (HelperLink.pollRequest), but still one per 5 s slot. Past the helper's
+        // 90 s watchdog with no reply, only status polls (engineer r2 MAJOR).
         let polls = mac.sent.count - before
         #expect(polls <= 61 && polls >= 55, "\(polls) requests in 300 s")
-        #expect(mac.sent.suffix(polls).allSatisfy { $0 == .apply }, "each retry carries the wanted state")
+        let sent = Array(mac.sent.suffix(polls))
+        #expect(sent.prefix(10).allSatisfy { $0 == .apply }, "within the watchdog's time each retry carries the wanted state")
+        #expect(sent.suffix(30).allSatisfy { $0 == .status }, "past it, nothing keeps the helper from restoring the defaults")
         #expect(model.helper != .connected)
     }
 

@@ -48,6 +48,9 @@ public struct HelperLink: Equatable, Sendable {
     /// The helper's last reply said the charger is switched off, and when that reply came.
     private var confirmedOff = false
     private var confirmedAt = Date.distantPast
+    /// When the last reply came: the retry repeats a state only while the helper's watchdog would still
+    /// be waiting for the app (see `pollRequest`).
+    private var lastReplyAt = Date.distantPast
 
     public init() {}
 
@@ -88,9 +91,17 @@ public struct HelperLink: Equatable, Sendable {
             resetSentWhileIncompatible = true
             return HelperRequest(command: .reset)
         }
-        guard case .error = connection, let wanted, var base = connectedState else { return HelperRequest(command: .status) }
+        guard case .error = connection, let wanted, var base = connectedState,
+              // Engineer r2 MAJOR: each retry counts as contact, so repeating a state for good would keep
+              // the helper's watchdog from ever restoring the defaults. Past its timeout with no reply,
+              // only status polls go (they don't count), and the watchdog does what it's for.
+              now >= lastReplyAt, now.timeIntervalSince(lastReplyAt) <= HelperIPC.heartbeatTimeout
+        else { return HelperRequest(command: .status) }
         if wanted.adapterEnabled && !base.adapterEnabled {
             base.adapterEnabled = true
+            // The pause came with the charger-off state (a discharge): it goes with it, or charging would
+            // stay paused below the limit for as long as the retries last.
+            base.allowCharging = true
             connectedState = base
         }
         lastSent = base
@@ -118,6 +129,7 @@ public struct HelperLink: Equatable, Sendable {
             return connection.label
         }
         connection = .connected
+        lastReplyAt = now
         resetSentWhileIncompatible = false
         if let applied = r.applied {
             confirmedOff = !applied.adapterEnabled
@@ -170,7 +182,8 @@ public struct HelperLink: Equatable, Sendable {
     /// Whether Plateau has the charger switched off right now, as far as the helper last confirmed.
     /// Expires when the helper's watchdog would have switched it back on without hearing from the app.
     public func chargerHeldOff(now: Date) -> Bool {
-        confirmedOff && now.timeIntervalSince(confirmedAt) < HelperIPC.heartbeatTimeout
+        // A clock set back doesn't stretch it (engineer r2 minor 4).
+        confirmedOff && now >= confirmedAt && now.timeIntervalSince(confirmedAt) < HelperIPC.heartbeatTimeout
     }
 
     /// Call after the pre-sleep tick: the helper switches the charger on before the Mac sleeps.
@@ -189,6 +202,7 @@ public struct HelperLink: Equatable, Sendable {
     public mutating func handBack() {
         confirmedOff = false
         lastSent = nil
+        connectedState = nil   // engineer r2 minor 3: a retry later must not repeat what was handed back
     }
 
     /// Forces the next `stateToSend` to send, whatever changed.

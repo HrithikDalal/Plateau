@@ -88,10 +88,13 @@ struct LinkErrorRetryTests {
         let degraded = AppliedState(allowCharging: true, adapterEnabled: true, led: .off, holdOnDisconnect: true)
         let r1 = link.pollRequest(wanted: degraded, now: t0.addingTimeInterval(5))
         #expect(r1.command == .apply)
-        #expect(r1.state == AppliedState(allowCharging: false, adapterEnabled: true, led: .system, holdOnDisconnect: false))
+        // The charger comes back on, and the pause that came with it goes too (engineer r2 MAJOR).
+        #expect(r1.state == AppliedState(allowCharging: true, adapterEnabled: true, led: .system, holdOnDisconnect: false))
         // Wanting the charger off again doesn't switch it off anew.
         let r2 = link.pollRequest(wanted: held, now: t0.addingTimeInterval(10))
         #expect(r2.state?.adapterEnabled == true)
+        // Past the helper's watchdog with no reply: status only, so the watchdog can restore the defaults.
+        #expect(link.pollRequest(wanted: held, now: t0.addingTimeInterval(HelperIPC.heartbeatTimeout + 1)).command == .status)
         // Never connected: a status poll.
         var fresh = HelperLink()
         fresh.absorbFailure("timed out", notInstalled: false)
@@ -118,5 +121,42 @@ struct LinkClockSetBackTests {
         #expect(link.stateToSend(state, now: t0) == state)
         #expect(link.stateToSend(state, now: t0 + 1) == nil, "in step: an unchanged state waits for the heartbeat")
         #expect(link.stateToSend(state, now: t0 - 3600) == state, "set back an hour: the heartbeat goes now")
+    }
+}
+
+/// Engineer r2 MAJOR: a pause carried from a discharge isn't held by the retry for good.
+@Suite("Link error: the retry can't hold charging paused past the watchdog")
+@MainActor
+struct RetryPauseBoundTests {
+    @Test func aPauseHeldInStateIsntKeptAliveByTheRetry() {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(chargeInhibit: true)), now: t0)
+        let paused = AppliedState(allowCharging: false, adapterEnabled: true)   // sailing, say
+        _ = link.stateToSend(paused, now: t0)
+        link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 30).state == paused, "within the watchdog's time: unchanged")
+        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 120).command == .status, "past it: nothing held by retries")
+        link.absorb(HelperResponse(ok: true), now: t0 + 130)
+        link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 135).command == .apply, "a new reply starts the window again")
+    }
+
+    @Test func handingBackForgetsTheConnectedState() {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
+        _ = link.stateToSend(AppliedState(allowCharging: false, adapterEnabled: false), now: t0)
+        link.handBack()
+        link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 5).command == .status, "nothing to repeat after a hand-back")
+    }
+
+    @Test func aClockSetBackDoesntStretchAConfirmedOff() {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
+        link.absorb(HelperResponse(ok: true, applied: AppliedState(allowCharging: false, adapterEnabled: false)), now: t0)
+        #expect(link.chargerHeldOff(now: t0 + 1))
+        #expect(!link.chargerHeldOff(now: t0 - 3600))
     }
 }
