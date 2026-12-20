@@ -1061,7 +1061,19 @@ final class AppModel {
         return nil
     }
 
-    func stopDischarge() { controller.stopDischarge(); tick(advanceSimulation: false) }
+    func stopDischarge() {
+        // UX r1 M2: an automatic discharge has no target to clear; stopping it switches the setting off.
+        if controller.manualDischargeTarget == nil && automaticDischargeRunning {
+            settings.automaticDischarge = false
+            lastActionMessage = "Automatic discharge is off now. Switch it on again in Charge Control."
+        }
+        controller.stopDischarge()
+        tick(advanceSimulation: false)
+    }
+    /// Plateau is discharging because of the automatic-discharge setting (not a manual discharge).
+    var automaticDischargeRunning: Bool {
+        settings.automaticDischarge && controller.manualDischargeTarget == nil && requested.mode == .discharging
+    }
     /// Starts Top up, or returns why it didn't. Already on: nothing to do.
     @discardableResult
     func startTopUp() -> String? {
@@ -1158,7 +1170,14 @@ final class AppModel {
         return nil
     }
     var topUpBlocker: (full: String, short: String)? {
-        if !canUse("Top Up") { return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable") }
+        if !canUse("Top Up") {
+            // UX r1 M7: the reason follows the feature's state; "no verified way" only where that's true.
+            switch feature("Top Up")?.state {
+            case .needsHelper?: return unavailableReason("Top Up")
+            case .writeDisabled?: return ("Off until lifting the limit has been checked on this Mac", "Off until checked")
+            default: return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable")
+            }
+        }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
         return nil
     }
@@ -1174,7 +1193,7 @@ final class AppModel {
     /// The battery actions offered right now, in the popover's order. Stopping is always possible.
     var quickItems: [QuickItem] {
         var items: [QuickItem] = []
-        if controller.manualDischargeTarget != nil {
+        if controller.manualDischargeTarget != nil || automaticDischargeRunning {
             items.append(QuickItem(title: "Stop discharge", action: .stopDischarge))
         } else if !settings.automaticDischarge {
             items.append(QuickItem(title: "Discharge to \(limitInForce)%", action: .discharge, disabledReason: dischargeBlocker?.full))

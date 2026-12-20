@@ -26,6 +26,7 @@ struct ChargeControlPage: View {
                         HStack(spacing: Space.s) {
                             if model.macOSLimitChangedByPlateau {
                                 Button("Undo Plateau's change") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
+                                    .fixedSize()
                                     .help("Sets macOS's Charge Limit back to what it was before Plateau first changed it")
                             }
                             Slider(value: Binding(get: { Double(model.limitInForce) },

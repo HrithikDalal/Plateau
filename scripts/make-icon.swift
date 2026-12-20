@@ -66,6 +66,13 @@ func draw(px: Int) -> Data {
     ctx.drawLinearGradient(light, start: p(0.13, 0.4), end: p(0.87, 0.4), options: [])
     ctx.restoreGState()
 
+    // The plain in front.
+    let floor = CGGradient(colorsSpace: cs, colors: [rgb(0x7A5038), rgb(0x5C3D2C)] as CFArray, locations: [0, 1])!
+    ctx.saveGState()
+    ctx.clip(to: CGRect(x: x0, y: y0, width: w, height: (plain + 0.03) * w))
+    ctx.drawLinearGradient(floor, start: p(0.5, plain), end: p(0.5, 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    ctx.restoreGState()
+
     // Talus: the slope of fallen rock below the cliffs.
     let talus = CGMutablePath()
     talus.move(to: p(-0.02, plain))
@@ -80,16 +87,10 @@ func draw(px: Int) -> Data {
     ctx.drawLinearGradient(light, start: p(0.0, 0.3), end: p(1.0, 0.3), options: [])
     ctx.restoreGState()
 
-    // The plain in front.
-    let floor = CGGradient(colorsSpace: cs, colors: [rgb(0x7A5038), rgb(0x5C3D2C)] as CFArray, locations: [0, 1])!
-    ctx.saveGState()
-    ctx.clip(to: CGRect(x: x0, y: y0, width: w, height: plain * w))
-    ctx.drawLinearGradient(floor, start: p(0.5, plain), end: p(0.5, 0), options: [])
-    ctx.restoreGState()
-
     // The flat top, drawn bright: the level Plateau holds.
     ctx.setStrokeColor(rgb(0xFFF6E0))
-    ctx.setLineWidth(max(1, w * 0.02))
+    // Thicker at small sizes, so the flat top still reads in the Dock's smallest sizes and in lists.
+    ctx.setLineWidth(max(1.5, w * (px <= 64 ? 0.05 : 0.02)))
     ctx.setLineCap(.round)
     ctx.move(to: p(0.175, top)); ctx.addLine(to: p(0.825, top)); ctx.strokePath()
 

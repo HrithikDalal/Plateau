@@ -40,8 +40,8 @@ private struct EnergyRow: View {
                 .frame(width: 180, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.ochre.opacity(0.14))
-                    Capsule().fill(Theme.ochre.opacity(0.85)).frame(width: max(6, geo.size.width * share))
+                    Capsule().fill(Theme.primary(0.08, increasedAlpha: 0.2))
+                    Capsule().fill(ChartStyle.neutral).frame(width: max(6, geo.size.width * share))
                 }
             }
             .frame(height: 8)
