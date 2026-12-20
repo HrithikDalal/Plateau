@@ -24,6 +24,10 @@ enum Theme {
     static let slate = color(Palette.slate)
     /// Unavailable: Plateau has no verified way to do it on this Mac.     #8A7968
     static let stone = color(Palette.stone)
+    /// Time: History and Schedule.                                        #2F7FC1
+    static let sky = color(Palette.sky)
+    /// The gauge's limit handle: the window's control colour, so it reads as a thing to grab in both appearances.
+    static let handleFill = Color(nsColor: .controlColor)
 
     static func color(_ c: RGB) -> Color { Color(.sRGB, red: c.r, green: c.g, blue: c.b) }
     private static func ns(_ c: RGB) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1) }
@@ -123,13 +127,14 @@ enum Theme {
     static let controlRadius: CGFloat = 8
 }
 
-/// Two voices: SF Pro Rounded for numbers, SF Pro Text for words. One fixed scale.
+/// Two voices: SF Pro Rounded for numbers and page titles (the display voice), SF Pro Text for words.
+/// One fixed scale.
 enum TypeScale {
     static let display = Font.system(size: 56, weight: .semibold, design: .rounded).monospacedDigit()
     static let readout = Font.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit()
     static let value = Font.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit()
     static let smallValue = Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
-    static let title = Font.system(size: 22, weight: .bold)
+    static let title = Font.system(size: 26, weight: .bold, design: .rounded)
     static let heading = Font.system(size: 13, weight: .semibold)
     static let body = Font.system(size: 13)
     /// Text on controls: chips, buttons, tiles.

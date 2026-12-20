@@ -88,3 +88,29 @@ extension AppModel {
     /// Display only: the saved setting is kept for when the feature becomes available.
     func shownOn(_ value: Bool, feature name: String) -> Bool { value && canUse(name) }
 }
+
+/// Which way energy moves through the battery, for the gauge's drifting highlight.
+enum GaugeFlow: Equatable { case none, into, outOf }
+
+extension AppModel {
+    /// The status chip is solid while something is happening right now (charging, a discharge, Top up,
+    /// calibration, a heat pause); resting states (holding, sailing, on battery, paused) keep the tint.
+    /// Never solid when Plateau's intent isn't enforced: that chip is dashed.
+    var statusIsActive: Bool {
+        guard isEnforced else { return false }
+        switch observed {
+        case .charging?: return true
+        case nil: return [.charging, .topUp, .discharging, .heatPaused, .calibrating].contains(displayMode)
+        default: return false
+        }
+    }
+
+    /// The battery charging (whoever started it) flows in; a discharge Plateau runs flows out. Ordinary
+    /// use on battery doesn't move, so the gauge is still most of the time.
+    var gaugeFlow: GaugeFlow {
+        guard let s = snapshot else { return .none }
+        if s.isCharging { return .into }
+        if isEnforced, observed == nil, displayMode == .discharging { return .outOf }
+        return .none
+    }
+}

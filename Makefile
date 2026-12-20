@@ -26,7 +26,7 @@ BRIDGE   := Sources/Hardware/SMCBridge.h
 
 APP_BUNDLE := $(BUILD)/Plateau.app
 
-.PHONY: all test app helper probe run install uninstall-app clean FORCE
+.PHONY: all test app helper icon probe run install uninstall-app clean FORCE
 
 # GNU Make 3.81 (the macOS one) compares file times to the whole second, so an edit made in the same
 # second as the last build is missed and stale binaries run. Every binary therefore rebuilds on each make.
@@ -69,7 +69,7 @@ HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 # login item is compiled in so the model links, but tests always pass a fake through AppHooks.
 # Every AppModel*.swift file is compiled in by pattern, so a new part of the model is tested without
 # being listed here.
-APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift
+APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift Sources/App/PaletteExtras.swift
 
 $(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
 	swiftc -target $(TARGET) -swift-version 5 -parse-as-library -module-name PlateauTests \
@@ -92,13 +92,18 @@ $(BUILD)/com.plateau.helper: FORCE $(BUILDINFO) $(CORE) $(HARDWARE) $(HELPER) $(
 
 helper: $(BUILD)/com.plateau.helper
 
-app: $(BUILD)/Plateau Resources/Info.plist
+app: $(BUILD)/Plateau Resources/Info.plist Resources/Plateau.icns
 	rm -rf $(APP_BUNDLE)
 	mkdir -p $(APP_BUNDLE)/Contents/MacOS $(APP_BUNDLE)/Contents/Resources
 	cp $(BUILD)/Plateau $(APP_BUNDLE)/Contents/MacOS/Plateau
 	cp Resources/Info.plist $(APP_BUNDLE)/Contents/Info.plist
+	cp Resources/Plateau.icns $(APP_BUNDLE)/Contents/Resources/Plateau.icns
 	codesign --force --sign - $(APP_BUNDLE)
 	@echo "Built $(APP_BUNDLE)"
+
+# Redraws the app icon (Resources/Plateau.icns, committed) and its preview in docs/screenshots.
+icon:
+	swift scripts/make-icon.swift
 
 probe: helper
 	$(BUILD)/com.plateau.helper --probe

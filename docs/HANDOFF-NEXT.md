@@ -534,6 +534,17 @@ the local branch `helper-next`.
      VoiceOver offers Move up and Move down on each row.
   4. Overview's energy list fills within a few seconds; leave Overview and check in Activity Monitor
      that no `top` keeps running.
+- **Visual overhaul** (commit `6e8df80`, tag `pre-overhaul` marks the look before it): the readout's
+  surface is washed in the state colour, the status chip fills while something is happening, available
+  tiles get a filled disc, the gauge's limit is a draggable handle, and each page has a coloured icon in
+  the sidebar and its header. Rules in `docs/design-language.md`. Contrast tests cover the new pairs.
+  To go back: `git revert 6e8df80` (never a checkout over the tree).
+  5. With the charger in, the gauge's highlight drifts left to right; with Reduce Motion on (System
+     Settings → Accessibility → Display) it stays still.
+  6. Drag the limit handle; it moves in steps and the label follows. Increase Contrast: the handle's
+     outline and the chip's white text stay readable.
+  7. The selected sidebar row: off-screen renders draw it black (a known render gap); check the live
+     window shows the accent colour with the white page icon readable.
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
@@ -622,11 +633,12 @@ caption wrapping, and faint chart fills in dark mode.
 - **The larger refactors** (one resolver for "which mechanism holds the limit", splitting AppModel).
   They change no behaviour and are best done after the helper's first live run, so their tests can
   include what the live run teaches.
-- **Daily-driver basics:** installing the app in /Applications (it runs from `build/`, which
-  `make clean` deletes) and launch at login (a system setting: your go-ahead).
-- Several menu-bar items and right-click actions; macOS-forced calibration. (High Power Mode rules: built on
-  the branch `helper-next`, see its section below; no view yet.)
+- **macOS-forced calibration**: no documented way to ask macOS for it.
 - The unattended-resume tool stays disabled.
+- Built since this list was first written, so no longer deferred: `make install` (to /Applications),
+  Open at login (Settings → Startup, through `SMAppService`, off until you switch it on), the menu-bar
+  item's right-click menu and the menu-bar choices (Menu Bar page). High Power Mode rules are on the
+  `helper-next` branch, behind its own policy switch.
 
 ## helper-next (local branch, 2026-12-20): helper fixes, protocol 3, two new switches
 

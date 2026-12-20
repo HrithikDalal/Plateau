@@ -16,7 +16,11 @@ struct PlateauGauge: View {
     var editable = true
     var range: ClosedRange<Int> = ChargeSettings.limitRange
     var step = 1
+    /// Energy moving into the battery (charging) or out of it (a discharge Plateau runs): a slow
+    /// highlight drifts along the fill that way. Nothing moves with Reduce Motion on.
+    var flow: GaugeFlow = .none
     var onLimitChange: (Int) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let labelHeight: CGFloat = 20
     static let bandSpace: CGFloat = 4
@@ -41,13 +45,22 @@ struct PlateauGauge: View {
                 // Track and fill.
                 Capsule().fill(Theme.primary(0.08, increasedAlpha: 0.2))
                     .frame(width: w, height: barH).offset(y: barTop)
-                Capsule().fill(color)
+                StrataFill(color: color, flow: reduceMotion ? .none : flow)
                     .frame(width: max(barH, x(percent)), height: barH).offset(y: barTop)
-                // Target tick: through the bar, starting just below its label.
-                TickShape()
-                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: enforced ? [] : [3, 2.5]))
-                    .frame(width: 2, height: barH + 6)
-                    .offset(x: x(shown) - 1, y: barTop - 3)
+                // The limit: a handle where it can be dragged, otherwise a plain tick. Dashed when
+                // not enforced, in both forms.
+                if editable {
+                    Capsule().fill(Theme.handleFill)
+                        .overlay(Capsule().strokeBorder(Color.primary, style: StrokeStyle(lineWidth: 2, dash: enforced ? [] : [3, 2.5])))
+                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+                        .frame(width: 9, height: barH + 8)
+                        .offset(x: x(shown) - 4.5, y: barTop - 4)
+                } else {
+                    TickShape()
+                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: enforced ? [] : [3, 2.5]))
+                        .frame(width: 2, height: barH + 6)
+                        .offset(x: x(shown) - 1, y: barTop - 3)
+                }
                 Text("Limit \(shown)%")
                     .font(TypeScale.label)
                     .foregroundStyle(labelColor)
@@ -111,6 +124,42 @@ private struct AdjustableLimit: ViewModifier {
     }
 }
 
+/// The gauge's fill: the state colour, lit from above. While energy flows, a soft highlight drifts
+/// along it.
+private struct StrataFill: View {
+    let color: Color
+    let flow: GaugeFlow
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(color)
+                // Light from above: brighter along the top, settling to the full colour at the base.
+                Capsule().fill(LinearGradient(stops: [.init(color: .white.opacity(0.28), location: 0),
+                                                      .init(color: .white.opacity(0.06), location: 0.55),
+                                                      .init(color: .black.opacity(0.06), location: 1)],
+                                              startPoint: .top, endPoint: .bottom))
+                    .frame(height: h)
+                if flow != .none {
+                    TimelineView(.animation(minimumInterval: 1 / 30)) { t in
+                        let period = 2.6
+                        let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+                        let p = flow == .into ? phase : 1 - phase
+                        let band = max(24, geo.size.width * 0.28)
+                        LinearGradient(colors: [.white.opacity(0), .white.opacity(0.35), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: band)
+                            .offset(x: -band + (geo.size.width + band) * p)
+                    }
+                    .clipShape(Capsule())
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct TickShape: Shape {
     func path(in r: CGRect) -> Path {
         Path { p in
@@ -132,6 +181,43 @@ struct Surface<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.surfaceRadius).fill(Theme.surfaceFill))
             .overlay(RoundedRectangle(cornerRadius: Theme.surfaceRadius).strokeBorder(Theme.surfaceStroke))
+    }
+}
+
+/// The readout's surface (popover and Overview): a `Surface` washed in the state colour, strongest at
+/// the top leading corner. The colour is the status chip's, so it means the same thing.
+struct HeroSurface<Content: View>: View {
+    let tint: Color
+    var padding: CGFloat = Space.l
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Theme.surfaceRadius).fill(Theme.surfaceFill)
+                    RoundedRectangle(cornerRadius: Theme.surfaceRadius)
+                        .fill(LinearGradient(colors: [tint.opacity(Palette.heroWashStart), tint.opacity(Palette.heroWashEnd)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: Theme.surfaceRadius).strokeBorder(Theme.line(tint, 0.28)))
+    }
+}
+
+/// A page's coloured icon: a rounded square in its colour with a white symbol, as in System Settings.
+/// The colour is that of the feature the page owns (see `DashboardPage.tint`).
+struct IconTile: View {
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 20
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.26)
+            .fill(LinearGradient(colors: [tint, Theme.strong(tint)], startPoint: .top, endPoint: .bottom))
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: symbol).font(.system(size: size * 0.52, weight: .semibold)).foregroundStyle(.white))
+            .accessibilityHidden(true)
     }
 }
 
@@ -173,10 +259,15 @@ struct Hairline: View {
 struct PageHeader: View {
     let title: String
     let summary: String
+    var symbol: String? = nil
+    var tint: Color = Theme.plateau
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text(title).font(TypeScale.title).accessibilityAddTraits(.isHeader)
-            Text(summary).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: Space.m) {
+            if let symbol { IconTile(symbol: symbol, tint: tint, size: 36).padding(.top, 1) }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(title).font(TypeScale.title).accessibilityAddTraits(.isHeader)
+                Text(summary).font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -189,6 +280,9 @@ struct Chip: View {
     let color: Color
     var symbol: String?
     var dashed = false
+    /// Something happening right now (charging, discharging, calibrating, too warm): a solid fill with
+    /// white text. Resting states and plain facts keep the tint.
+    var filled = false
 
     var body: some View {
         HStack(spacing: Space.xs) {
@@ -196,10 +290,12 @@ struct Chip: View {
             Text(text).font(TypeScale.label)
         }
         .padding(.horizontal, Space.s).padding(.vertical, 3)
-        .foregroundStyle(Theme.ink(color))
+        .foregroundStyle(filled && !dashed ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.ink(color)))
         .background {
             if dashed {
                 Capsule().strokeBorder(Theme.line(color, 0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            } else if filled {
+                Capsule().fill(Theme.strong(color))
             } else {
                 Capsule().fill(color.opacity(0.14))
             }
@@ -461,9 +557,17 @@ struct ActionTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.6)) : AnyShapeStyle(Theme.ink(tint)))
-                    .padding(.bottom, 2)
+                Group {
+                    if disabled {
+                        Image(systemName: symbol).font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.6))
+                            .frame(width: 28, height: 28)
+                    } else {
+                        Circle().fill(Theme.strong(tint)).frame(width: 28, height: 28)
+                            .overlay(Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(.white))
+                    }
+                }
+                .padding(.bottom, 2)
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
                 if let shown = disabled ? disabledCaption : caption {
@@ -479,7 +583,8 @@ struct ActionTile: View {
                 if disabled {
                     DisabledAwareBackground(enabled: false, fill: .clear)
                 } else {
-                    RoundedRectangle(cornerRadius: Theme.controlRadius).fill(tint.opacity(0.12))
+                    RoundedRectangle(cornerRadius: Theme.controlRadius)
+                        .fill(LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.18)], startPoint: .top, endPoint: .bottom))
                         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.55), lineWidth: 1))
                 }
             }
