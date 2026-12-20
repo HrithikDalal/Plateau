@@ -49,12 +49,17 @@ final class AppModel {
         didSet {
             if requested.adapterEnabled { chargerOffAskedAt = nil }
             else if oldValue.adapterEnabled { chargerOffAskedAt = currentDate() }
+            if !requested.adapterEnabled { chargerOnAskedAt = nil }
+            else if !oldValue.adapterEnabled { chargerOnAskedAt = currentDate() }
         }
     }
     /// When Plateau last asked for the charger off; the "hasn't confirmed" notice waits
     /// `chargerOffNoticeDelay` for the helper's reply, so an ordinary wait doesn't flash it (UI r4 m4).
     private(set) var chargerOffAskedAt: Date?
     static let chargerOffNoticeDelay: TimeInterval = 2
+    /// When Plateau last asked for the charger back on; "asked back on" waits as long, so an ordinary
+    /// Stop doesn't flash it before the reply (UI r6 minor 7).
+    private(set) var chargerOnAskedAt: Date?
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
     var warnings: [String] {
@@ -757,6 +762,13 @@ final class AppModel {
 
     static let batteryUnreadableNotice = "Battery status unreadable."
     static let readingLostReason = (full: "Plateau can't read the battery right now", short: "Battery unreadable")
+
+    /// The helper has had `chargerOffNoticeDelay` to confirm the charger back on.
+    var chargerReturnOverdue: Bool {
+        guard let at = chargerOnAskedAt else { return true }
+        let now = currentDate()
+        return now < at || now.timeIntervalSince(at) >= Self.chargerOffNoticeDelay
+    }
 
     private var chargerOffOverdue: Bool {
         guard let at = chargerOffAskedAt else { return true }
@@ -1892,5 +1904,8 @@ private struct MainActorCallback: @unchecked Sendable {
 
 extension String {
     /// The string with its first letter in lower case, to follow a colon mid-sentence.
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
+    /// Names keep their capital ("Plateau can't…", UI r6 minor 11).
+    var lowercasedFirst: String {
+        ["Plateau", "the other app", "macOS"].contains { hasPrefix($0) } ? self : prefix(1).lowercased() + dropFirst()
+    }
 }

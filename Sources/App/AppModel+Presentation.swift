@@ -38,7 +38,7 @@ extension AppModel {
     /// Plateau has asked for the charger back on and the helper hasn't confirmed it yet: in a link error
     /// that can last up to the watchdog's bound, with the charger perhaps already on. Shown as asked,
     /// neither as switched off nor as on (code r5 MAJOR 2).
-    var chargerReturnAsked: Bool { chargerShownOff && requested.adapterEnabled }
+    var chargerReturnAsked: Bool { chargerShownOff && requested.adapterEnabled && chargerReturnOverdue }
 
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }

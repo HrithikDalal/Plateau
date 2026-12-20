@@ -588,3 +588,27 @@ struct ReviewRound6UITests {
         if model.chargerHeldOff { #expect(model.chargerReturnAsked) }
     }
 }
+
+@Suite("Review round 6: UI minors")
+@MainActor
+struct ReviewRound6UIMinorTests {
+    /// Minor 7: an ordinary Stop doesn't flash "asked back on" before the reply.
+    @Test func anOrdinaryStopDoesntFlashAskedBackOn() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        _ = model.startDischarge(to: 50)
+        mac.run(10, model: model)
+        mac.replyDelay = 1                         // the reply is a second late
+        model.stopDischarge()
+        #expect(!model.chargerReturnAsked, "not within the first two seconds")
+        withExtendedLifetime(mac) {}
+    }
+
+    /// Minor 11: the app's name keeps its capital.
+    @Test func namesKeepTheirCapital() {
+        #expect("Plateau can't read the battery".lowercasedFirst == "Plateau can't read the battery")
+        #expect("Plug in first".lowercasedFirst == "plug in first")
+    }
+}
