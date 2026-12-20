@@ -575,8 +575,9 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
                 if let shown = disabled ? disabledCaption : caption {
-                    // A tile that opens its explanation says so with a chevron (UX r1 M10).
-                    (disabled && explains ? Text(shown) + Text(" ") + Text(Image(systemName: "chevron.forward")) : Text(shown))
+                    // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
+                    // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
+                    (disabled && explains ? Text(shown) + Text("\u{00A0}") + Text(Image(systemName: "chevron.forward")) : Text(shown))
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
