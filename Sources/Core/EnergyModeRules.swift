@@ -15,6 +15,48 @@ public enum EnergyMode: Int, Codable, CaseIterable, Sendable {
     }
 }
 
+/// macOS's Energy Mode per power source, read from `pmset -g custom` (read-only, no privileges).
+/// A source whose section or `powermode` line is missing, or holds an unknown number, is nil.
+public struct EnergyModeReading: Equatable, Sendable {
+    public var battery: EnergyMode?
+    public var charger: EnergyMode?
+
+    public init(battery: EnergyMode? = nil, charger: EnergyMode? = nil) {
+        self.battery = battery
+        self.charger = charger
+    }
+
+    public func mode(for scope: PowerSourceScope) -> EnergyMode? { scope == .battery ? battery : charger }
+
+    /// Sections start with "Battery Power:" or "AC Power:" (other sources, a UPS say, are ignored);
+    /// within one, the first `powermode N` line counts.
+    public static func parse(_ text: String) -> EnergyModeReading {
+        var reading = EnergyModeReading()
+        var section: PowerSourceScope?
+        var seen: Set<String> = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasSuffix(":") {
+                switch line {
+                case "Battery Power:": section = .battery
+                case "AC Power:": section = .charger
+                default: section = nil
+                }
+                continue
+            }
+            guard let scope = section else { continue }
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count == 2, parts[0] == "powermode", let n = Int(parts[1]) else { continue }
+            let key = scope == .battery ? "b" : "c"
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            let mode = EnergyMode(rawValue: n)
+            if scope == .battery { reading.battery = mode } else { reading.charger = mode }
+        }
+        return reading
+    }
+}
+
 extension PowerSourceScope {
     /// `pmset`'s arguments for an Energy Mode change: always one named source, never every source.
     public static func pmsetArguments(energyMode: EnergyMode, scope: PowerSourceScope) -> [String] {

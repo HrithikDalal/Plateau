@@ -4,13 +4,35 @@ import Foundation
 /// Never changes anything: `-g` only reports. Bounded by a timeout so a hung pmset can't stall the app.
 public enum SystemChargeLimitReader {
     public static func read(timeout: TimeInterval = 3) -> SystemChargeLimit {
+        switch PmsetReport.run(["-g", "battlimit"], timeout: timeout) {
+        case .success(let text): return SystemChargeLimit.parse(text)
+        case .failure(let why): return SystemChargeLimit(.unknown(why.reason))
+        }
+    }
+}
+
+/// Runs `/usr/bin/pmset -g custom` (read-only) for macOS's Energy Mode per power source.
+public enum EnergyModeReader {
+    public static func read(timeout: TimeInterval = 3) -> EnergyModeReading? {
+        guard case .success(let text) = PmsetReport.run(["-g", "custom"], timeout: timeout) else { return nil }
+        return EnergyModeReading.parse(text)
+    }
+}
+
+/// Runs `/usr/bin/pmset` with report-only arguments (`-g ...`), bounded by a timeout.
+public enum PmsetReport {
+    public struct Failure: Error { public let reason: String }
+
+    public static func run(_ arguments: [String], timeout: TimeInterval) -> Result<String, Failure> {
+        // Report-only: never anything that changes a setting.
+        guard arguments.first == "-g" else { return .failure(Failure(reason: "not a report")) }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "battlimit"]
+        task.arguments = arguments
         let out = Pipe()
         task.standardOutput = out
         task.standardError = FileHandle.nullDevice
-        do { try task.run() } catch { return SystemChargeLimit(.unknown("couldn't run pmset")) }
+        do { try task.run() } catch { return .failure(Failure(reason: "couldn't run pmset")) }
 
         let done = DispatchSemaphore(value: 0)
         let output = OutputBox()
@@ -20,12 +42,12 @@ public enum SystemChargeLimitReader {
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             task.terminate()
-            return SystemChargeLimit(.unknown("pmset timed out"))
+            return .failure(Failure(reason: "pmset timed out"))
         }
         let data = output.get()
         task.waitUntilExit()
-        guard task.terminationStatus == 0 else { return SystemChargeLimit(.unknown("pmset exited \(task.terminationStatus)")) }
-        return SystemChargeLimit.parse(String(decoding: data, as: UTF8.self))
+        guard task.terminationStatus == 0 else { return .failure(Failure(reason: "pmset exited \(task.terminationStatus)")) }
+        return .success(String(decoding: data, as: UTF8.self))
     }
 }
 

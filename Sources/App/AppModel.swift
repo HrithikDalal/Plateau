@@ -22,6 +22,8 @@ struct AppHooks {
     var notifier: NotificationPort? = nil
     /// Replaces `top`'s energy reading. Nil: an empty list in this test.
     var readEnergy: (() -> EnergyReading)? = nil
+    /// Replaces `pmset -g custom`'s Energy Mode reading. Nil: nothing is read in this test.
+    var readEnergyModes: (() -> EnergyModeReading?)? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -227,6 +229,10 @@ final class AppModel {
     /// Failed tries in a row; at `energyModeMaxTries` Plateau stops until the situation changes.
     var energyModeFailures = 0
     var energyModeLastSwitchedAt: Date?
+    /// macOS's Energy Mode per source as last read (`pmset -g custom`, once a minute); nil before a read.
+    var energyModeReading: EnergyModeReading?
+    var lastEnergyModeRead = Date.distantPast
+    var energyModeReadInFlight = false
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
     var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
@@ -290,7 +296,7 @@ final class AppModel {
     private var lastPersist = Date()
     private let defaults: StateStore?
     private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
-    private let hooks: AppHooks?
+    let hooks: AppHooks?   // internal: the model's extensions read through it too
     /// Nil while rendering screenshots and in tests that don't supply one: nothing is posted then.
     private let notifier: NotificationPort?
     private var notificationPlanner = NotificationPlanner()
@@ -483,7 +489,7 @@ final class AppModel {
         }
         snapshot = s
         // After the battery read: a "no limit" reading means something different on battery.
-        if !simulation { refreshSystemLimit(now: now) }
+        if !simulation { refreshSystemLimit(now: now); refreshEnergyModeReading(now: now) }
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
         if canSwitchLowPowerMode {
             // While the High Power rules act, the charger's Energy Mode is theirs (energyModeRulesActive).

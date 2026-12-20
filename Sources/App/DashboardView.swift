@@ -262,7 +262,8 @@ struct OverviewPage: View {
                         StatValue(title: "Current", value: formatMilliamps(s.amperageMA), symbol: "waveform.path")
                         StatValue(title: "Charger", value: model.chargerHeldOff ? "Switched off" : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
                                   detail: model.chargerHeldOff ? "by Plateau" : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
-                        StatValue(title: "Low Power Mode", value: s.lowPowerMode ? "On" : "Off", symbol: "leaf")
+                        StatValue(title: "Energy Mode", value: model.energyModeShown.value, detail: model.energyModeShown.detail,
+                                  symbol: "gauge.with.dots.needle.67percent")
                     }
                 }
 

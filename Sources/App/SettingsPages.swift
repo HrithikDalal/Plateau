@@ -99,7 +99,7 @@ struct SettingsPage: View {
                         .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
-                SettingRow(title: "Switch it automatically", detail: lowPowerDetail) {
+                SettingRow(title: "Switch Low Power Mode automatically", detail: lowPowerDetail) {
                     Toggle("Switch Low Power Mode automatically", isOn: $model.lowPowerRules.enabled).labelsHidden().toggleStyle(.switch)
                 }
                 if model.lowPowerRules.enabled {
@@ -127,7 +127,11 @@ struct SettingsPage: View {
                 Text("High Power is one of macOS's Energy Modes, with Automatic and Low Power. macOS keeps one for the charger and one for battery.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
-                SettingRow(title: "Switch it automatically", detail: highPowerDetail,
+                SettingRow(title: "Energy Mode now", detail: model.energyModeNowText.map { "\($0)." } ?? "Not read yet.") {
+                    EmptyView()
+                }
+                Hairline()
+                SettingRow(title: "Switch High Power Mode automatically", detail: highPowerDetail,
                            feature: model.simulation ? nil : model.feature("High Power Mode rules")) {
                     Toggle("Switch High Power Mode automatically",
                            isOn: Binding(get: { model.energyModeRules.enabled && model.canSwitchEnergyMode },
@@ -143,11 +147,11 @@ struct SettingsPage: View {
                     }
                     Hairline()
                     SettingRow(title: "Battery cooler than", detail: "At this temperature it goes back to Automatic, and returns to High Power 2 °C below it.") {
-                        Stepper(value: $model.energyModeRules.maxBatteryTemperatureC, in: EnergyModeRules.temperatureRange) {
-                            Text("\(model.energyModeRules.maxBatteryTemperatureC) °C").font(TypeScale.smallValue).monospacedDigit()
-                        }
-                        .accessibilityLabel("Battery temperature threshold")
-                        .accessibilityValue("\(model.energyModeRules.maxBatteryTemperatureC) degrees")
+                        // The standard value-plus-stepper pair (designer r2 minor 11).
+                        Text("\(model.energyModeRules.maxBatteryTemperatureC) °C").font(TypeScale.smallValue).monospacedDigit()
+                        Stepper("Battery temperature threshold", value: $model.energyModeRules.maxBatteryTemperatureC,
+                                in: EnergyModeRules.temperatureRange).labelsHidden()
+                            .accessibilityValue("\(model.energyModeRules.maxBatteryTemperatureC) degrees")
                     }
                     if model.lowPowerRules.enabled && model.lowPowerRules.onCharger != .leave {
                         Text("While these rules act, Low Power Mode's \"On the charger\" choice is skipped: both change the same macOS setting.")

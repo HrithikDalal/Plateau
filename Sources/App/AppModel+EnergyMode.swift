@@ -62,6 +62,54 @@ extension AppModel {
         sendEnergyMode(EnergyModeChange(mode, source))
     }
 
+    /// How often macOS's Energy Mode is re-read (read-only `pmset -g custom`).
+    static let energyModeReadInterval: TimeInterval = 60
+
+    /// Re-reads macOS's Energy Mode at most once a minute, and soon after Plateau changes it.
+    func refreshEnergyModeReading(now: Date) {
+        guard !energyModeReadInFlight,
+              now.timeIntervalSince(lastEnergyModeRead) >= Self.energyModeReadInterval || now < lastEnergyModeRead else { return }
+        lastEnergyModeRead = now
+        if let hooks {
+            guard let read = hooks.readEnergyModes else { return }
+            energyModeReading = read()
+            return
+        }
+        energyModeReadInFlight = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let reading = EnergyModeReader.read()
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.energyModeReadInFlight = false
+                    self.energyModeReading = reading
+                }
+            }
+        }
+    }
+
+    /// Overview's Energy Mode statistic for the source in use: macOS's reading where there is one;
+    /// otherwise only Low Power Mode is known (from macOS's own flag), and the rest is "–".
+    var energyModeShown: (value: String, detail: String?) {
+        let scope: PowerSourceScope = effectivelyPluggedIn ? .charger : .battery
+        let low = snapshot?.lowPowerMode ?? false
+        if simulation { return (low ? EnergyMode.low.title : EnergyMode.automatic.title, "simulated") }
+        guard let mode = energyModeReading?.mode(for: scope) else {
+            return low ? (EnergyMode.low.title, nil) : ("–", "not read yet")
+        }
+        let bySource = scope == .charger ? "on the charger" : "on battery"
+        // Plateau's own High (saved, so it survives a relaunch) is named as Plateau's.
+        let byPlateau = scope == .charger && mode == .high && energyModeSetHigh
+        return (mode.title, byPlateau ? "set by Plateau" : bySource)
+    }
+
+    /// "High Power on the charger, Automatic on battery", or nil before a reading.
+    var energyModeNowText: String? {
+        if simulation { return "Read from macOS when Plateau runs on the real battery" }
+        guard let r = energyModeReading, r.battery != nil || r.charger != nil else { return nil }
+        return "\(r.charger?.title ?? "Unknown") on the charger, \(r.battery?.title ?? "unknown") on battery"
+    }
+
     /// "Last switched to High Power on the charger at 14:32", or nil before any change this session.
     var energyModeLastSwitchText: String? {
         guard let c = energyModeLastSwitched, let at = energyModeLastSwitchedAt else { return nil }
@@ -78,6 +126,7 @@ extension AppModel {
                 self.energyModeLastSwitched = change
                 self.energyModeLastSwitchedAt = self.currentDate()
                 if change.source == .charger { self.energyModeSetHigh = change.mode == .high }
+                self.lastEnergyModeRead = .distantPast   // show the change at the next reading
             case .success(let resp):
                 self.energyModeFailed(change, why: resp.error ?? "the helper refused")
             case .failure:
