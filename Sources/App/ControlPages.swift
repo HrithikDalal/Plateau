@@ -124,13 +124,6 @@ struct ChargeControlPage: View {
                         .labelsHidden().toggleStyle(.switch)
                 }
                 Hairline()
-                SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
-                           feature: f("Prevent sleep until limit")) {
-                    Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
-                                                                       set: { model.settings.preventSleepUntilLimit = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
-                }
-                Hairline()
                 if f("Keep limit when app is closed")?.state == .byMacOS {
                     SettingRow(title: "Keep the limit after quitting", detail: "Always on here: macOS's own Charge Limit keeps working after Plateau quits.",
                                feature: f("Keep limit when app is closed")) { EmptyView() }
