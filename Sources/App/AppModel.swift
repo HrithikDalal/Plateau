@@ -222,6 +222,9 @@ final class AppModel {
     /// A change the rules want that the helper hasn't confirmed yet, and when it was last sent.
     var energyModePending: EnergyModeChange?
     var energyModeLastAttempt = Date.distantPast
+    /// The last change the helper confirmed, and when: shown so a rule's action can be seen (UX r1 M6).
+    var energyModeLastSwitched: EnergyModeChange?
+    var energyModeLastSwitchedAt: Date?
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
     var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }

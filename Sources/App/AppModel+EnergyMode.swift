@@ -55,12 +55,20 @@ extension AppModel {
         sendEnergyMode(EnergyModeChange(mode, source))
     }
 
+    /// "Last switched to High Power on the charger at 14:32", or nil before any change this session.
+    var energyModeLastSwitchText: String? {
+        guard let c = energyModeLastSwitched, let at = energyModeLastSwitchedAt else { return nil }
+        return "Last switched to \(c.mode.title) \(c.source == .charger ? "on the charger" : "on battery") at \(at.formatted(date: .omitted, time: .shortened))."
+    }
+
     private func sendEnergyMode(_ change: EnergyModeChange) {
         helperSend(HelperRequest(command: .setEnergyMode, energyMode: change.mode, energyModeSource: change.source)) { [weak self] r in
             guard let self else { return }
             switch r {
             case .success(let resp) where resp.ok:
                 if self.energyModePending == change { self.energyModePending = nil }
+                self.energyModeLastSwitched = change
+                self.energyModeLastSwitchedAt = self.currentDate()
                 if change.source == .charger { self.energyModeSetHigh = change.mode == .high }
             case .success(let resp):
                 self.lastActionMessage = "Energy Mode wasn't changed: \(resp.error ?? "the helper refused"). Plateau tries again."

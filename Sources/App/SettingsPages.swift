@@ -18,8 +18,18 @@ struct SettingsPage: View {
         if model.simulation { return "The simulator has no Energy Mode of its own, so this stays off here." }
         if !model.policy.powerMode { return "Switching needs the helper with Energy Mode allowed in its policy, which is off until a supervised check on this Mac." }
         if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
-        return "On the charger: High Power while the charger is strong enough and the battery is cooler than the threshold, otherwise Automatic. Acts only when you plug in or the temperature crosses the threshold; on battery nothing changes."
+        let base = "On the charger: High Power while the charger is strong enough and the battery is cooler than the threshold, otherwise Automatic. Acts only when you plug in or the temperature crosses the threshold; on battery nothing changes."
+        return model.energyModeLastSwitchText.map { base + " " + $0 } ?? base
     }
+
+    private var chargerAtLeastDetail: String {
+        let base = "Weaker chargers keep Automatic, so High Power doesn't drain the battery while plugged in."
+        guard let w = model.snapshot?.adapterRatedWatts else { return base }
+        return base + " This charger: \(Int(w.rounded())) W."
+    }
+
+    /// Both rule sets change the same macOS setting on the charger, so Low Power's choice there waits.
+    private var energyRulesActOnCharger: Bool { model.energyModeRules.enabled && model.canSwitchEnergyMode }
 
     private var loginDetail: String {
         switch model.loginItemState {
@@ -94,7 +104,9 @@ struct SettingsPage: View {
                 }
                 if model.lowPowerRules.enabled {
                     Hairline()
-                    SettingRow(title: "On the charger", detail: "When you plug in.") {
+                    SettingRow(title: "On the charger", detail: energyRulesActOnCharger
+                               ? "When you plug in. Skipped while High Power Mode's rules act: both change the same macOS setting."
+                               : "When you plug in.") {
                         Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onCharger,
                                   label: "Low Power Mode on the charger")
                     }
@@ -112,6 +124,8 @@ struct SettingsPage: View {
             }
 
             PageSection(title: "High Power Mode") {
+                Text("High Power is one of macOS's Energy Modes, with Automatic and Low Power. macOS keeps one for the charger and one for battery.")
+                    .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
                 SettingRow(title: "Switch it automatically", detail: highPowerDetail,
                            feature: model.simulation ? nil : model.feature("High Power Mode rules")) {
@@ -123,7 +137,7 @@ struct SettingsPage: View {
                 }
                 if model.energyModeRules.enabled && model.canSwitchEnergyMode {
                     Hairline()
-                    SettingRow(title: "Charger at least", detail: "Weaker chargers keep Automatic, so High Power doesn't drain the battery while plugged in.") {
+                    SettingRow(title: "Charger at least", detail: chargerAtLeastDetail) {
                         Segmented(options: EnergyModeRules.wattChoices.map { ("\($0) W", $0) }, selection: $model.energyModeRules.minimumChargerWatts,
                                   label: "Minimum charger for High Power")
                     }

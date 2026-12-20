@@ -140,18 +140,18 @@ struct TimedCaptureTests {
     @Test func aStuckProgramIsStoppedAtTheLimit() {
         let started = Date()
         #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
-            try TimedProcess.capture("/bin/sleep", ["31.4159"], timeout: 0.3, limit: 100)
+            try TimedProcess.capture("/bin/sleep", [Self.uniqueSeconds.capture], timeout: 0.3, limit: 100)
         }
         #expect(Date().timeIntervalSince(started) < 2.5, "stopped, not waited for")
-        #expect(Self.goneSoon("^/bin/sleep 31[.]4159$"), "the program was stopped, not left running")
+        #expect(Self.goneSoon(Self.pattern(Self.uniqueSeconds.capture)), "the program was stopped, not left running")
     }
 
     /// Engineer r1 minor 5: `run` must stop the program too, not just stop waiting for it.
     @Test func runStopsAStuckProgram() {
         #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
-            try TimedProcess.run("/bin/sleep", ["27.1828"], timeout: 0.3)
+            try TimedProcess.run("/bin/sleep", [Self.uniqueSeconds.run], timeout: 0.3)
         }
-        #expect(Self.goneSoon("^/bin/sleep 27[.]1828$"))
+        #expect(Self.goneSoon(Self.pattern(Self.uniqueSeconds.run)))
     }
 
     /// Gone within 2 s: a runner that never stops the program leaves it running for 30 s.
@@ -159,6 +159,14 @@ struct TimedCaptureTests {
         for _ in 0..<20 { if !running(commandLine) { return true }; Thread.sleep(forTimeInterval: 0.1) }
         return false
     }
+
+    /// Sleep lengths no other test run uses: pgrep looks system-wide, and another copy of this suite
+    /// running at the same time (a reviewer's, say) would otherwise be mistaken for a leftover.
+    static let uniqueSeconds: (capture: String, run: String) = {
+        let tag = String(format: "%06d", Int(getpid()) % 1_000_000)
+        return ("31.\(tag)1", "27.\(tag)2")
+    }()
+    static func pattern(_ seconds: String) -> String { "^/bin/sleep " + seconds.replacingOccurrences(of: ".", with: "[.]") + "$" }
 
     /// Whether a process whose whole command line matches this pattern is running (pgrep: read-only).
     /// Anchored, so a shell or tool that merely mentions the command doesn't count.
