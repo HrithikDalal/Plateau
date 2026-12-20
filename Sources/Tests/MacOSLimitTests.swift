@@ -656,7 +656,9 @@ struct MacOSLimitAppWiringTests {
         let (mac, model) = start(prefs)
         model.setLimit(60)
         #expect(prefs.values.limit == 80)
-        #expect(model.perform(.setChargeLimit(50)) == "Set macOS's Charge Limit to 80% (its lowest)")
+        var final: String?
+        #expect(model.perform(.setChargeLimit(50)) { final = $0 } == AppModel.sentToHelperOutcome)
+        #expect(final == "Set macOS's Charge Limit to 80% (its lowest)")
         withExtendedLifetime(mac) {}
     }
 
@@ -696,7 +698,9 @@ struct MacOSLimitAppWiringTests {
         #expect(model.limitInForce == 100, "no macOS limit: it charges to 100%, not Plateau's unusable 60%")
         model.setLimit(85)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 85))
-        #expect(model.perform(.setChargeLimit(90)) == "Done")
+        var final: String?
+        #expect(model.perform(.setChargeLimit(90)) { final = $0 } == AppModel.sentToHelperOutcome)
+        #expect(final == "Done")
         #expect(prefs.values.limit == 90)
         #expect(model.perform(.pauseCharging).hasPrefix("Skipped: only macOS can pause charging"))
         withExtendedLifetime(mac) {}
@@ -1207,5 +1211,24 @@ struct MacOSLimitOnBatteryTests {
         mac.cablePluggedIn = true
         mac.run(70, model: model)
         #expect(model.macOSLimit == 80 && model.macOSLimitAwaitingNextPercent == nil)
+    }
+}
+
+/// UX r2 R2-1: a scheduled change of macOS's limit is logged with the helper's answer, not "Done" first.
+@Suite("Schedule log: macOS's limit is logged with the helper's answer")
+@MainActor
+struct ScheduleMacOSLimitOutcomeTests {
+    @Test func aRefusedChangeIsLoggedAsFailed() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        prefs.failWrites = true
+        var final: String?
+        #expect(model.perform(.setChargeLimit(85)) { final = $0 } == AppModel.sentToHelperOutcome)
+        #expect(final?.hasPrefix("Failed") == true, "got \(final ?? "nothing")")
+        #expect(prefs.values.limit == 90)
     }
 }

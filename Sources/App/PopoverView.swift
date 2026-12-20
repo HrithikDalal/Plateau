@@ -322,7 +322,9 @@ struct PopoverView: View {
             (full, !model.canUse("Calibration") ? model.unavailableReason("Calibration").short : "macOS's limit is on")
         }
         return HStack(spacing: Space.s) {
-            if c.manualDischargeTarget != nil {
+            // A running automatic discharge can be stopped here too (UX r2: the r1 fix reached only the
+            // right-click menu); stopping it switches the setting off, and says so.
+            if c.manualDischargeTarget != nil || model.automaticDischargeRunning {
                 ActionTile(title: "Stop discharge", symbol: "stop.circle", tint: Theme.ochre) { model.stopDischarge() }
             } else if !model.settings.automaticDischarge {
                 ActionTile(title: "Discharge", symbol: "arrow.down.right.circle", tint: Theme.ochre,
