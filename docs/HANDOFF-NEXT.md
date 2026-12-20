@@ -196,7 +196,7 @@ at 16:23:57.** Run from `/var/tmp/plateau-verify-4`, checksum `ed89e31c…`, the
 | The charger should be on but isn't (macOS shows it disconnected, no discharge running) | **Stop discharge** in Plateau. Then quit Plateau: the helper switches the charger on within 90 s. Then `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset` (exit 0 = done). |
 | `--reset` exits 1 ("Reset incomplete") | Run it again. If it still fails: `sudo launchctl bootout system/com.plateau.helper`, then `--reset` again, then restart the Mac. Keep the log. |
 | `--reset` exits 3 | Only macOS's Charge Limit or the MagSafe light is left: set the limit in System Settings → Battery. |
-| `--reset` exits 4 | Nothing is recorded but the charger key reads "off": see the next row. |
+| `--reset` exits 4 | Nothing is recorded but the charger key reads "off" (next row), or (protocol 3) the charger key couldn't be read, so whether the charger is on can't be told: check `--read-keys CHIE`, then restart the Mac if it can't be read. |
 | `--record` prints a WARNING about `CHIE` | A key is off with nothing recorded. Quit every other battery app, run `--record` again, restart the Mac if it persists (SAFETY §5). |
 | Anything unexpected | `sudo scripts/uninstall-helper.sh` (it stops without removing anything if the charger isn't confirmed on). Keep `/var/log/com.plateau.helper.log`. |
 
@@ -624,7 +624,8 @@ caption wrapping, and faint chart fills in dark mode.
   include what the live run teaches.
 - **Daily-driver basics:** installing the app in /Applications (it runs from `build/`, which
   `make clean` deletes) and launch at login (a system setting: your go-ahead).
-- Several menu-bar items and right-click actions; macOS-forced calibration; High Power Mode rules.
+- Several menu-bar items and right-click actions; macOS-forced calibration. (High Power Mode rules: built on
+  the branch `helper-next`, see its section below; no view yet.)
 - The unattended-resume tool stays disabled.
 
 ## helper-next (local branch, 2026-12-20): helper fixes, protocol 3, two new switches
@@ -647,7 +648,8 @@ Helper and Core fixes. These are active as soon as this helper is installed, wit
 - **E6: going-to-sleep latch.** From "will sleep" until "has powered on", the helper refuses to switch
   the charger off, with a 300 s timeout in case the powered-on message never comes. An `apply` that
   arrives while latched runs the sleep preparation again. After wake, a discharge can resume up to 30 s
-  late, if the app's re-send arrives before the powered-on message (the next re-send is honoured).
+  late, if the app's re-send arrives before the powered-on message: that one is refused, the discharge
+  isn't cancelled, and the next re-send is honoured (tested with fakes).
 - **E14: guessed record entries.** A record that can't be read is taken as "charger and charging may be
   changed". Those entries are now marked as guesses. Only an explicit `--reset` clears a guess, and only
   when no usable key turns up on a fresh probe; the service keeps a guess listed and retries it (the key
@@ -748,7 +750,7 @@ checksum below should hold after a merge; check it anyway.
    same source. Tell me what you saw.)
 
 ### Results (fakes only)
-569 tests in 98 suites pass. The app and the helper build with 0 warnings, and the strict-concurrency
+571 tests in 98 suites pass (20 more runs of the same test binary: all passed). The app and the helper build with 0 warnings, and the strict-concurrency
 checks report 0 warnings for both. Each fix was checked by breaking it on purpose, and every breakage
 made at least one test fail (two survived at first, and tests were added for them). Two helper builds from the clean tree are identical:
 SHA-256 `4ef0cfeb…94b863f`, helper source `fd6cc3cb…`, protocol 3.
