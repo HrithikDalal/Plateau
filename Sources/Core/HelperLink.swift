@@ -41,6 +41,8 @@ public struct HelperLink: Equatable, Sendable {
     public var probeFromHelper: HardwareProbe? { connection == .connected ? helperProbe : nil }
     private var lastSent: AppliedState?
     private var lastSentAt = Date.distantPast
+    /// The last state sent while connected: what a retry repeats while the link is in error.
+    private var connectedState: AppliedState?
     /// The helper's last reply said the charger is switched off, and when that reply came.
     private var confirmedOff = false
     private var confirmedAt = Date.distantPast
@@ -62,16 +64,27 @@ public struct HelperLink: Equatable, Sendable {
 
     /// What the periodic check (`statusPollDue`) sends. Normally a status poll. While the link is in
     /// error (a request failed or timed out; not "not installed", not another protocol), the retry
-    /// carries the instruction itself: `apply` with the state the app wants now. A reply that never
-    /// reaches the app doesn't mean the helper didn't act, so with only status polls neither a Stop nor
-    /// a discharge's heartbeat would reach it until the link recovered, and the helper's 90 s timeout
-    /// would be what switched the charger back on. One request per retry slot (every `retryInterval`):
-    /// it counts as the heartbeat, and `stateToSend` waits until a reply says the link is back.
+    /// carries an instruction: `apply`. A reply that never reaches the app doesn't mean the helper didn't
+    /// act, so with only status polls neither a Stop nor a discharge's heartbeat would reach it until the
+    /// link recovered, and the helper's 90 s timeout would be what switched the charger back on. One
+    /// request per retry slot (every `retryInterval`): it counts as the heartbeat, and `stateToSend` waits
+    /// until a reply says the link is back.
+    ///
+    /// What it carries is NOT the app's state of the moment: a failed reply disables the policy, and the
+    /// rules then compute a state as if nothing were allowed (a different limit, no heat or sailing
+    /// pause), which could switch the charger off unasked or release a pause. The retry repeats the last
+    /// state sent while connected, and the only change it takes from `wanted` is the charger coming back
+    /// on (a Stop, the end of a discharge): never switched off anew, never a pause released, nothing else.
+    /// With nothing sent while connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
-        guard case .error = connection, let wanted else { return HelperRequest(command: .status) }
-        lastSent = wanted
+        guard case .error = connection, let wanted, var base = connectedState else { return HelperRequest(command: .status) }
+        if wanted.adapterEnabled && !base.adapterEnabled {
+            base.adapterEnabled = true
+            connectedState = base
+        }
+        lastSent = base
         lastSentAt = now
-        return HelperRequest(command: .apply, state: wanted)
+        return HelperRequest(command: .apply, state: base)
     }
 
     /// The state to send now, or nil. Sends on any change, and at least every `heartbeatInterval`
@@ -81,6 +94,7 @@ public struct HelperLink: Equatable, Sendable {
         guard state != lastSent || now.timeIntervalSince(lastSentAt) >= Self.heartbeatInterval else { return nil }
         lastSent = state
         lastSentAt = now
+        connectedState = state
         return state
     }
 
@@ -124,6 +138,7 @@ public struct HelperLink: Equatable, Sendable {
         policy = .disabled
         policyNote = "Helper version mismatch: all hardware writes disabled."
         lastSent = nil
+        connectedState = nil
         confirmedOff = false
         helperProbe = nil
     }
@@ -135,6 +150,7 @@ public struct HelperLink: Equatable, Sendable {
         policy = .disabled
         policyNote = Self.notInstalledNote
         lastSent = nil
+        connectedState = nil
         confirmedOff = false
         helperProbe = nil
     }

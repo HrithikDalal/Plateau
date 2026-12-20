@@ -102,15 +102,17 @@ struct HelperLinkTests {
         }
     }
 
-    /// While the link is in error, the retry is the wanted state itself; otherwise a status poll.
+    /// While the link is in error, the retry is an instruction (the last connected state, letting the
+    /// charger back on: LinkErrorRetryTests); otherwise a status poll.
     @Test func whileInErrorTheRetryCarriesTheWantedState() {
         var link = HelperLink()
         #expect(link.pollRequest(wanted: dischargeState, now: t0).command == .status, "never connected: status")
         link.absorb(reply(adapterEnabled: false), now: t0)
+        _ = link.stateToSend(dischargeState, now: t0)
         #expect(link.pollRequest(wanted: dischargeState, now: t0).command == .status, "connected: status")
         link.absorbFailure("timed out", notInstalled: false)
         let retry = link.pollRequest(wanted: .safeDefault, now: t0 + 5)
-        #expect(retry.command == .apply && retry.state == .safeDefault, "in error: the instruction (a Stop) itself")
+        #expect(retry.command == .apply && retry.state?.adapterEnabled == true, "in error: a Stop gets through")
         #expect(link.pollRequest(wanted: nil, now: t0 + 10).command == .status, "nothing wanted yet: status")
         // Still in error: stateToSend adds nothing to the retry slot.
         #expect(link.stateToSend(.safeDefault, now: t0 + 5) == nil)
@@ -118,8 +120,11 @@ struct HelperLinkTests {
         link.absorbFailure("timed out", notInstalled: false)
         _ = link.pollRequest(wanted: dischargeState, now: t0 + 10)
         link.absorb(reply(adapterEnabled: false), now: t0 + 11)
-        #expect(link.stateToSend(dischargeState, now: t0 + 12) == nil, "the retry counted as sent")
-        #expect(link.stateToSend(dischargeState, now: t0 + 40) == dischargeState, "and as the heartbeat")
+        // The retry carried the charger back on (the Stop above); the app wanting it off again is sent
+        // only now the link is back, at once, and then counts as the heartbeat.
+        #expect(link.stateToSend(dischargeState, now: t0 + 12) == dischargeState)
+        #expect(link.stateToSend(dischargeState, now: t0 + 13) == nil, "sent once")
+        #expect(link.stateToSend(dischargeState, now: t0 + 42) == dischargeState, "and again as the heartbeat")
         // Not installed, or another protocol: nothing but status.
         link.markNotInstalled()
         #expect(link.pollRequest(wanted: dischargeState, now: t0 + 50).command == .status)

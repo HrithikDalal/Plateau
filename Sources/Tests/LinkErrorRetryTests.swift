@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+
+/// Engineer round 1, MAJOR: while the link is in error the app's policy reads as disabled, so its rules
+/// compute a state as if nothing were allowed. The retry must not carry that state: it repeats the last
+/// state sent while connected, and the only change it takes is the charger coming back on.
+@Suite("Link error: the retry never switches the charger off anew or releases a pause")
+@MainActor
+struct LinkErrorRetryTests {
+    func chieWrites(_ mac: FakeMac, from start: Int) -> [String] {
+        mac.smc.writes[start...].filter { $0.key == "CHIE" }.map { $0.bytes == [0x08] ? "off" : "on" }
+    }
+
+    @Test func aDischargeThatWasntRunningDoesntStart() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true))
+        mac.level.percent = 95
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { SystemChargeLimit(.none) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(120, model: model)
+        #expect(!mac.chargerOff, "connected, macOS has no limit: the limit in force is 100%, nothing to discharge")
+        let start = mac.smc.writes.count
+        mac.replyDelay = 5
+        mac.run(120, model: model)
+        #expect(!chieWrites(mac, from: start).contains("off"))
+        #expect(!mac.chargerOff)
+    }
+
+    @Test func aRunningAutomaticDischargeIsntToggled() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 90
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(20, model: model)
+        let start = mac.smc.writes.count
+        mac.replyDelay = 5
+        mac.run(300, model: model)
+        let writes = chieWrites(mac, from: start)
+        #expect(!writes.contains("off"), "\(writes)")
+        #expect(writes.count <= 1, "at most the charger coming back on: \(writes)")
+    }
+
+    @Test func aHeatPauseHoldsThroughABlip() {
+        let mac = FakeMac(policy: WritePolicy(chargeInhibit: true))
+        mac.smc.keys["CHTE"] = ("ui32", [0, 0, 0, 0])
+        mac.level.percent = 60
+        mac.temperatureC = 41
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.heatProtectionEnabled = true
+        mac.run(20, model: model)
+        let paused = mac.smc.keys["CHTE"]!.bytes
+        #expect(paused != [0, 0, 0, 0], "connected and too warm: charging paused")
+        mac.replyDelay = 5
+        var released = false
+        mac.run(50, model: model) { if mac.smc.keys["CHTE"]!.bytes == [0, 0, 0, 0] { released = true } }
+        #expect(!released, "the pause was released while replies timed out")
+    }
+
+    @Test func aStopStillGetsThrough() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 90
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 60)
+        mac.run(20, model: model)
+        #expect(mac.chargerOff)
+        mac.replyDelay = 5
+        mac.run(10, model: model)
+        model.run(.stopDischarge)
+        mac.run(15, model: model)
+        #expect(!mac.chargerOff, "a Stop reaches the helper while replies time out")
+    }
+
+    /// The pure rule, without a model.
+    @Test func theRetryRepeatsTheConnectedStateAndOnlyLetsTheChargerBackOn() throws {
+        var link = HelperLink()
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true, chargeInhibit: true)), now: t0)
+        let held = AppliedState(allowCharging: false, adapterEnabled: false, led: .system, holdOnDisconnect: false)
+        _ = link.stateToSend(held, now: t0)
+        link.absorbFailure("timed out", notInstalled: false)
+        // The degraded state wants charging allowed and the charger on, and a different LED.
+        let degraded = AppliedState(allowCharging: true, adapterEnabled: true, led: .off, holdOnDisconnect: true)
+        let r1 = link.pollRequest(wanted: degraded, now: t0.addingTimeInterval(5))
+        #expect(r1.command == .apply)
+        #expect(r1.state == AppliedState(allowCharging: false, adapterEnabled: true, led: .system, holdOnDisconnect: false))
+        // Wanting the charger off again doesn't switch it off anew.
+        let r2 = link.pollRequest(wanted: held, now: t0.addingTimeInterval(10))
+        #expect(r2.state?.adapterEnabled == true)
+        // Never connected: a status poll.
+        var fresh = HelperLink()
+        fresh.absorbFailure("timed out", notInstalled: false)
+        #expect(fresh.pollRequest(wanted: held, now: t0).command == .status)
+    }
+}
