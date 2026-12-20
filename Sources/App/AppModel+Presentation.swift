@@ -19,6 +19,15 @@ extension AppModel {
         return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
     }
 
+    /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
+    /// solid means happening, and the limit plainly isn't holding then (designer r2 minor 9, seen with
+    /// macOS's limit in Monitoring only).
+    var limitMarkHolds: Bool {
+        guard isEnforced else { return false }
+        guard let s = snapshot else { return true }
+        return !((s.isCharging || s.amperageMA > 50) && s.percent > limitInForce)
+    }
+
     /// What the battery is doing when Plateau's own mode isn't what's happening. Worded so it claims
     /// nothing about who caused it: "Not charging", not "Charging paused".
     enum Observed: Equatable {
