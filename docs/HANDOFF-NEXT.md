@@ -558,6 +558,7 @@ scratchpad; round 1 is summarised in `docs/REVIEW-2026-12-20.md`.
 | 2 | 3 | the dashboard's mode banner scrolled out of view; the charger counted as off before the helper confirmed it; link-error retries could hold a pause past the helper's watchdog | `86a2990`, `694b2b7`, helper-next `8735185` |
 | 3 | 4 | Charge Control's Discharge drawn solid when it can't run; "Not enforced" for one reading after every discharge start; the power-flow diagram drew the charger from the request; with "Keep the limit after quitting" on, retries asked the helper to hold a pause after the app went | `054ed90`, `a91c59a`, `26eb1c9`, helper-next `dbd5544` |
 | 4 | 5 | Top up and Discharge offered during a calibration; a saved Automatic discharge steered where it couldn't run; Energy Mode lagged a Low Power change by up to a minute; an old battery reading stayed on screen as live; "Keep the limit after quitting" could still outlast a running but silent app (not reachable on this Mac) | `b76d648`, helper-next `2267035`, `2054894` |
+| 5 | 5 (UI 2, code 3) | after a dropped battery reading, the menu bar, actions and right-click menu still showed the last mode (an old discharge even came back with the reading); quitting while the simulator was on could keep a pause taken from the pretend battery (not reachable on this Mac); with replies lost, an automatic discharge ended at once but the app kept saying "switched off" for up to a minute | `d3353e5`, `294fcf8`, `a94907f`, `f258b12` |
 
 Also fixed (minors), app side on main: Discharge and Top up on Charge Control show why they can't run
 next to the button; the limit mark dims while the limit isn't holding; an unreadable battery is a solid
@@ -584,6 +585,25 @@ Hand checks for these (simulation is enough unless noted):
   12. With the other app open (real battery): Discharge is dashed, "the other app is running".
   13. Start a calibration (simulation): Discharge and Top up turn dashed, "Calibrating".
   14. Press a dashed button twice on a scrolled page: the message shows pinned under the banner both times.
+
+Round 5 changed: a dropped reading shows a warning triangle in the menu bar, a solid "Battery status
+unreadable" warning pinned under the banner, every action dashed with "Battery unreadable", the Low Power
+switch disabled, and stops a running discharge, Top up or calibration with a message. Leaving the
+simulator drops its reading; quitting from it keeps nothing paused. A charger asked back on but not yet
+confirmed reads "Charger asked back on" (power flow "Asked on"), never "switched off". A long
+`plateau://` link is cut to 60 characters in the message. The stale-reading grace covers one and a half
+update intervals. **Open decision for you:** in a link error an automatic discharge ends at once and
+starts again when replies return, so one lost reply can switch the charger on and off once (SAFETY.md,
+"One reply from the helper is lost").
+
+Hand checks for round 5 (simulation renders are in place; the real-battery ones can't be forced safely,
+so they wait for a natural fault):
+  15. Open `plateau://` followed by a few hundred characters: the pinned message is one or two lines,
+      ending in "…".
+  16. Turn the simulator on, then off: the real battery's reading shows within one update, never the
+      pretend one.
+  17. (Only if it happens naturally) battery unreadable for 15 s: the menu bar shows a warning
+      triangle, the dashboard pins "Battery status unreadable", every button is dashed.
 
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
