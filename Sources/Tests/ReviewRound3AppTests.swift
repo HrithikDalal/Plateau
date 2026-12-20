@@ -371,6 +371,34 @@ struct ReadingLostTests {
         #expect(model.lastActionMessage?.contains("discharge") == true, "and it says the discharge stopped")
     }
 
+    /// Code r6 MAJOR 2: the hardware is handed back when the reading goes, not at the watchdog.
+    @Test func theChargerIsHandedBackAsTheReadingGoes() {
+        let (mac, model) = dropAfterADischarge()
+        #expect(model.readingLost)
+        #expect(!mac.chargerOff, "back on at once, so \"stopped\" is true")
+    }
+
+    /// Code r6 MAJOR 2: a limit lifted for a Top up is put back while the battery can't be read.
+    @Test func aLiftedLimitIsPutBackWhileUnreadable() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        mac.level.percent = 60
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        model.toggleTopUp()
+        #expect(prefs.values.limit == 100)
+        readable = false
+        mac.run(120, model: model)
+        #expect(model.readingLost && !model.controller.topUpActive)
+        #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil, "put back without a reading")
+    }
+
     /// Code r5 MAJOR 3: when the reading comes back, the old discharge doesn't switch the charger off again.
     @Test func theOldDischargeDoesntComeBackWithTheReading() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
@@ -499,9 +527,17 @@ struct ChargerReturnAskedTests {
         #expect(mac.chargerOff && model.chargerHeldOff && !model.chargerReturnAsked)
         mac.replyDelay = 30                        // replies lost; the helper still acts
         mac.run(40, model: model)
-        #expect(model.requested.adapterEnabled, "the app asks for the charger back")
-        #expect(model.chargerHeldOff, "on this branch the release isn't confirmed during the link error")
-        #expect(model.chargerReturnAsked, "so it's shown as asked, not as switched off")
+        #expect(model.requested.adapterEnabled, "the app wants the charger back")
+        #expect(model.chargerHeldOff, "the release isn't confirmed during the link error")
+        if model.lastSentAsksChargerOn {
+            // helper-next: its retry sends the apply, so the charger is asked back on and shown so.
+            #expect(model.chargerReturnAsked, "shown as asked, not as switched off")
+        } else {
+            // main: its retry is a status poll, so nothing asked for the charger: it is still off, and
+            // shown off until the helper's watchdog (code r6 MAJOR 3).
+            #expect(!model.chargerReturnAsked && model.chargerShownOff)
+            #expect(mac.chargerOff, "and it really is off")
+        }
         mac.replyDelay = 0
         mac.run(150, model: model)
         #expect(!model.chargerReturnAsked, "nothing left unconfirmed once replies arrive")

@@ -58,6 +58,10 @@ final class AppModel {
     /// When Plateau last asked for the charger back on; "asked back on" waits as long, so an ordinary
     /// Stop doesn't flash it before the reply (UI r6 minor 7).
     private(set) var chargerOnAskedAt: Date?
+    /// The last state actually sent to the helper asked for the charger on (a reset counts). A status
+    /// poll sends no state, so on a build whose link-error retry is a poll, nothing new has been asked
+    /// (code r6 MAJOR 3).
+    private(set) var lastSentAsksChargerOn = true
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
     var warnings: [String] {
@@ -477,6 +481,8 @@ final class AppModel {
 
     private func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
+        if request.command == .reset { lastSentAsksChargerOn = true }
+        else if let s = request.state { lastSentAsksChargerOn = s.adapterEnabled }
         if let hooks { hooks.sendToHelper(request, done); return }
         let callback = MainActorCallback(done)
         helperQueue.async {
@@ -523,6 +529,12 @@ final class AppModel {
                     requested = .passthrough
                     chargerHeldOff = false
                     chargerReleasedSinceReading = false
+                    // Hand the hardware back now, as on switching to the simulator, so "stopped" is true at
+                    // once rather than when the helper's watchdog acts (code r6 MAJOR 2).
+                    if launchMode == .normal && helper == .connected {
+                        link.handBack()
+                        helperSend(HelperRequest(command: .reset)) { _ in }
+                    }
                     // Nor does it come back with the reading, switching the charger off unasked (code r5 MAJOR 3).
                     var stopped: [String] = []
                     if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
@@ -532,6 +544,9 @@ final class AppModel {
                         say("Plateau stopped \(stopped.joined(separator: " and ")): it can't read the battery. Start it again once the battery reads.")
                     }
                 }
+                // A limit lifted for the Top up or calibration just stopped is put back now, not when the
+                // battery next reads: it would charge to 100% meanwhile (code r6 MAJOR 2).
+                if readingLost && controller.macOSLimitLiftedFrom != nil { refreshSystemLimit(now: now); manageMacOSLimitLift() }
                 return
             }
             batteryReadFailing = false
@@ -1700,7 +1715,7 @@ final class AppModel {
         // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
         if let what = Self.linkDescription(parts, limitRange: limitInputRange, byMacOS: canSetMacOSLimit), !confirmed(what) {
-            say("Link not followed: \(url.absoluteString)")
+            say("Link not followed: \(Self.shortLink(url))")
             return
         }
         switch parts[0] {
