@@ -78,6 +78,25 @@ struct AssumedRecordTests {
         #expect(!ctl.outstandingChanges.contains("adapter") && ctl.current.adapterEnabled)
     }
 
+    /// When --reset clears a guessed charger entry because CHIE can't be read, it must not report
+    /// success: it exits 4 (charger state unknown), so the uninstaller stops instead of removing the
+    /// helper with the charger possibly off and nothing on record.
+    @Test func aResetThatClearsAGuessedChargerEntryExitsFourNotZero() throws {
+        try corruptRecord()
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x08]), "CHTE": ("ui32", [0, 0, 0, 0])])
+        smc.unreadableKeys = ["CHIE"]
+        // Built as SMCController.live() builds it: the start-up probe's unreadable keys are kept.
+        let outcome = HardwareProber.examine(smc: smc)
+        let ctl = SMCController(smc: smc, probe: outcome.probe, policy: WritePolicy(adapterControl: true, chargeInhibit: true),
+                                policyNote: "", store: store(), batteryPercent: { 80 }, probeUnreadable: outcome.unreadable)
+        let restored = ctl.rollBack(why: "manual --reset", includingMacOSLimit: true, clearingGuesses: true)
+        #expect(restored.contains { $0.hasPrefix("adapter: listed only because the record was unreadable") })
+        #expect(ctl.outstandingChanges.isEmpty)
+        let unrecorded = ctl.unrecordedChanges()
+        #expect(unrecorded.contains { $0.hasPrefix("CHIE couldn't be read") })
+        #expect(HelperExit.reset(outstanding: ctl.outstandingChanges, unrecorded: !unrecorded.isEmpty) == 4)
+    }
+
     /// Clearing a guess is only for an entry whose key can't be found: an explicit --reset with the key
     /// readable restores through it.
     @Test func anExplicitResetStillRestoresAGuessWhoseKeyReads() throws {

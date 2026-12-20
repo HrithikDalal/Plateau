@@ -137,4 +137,32 @@ struct SleepLatchWiringTests {
         #expect(mac.chargerOff, "resumed after wake")
         #expect(model.controller.manualDischargeTarget == 60)
     }
+
+    /// A short sleep where the app wakes first: its re-send arrives before the daemon's powered-on
+    /// message and is refused. The discharge isn't cancelled, and a later re-send (within about 30 s)
+    /// switches the charger off again.
+    @Test func anAppThatWakesFirstResumesOnALaterResend() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        #expect(model.startDischarge(to: 60) == nil)
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        mac.service.systemWillSleep(now: mac.now)
+        model.systemWillSleep()
+        mac.now += 20
+        model.systemDidWake()
+        mac.run(5, model: model)
+        #expect(!mac.chargerOff, "still latched: the app's first re-send is refused")
+        #expect(model.controller.manualDischargeTarget == 60, "not cancelled")
+        mac.service.systemHasPoweredOn()
+        var resumedAfter: TimeInterval?
+        var waited: TimeInterval = 0
+        mac.run(35, model: model) {
+            waited += 5
+            if resumedAfter == nil && mac.chargerOff { resumedAfter = waited }
+        }
+        #expect(resumedAfter != nil && resumedAfter! <= 35, "resumed by a later re-send")
+        #expect(model.controller.manualDischargeTarget == 60)
+    }
 }
