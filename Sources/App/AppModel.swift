@@ -1136,6 +1136,33 @@ final class AppModel {
         return items
     }
 
+    /// The Hardware & Safety row that explains why a quick action can't run, when the reason is that
+    /// its feature can't be used on this Mac. Nil for a reason of the moment ("Plug in first", "At the
+    /// limit", macOS's limit): that page has nothing to say about those.
+    func explainingFeature(_ action: QuickAction) -> String? {
+        guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason != nil else { return nil }
+        let name: String
+        switch action {
+        case .discharge: name = "Discharge / automatic discharge"
+        case .topUp: name = "Top Up"
+        case .calibrate: name = "Calibration"
+        case .stopDischarge, .stopTopUp, .stopCalibration: return nil
+        }
+        return canUse(name) ? nil : name
+    }
+
+    enum TileOutcome: Equatable { case ran, explain(feature: String), nothing }
+
+    /// A click on a popover tile: runs the action if it can run; otherwise says which Hardware & Safety
+    /// row explains why (the view opens it), or nothing for a reason of the moment.
+    func tap(_ action: QuickAction) -> TileOutcome {
+        if let item = quickItems.first(where: { $0.action == action }), item.disabledReason == nil {
+            run(action)
+            return .ran
+        }
+        return explainingFeature(action).map { .explain(feature: $0) } ?? .nothing
+    }
+
     /// Runs a quick action, unless it's one that can't run now.
     func run(_ action: QuickAction) {
         guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason == nil else { return }

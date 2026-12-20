@@ -80,6 +80,13 @@ struct PageShell: View {
 final class DashboardNavigation {
     static let shared = DashboardNavigation()
     var page: DashboardPage = .overview
+    /// A Hardware & Safety row to scroll to once the page shows; cleared after use.
+    var focusFeature: String?
+    /// The row just scrolled to, tinted for a moment so the eye finds it.
+    var highlightedFeature: String?
+
+    /// The scroll id of a feature's row on Hardware & Safety.
+    static func rowID(_ feature: String) -> String { "feature:" + feature }
 }
 
 struct DashboardView: View {
@@ -100,11 +107,32 @@ struct DashboardView: View {
             }
             .navigationSplitViewColumnWidth(200)
         } detail: {
-            ScrollView { PageShell(page: page) }
-                .navigationTitle(page.rawValue)
+            ScrollViewReader { proxy in
+                ScrollView { PageShell(page: page) }
+                    .navigationTitle(page.rawValue)
+                    .onAppear { scrollToFocus(proxy) }
+                    .onChange(of: nav.focusFeature) { scrollToFocus(proxy) }
+                    .onChange(of: page) { scrollToFocus(proxy) }
+            }
         }
         .frame(minWidth: 880, minHeight: 600)
         .tint(Theme.plateau)
+    }
+}
+
+extension DashboardView {
+    /// Brings the requested Hardware & Safety row into view. Waits a moment so a window that has only
+    /// just opened is laid out first, then tints the row for two seconds.
+    func scrollToFocus(_ proxy: ScrollViewProxy) {
+        guard page == .hardware, let feature = nav.focusFeature else { return }
+        nav.focusFeature = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(DashboardNavigation.rowID(feature), anchor: .top) }
+            nav.highlightedFeature = feature
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if nav.highlightedFeature == feature { withAnimation { nav.highlightedFeature = nil } }
+            }
+        }
     }
 }
 

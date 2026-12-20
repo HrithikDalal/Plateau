@@ -361,6 +361,12 @@ struct HardwarePage: View {
                         }
                     }
                     .padding(.vertical, Space.xs)
+                    .background {
+                        if DashboardNavigation.shared.highlightedFeature == f.name {
+                            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.plateau.opacity(0.12)).padding(.horizontal, -Space.s)
+                        }
+                    }
+                    .id(DashboardNavigation.rowID(f.name))
                     Hairline()
                 }
             }

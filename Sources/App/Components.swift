@@ -362,7 +362,7 @@ struct FeatureBadge: View {
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
             // A badge says what's missing in a word; the reason is a click away on Hardware & Safety.
-            Button { openDashboard(openWindow, page: .hardware) } label: {
+            Button { openDashboard(openWindow, page: .hardware, feature: s.name) } label: {
                 Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state))
             }
             .buttonStyle(.plain)
@@ -453,6 +453,9 @@ struct ActionTile: View {
     var disabledReason: String? = nil
     /// A few words under the title when the tile can't be used ("Off until checked", "Plug in first").
     var disabledCaption: String? = nil
+    /// While disabled, a click still runs `action`, which opens the page that says why; the tile keeps
+    /// its disabled look. For reasons of the moment ("Plug in first") leave it false.
+    var explains = false
     let action: () -> Void
 
     var body: some View {
@@ -483,10 +486,10 @@ struct ActionTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TileButtonStyle())
-        .disabled(disabled)
-        .help(disabled ? (disabledReason ?? "Not available right now") : title)
-        .accessibilityLabel(caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title)
-        .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") : "")
+        .disabled(disabled && !explains)
+        .help(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Click for Hardware & Safety." : "") : title)
+        .accessibilityLabel(disabled && explains ? "\(title), unavailable" : (caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title))
+        .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Opens Hardware & Safety to show why." : "") : "")
     }
 }
 

@@ -87,8 +87,9 @@ struct ModeBannerView: View {
 
 /// Opens the dashboard, optionally on a page. Shared by the popover and the app's ⌘, command.
 @MainActor
-func openDashboard(_ openWindow: OpenWindowAction, page: DashboardPage? = nil) {
+func openDashboard(_ openWindow: OpenWindowAction, page: DashboardPage? = nil, feature: String? = nil) {
     if let page { DashboardNavigation.shared.page = page }
+    if let feature { DashboardNavigation.shared.focusFeature = feature }
     openWindow(id: "dashboard")
     NSApp.activate(ignoringOtherApps: true)
 }
@@ -301,25 +302,27 @@ struct PopoverView: View {
             } else if !model.settings.automaticDischarge {
                 ActionTile(title: "Discharge", symbol: "arrow.down.right.circle", tint: Theme.ochre,
                            caption: "To \(model.limitInForce)%",
-                           disabled: dischargeWhy != nil, disabledReason: dischargeWhy?.full, disabledCaption: dischargeWhy?.short) {
-                    model.startDischarge(to: model.limitInForce)
-                }
+                           disabled: dischargeWhy != nil, disabledReason: dischargeWhy?.full, disabledCaption: dischargeWhy?.short,
+                           explains: model.explainingFeature(.discharge) != nil) { tap(.discharge) }
             }
             ActionTile(title: c.topUpActive ? "Stop top up" : "Top up", symbol: c.topUpActive ? "stop.circle" : "arrow.up.to.line", tint: Theme.meadow,
                        caption: c.topUpActive ? nil : "To 100%",
-                       disabled: !c.topUpActive && topUpWhy != nil, disabledReason: topUpWhy?.full, disabledCaption: topUpWhy?.short) {
-                model.toggleTopUp()
-            }
+                       disabled: !c.topUpActive && topUpWhy != nil, disabledReason: topUpWhy?.full, disabledCaption: topUpWhy?.short,
+                       explains: !c.topUpActive && model.explainingFeature(.topUp) != nil) { tap(c.topUpActive ? .stopTopUp : .topUp) }
             if c.calibration != nil {
                 ActionTile(title: "Stop calibration", symbol: "stop.circle", tint: Theme.dusk) { model.stopCalibration() }
             } else {
                 ActionTile(title: "Calibrate", symbol: "dial.medium", tint: Theme.dusk,
-                           disabled: calibrateWhy != nil, disabledReason: calibrateWhy?.full, disabledCaption: calibrateWhy?.short) {
-                    model.startCalibrationAfterConfirming()
-                }
+                           disabled: calibrateWhy != nil, disabledReason: calibrateWhy?.full, disabledCaption: calibrateWhy?.short,
+                           explains: model.explainingFeature(.calibrate) != nil) { tap(.calibrate) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A tile click: the model runs it or names the Hardware & Safety row that says why it can't.
+    private func tap(_ action: AppModel.QuickAction) {
+        if case let .explain(feature) = model.tap(action) { openDashboard(openWindow, page: .hardware, feature: feature) }
     }
 
     private func stats(_ s: BatterySnapshot) -> some View {

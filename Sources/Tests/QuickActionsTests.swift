@@ -83,6 +83,40 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
+    /// UX #6: a tile blocked because its feature can't be used here explains itself (Hardware & Safety,
+    /// at that feature's row) and runs nothing; a tile blocked for a reason of the moment does nothing.
+    @Test func aBlockedTileExplainsWhereThePageCanAndRunsNothing() {
+        let (mac, model) = start(policy: WritePolicy())
+        #expect(model.tap(.discharge) == .explain(feature: "Discharge / automatic discharge"))
+        #expect(model.tap(.topUp) == .explain(feature: "Top Up"))
+        #expect(model.tap(.calibrate) == .explain(feature: "Calibration"))
+        mac.run(5, model: model)
+        #expect(model.controller.manualDischargeTarget == nil && !model.controller.topUpActive && model.controller.calibration == nil)
+        #expect(!mac.chargerOff)
+    }
+
+    @Test func aReasonOfTheMomentIsNotSentToHardwareAndSafety() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 80)
+        #expect(model.dischargeBlocker?.short == "At the limit")
+        #expect(model.explainingFeature(.discharge) == nil)
+        #expect(model.tap(.discharge) == .nothing)
+        #expect(model.controller.manualDischargeTarget == nil)
+        mac.cablePluggedIn = false
+        mac.run(5, model: model)
+        #expect(model.dischargeBlocker?.short == "Plug in first")
+        #expect(model.tap(.discharge) == .nothing)
+        #expect(!model.controller.topUpActive)
+    }
+
+    @Test func anAvailableTileRuns() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true))
+        #expect(model.tap(.discharge) == .ran)
+        #expect(model.controller.manualDischargeTarget == 80)
+        #expect(model.tap(.stopDischarge) == .ran)
+        mac.run(5, model: model)
+        #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
+    }
+
     @Test func atTheLimitDischargeIsOfferedButNotRunnable() {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 80)
         #expect(model.quickItems.first?.disabledReason == "Already at the 80% limit")
