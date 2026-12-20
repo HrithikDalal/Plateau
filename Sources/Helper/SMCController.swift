@@ -320,7 +320,10 @@ enum MacOSLimitRestore: Equatable {
 /// fallback and the app's next request keep retrying it.
 final class SMCController {
     let smc: SMCAccess
-    let probe: HardwareProbe
+    /// What the probe found. A mechanism the start-up probe couldn't establish (its key failed to read
+    /// for a reason other than "missing") is looked for again when a write needs it, and what is found
+    /// is kept (`refreshProbe`). A mechanism once found is never dropped or swapped by a later probe.
+    private(set) var probe: HardwareProbe
     /// Keys the start-up probe couldn't read (other than "not present"), with the error.
     let probeUnreadable: [String: String]
     let policy: WritePolicy
@@ -413,9 +416,51 @@ final class SMCController {
         }
     }
 
+    /// Engineer E5: the probe a write goes by. When the mechanism it needs is unknown but its keys aren't
+    /// all definitely missing (one failed to read at start-up, say), the SMC is examined again and the
+    /// result kept, so a key that was briefly unreadable doesn't refuse every later write until restart.
+    /// Only gaps are filled: a mechanism already known stays as it is, whatever a passing error says now,
+    /// so the charger can always be switched back on through the key that switched it off.
+    @discardableResult
+    func refreshProbe(why: String) -> HardwareProbe {
+        let fresh = HardwareProber.examine(smc: smc).probe
+        var p = probe
+        if p.adapterControl == nil { p.adapterControl = fresh.adapterControl }
+        if p.chargeInhibit == nil { p.chargeInhibit = fresh.chargeInhibit }
+        if !p.magsafeLED { p.magsafeLED = fresh.magsafeLED }
+        for (key, entry) in fresh.keyReport where entry != "absent" { p.keyReport[key] = entry }
+        if p != probe {
+            var found: [String] = []
+            if probe.adapterControl == nil, let m = p.adapterControl { found.append("adapter=\(m.rawValue)") }
+            if probe.chargeInhibit == nil, let m = p.chargeInhibit { found.append("inhibit=\(m.rawValue)") }
+            if !probe.magsafeLED && p.magsafeLED { found.append("led=ACLC") }
+            if !found.isEmpty { log("probe refreshed (\(why)): found \(found.joined(separator: " "))") }
+            probe = p
+        }
+        return probe
+    }
+
+    private var adapterMethod: AdapterControlMethod? {
+        if let m = probe.adapterControl { return m }
+        guard !definitelyAbsent([SMCKeys.chie, SMCKeys.ch0i]) else { return nil }
+        return refreshProbe(why: "charger key needed").adapterControl
+    }
+
+    private var inhibitMethod: ChargeInhibitMethod? {
+        if let m = probe.chargeInhibit { return m }
+        guard !definitelyAbsent([SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]) else { return nil }
+        return refreshProbe(why: "charge-inhibit key needed").chargeInhibit
+    }
+
+    private var hasLED: Bool {
+        if probe.magsafeLED { return true }
+        guard !definitelyAbsent([SMCKeys.aclc]) else { return false }
+        return refreshProbe(why: "LED key needed").magsafeLED
+    }
+
     /// `using` names a key found by a fresh probe; only a rollback passes one, and only to switch on.
     private func writeAdapter(enabled: Bool, using method: AdapterControlMethod? = nil) throws {
-        guard let m = method ?? probe.adapterControl else { throw HelperError.unsupported("No adapter-control key on this Mac") }
+        guard let m = method ?? adapterMethod else { throw HelperError.unsupported("No adapter-control key on this Mac") }
         if !enabled {
             let p = batteryPercent()
             guard let p, p > HelperIPC.adapterOffFloorPercent else { throw HelperError.belowFloor(p) }
@@ -427,7 +472,7 @@ final class SMCController {
     }
 
     private func writeInhibit(_ inhibit: Bool, using method: ChargeInhibitMethod? = nil) throws {
-        guard let m = method ?? probe.chargeInhibit else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
+        guard let m = method ?? inhibitMethod else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
         if inhibit { try record("inhibit", dirty: true) }
         switch m {
         case .chte:
@@ -444,7 +489,7 @@ final class SMCController {
     /// The LED isn't read back: nothing shows that `ACLC` reads back what was written, and a mismatch
     /// there would keep `--reset` reporting an incomplete rollback for a light.
     private func writeLED(_ led: LEDState) throws {
-        guard probe.magsafeLED else { throw HelperError.unsupported("No MagSafe LED key on this Mac") }
+        guard hasLED else { throw HelperError.unsupported("No MagSafe LED key on this Mac") }
         if led == .system {
             // Only write back a byte recorded by this helper in a trusted file (an untrusted one is
             // dropped when the record is read).
@@ -698,8 +743,9 @@ final class SMCController {
             guard definitelyAbsent(keys) else {
                 dirty.remove(m)
                 // The key couldn't be read when the helper started. Probe again: if it reads now, restore
-                // through it (only ever towards the default: this path never switches anything off).
-                let fresh = HardwareProber.examine(smc: smc).probe
+                // through it (this path only ever switches back on). What it finds is kept (E5), so later
+                // writes, the floor and sleep use the same key instead of refusing until a restart.
+                let fresh = refreshProbe(why: "rollback")
                 do {
                     if m == "adapter", let fm = fresh.adapterControl {
                         try writeAdapter(enabled: true, using: fm); restored.append("adapter re-enabled (key found on a fresh probe)"); continue
