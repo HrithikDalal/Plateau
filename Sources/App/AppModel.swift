@@ -78,23 +78,25 @@ final class AppModel {
         get { launchMode == .normal ? localProbe.preferringControls(of: link.probeFromHelper) : localProbe }
         set { localProbe = newValue }
     }
+    /// Architect 10: macOS's limit as read, and what a limit Plateau sent is waiting for (Core).
+    private(set) var macOSLimitTracker = MacOSLimitTracker()
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
-    var systemLimit: SystemChargeLimit?
+    var systemLimit: SystemChargeLimit? {
+        get { macOSLimitTracker.reading }
+        set { macOSLimitTracker.reading = newValue }
+    }
     /// True while on battery, when `systemLimit` is an earlier report kept through macOS's silence. macOS doesn't
     /// always report its Charge Limit on battery: `pmset -g battlimit` can say "No battery level limits
     /// set" although the limit is still set. Seen on this Mac on 2026-12-19: silent from 00:40 to 20:20
     /// after a night unplugged and asleep, 80% again as soon as the charger went in. Unplugged while
     /// awake at 20:58 the same day, it kept reporting 80%. What starts the silence isn't known.
-    private(set) var macOSLimitFromEarlierReport = false
-    /// The last limit macOS reported, saved with Plateau's state, so a launch on battery while macOS is
-    /// silent still knows the limit. Replaced by macOS's next report.
-    struct ReportedLimit: Codable, Equatable {
-        /// The limit macOS held, or nil when it held none.
-        var limit: Int?
-        var reason: String?
-        var at: Date
+    var macOSLimitFromEarlierReport: Bool { macOSLimitTracker.fromEarlierReport }
+    /// The last limit macOS reported, saved with Plateau's state (`MacOSLimitTracker.ReportedLimit`).
+    typealias ReportedLimit = MacOSLimitTracker.ReportedLimit
+    private(set) var lastReportedLimit: ReportedLimit? {
+        get { macOSLimitTracker.lastReported }
+        set { macOSLimitTracker.lastReported = newValue }
     }
-    private(set) var lastReportedLimit: ReportedLimit?
     /// Renderer-only: the macOS limit to pretend with `previewProbe`.
     var previewMacOSLimit: Int?
     /// Renderer-only: pretend the policy lets Plateau set macOS's limit and a change is on record.
@@ -138,25 +140,23 @@ final class AppModel {
     /// The helper has changed macOS's Charge Limit and not put it back.
     var macOSLimitChangedByPlateau: Bool { previewProbe != nil ? previewMacOSLimitWritable : link.macOSLimitChanged }
     /// A limit sent to macOS and not yet seen in `battlimit`, with when it was sent.
-    private(set) var pendingMacOSLimit: (value: Int, sentAt: Date)?
-    /// How long a sent limit is shown before `battlimit` must confirm it.
-    static let pendingMacOSLimitWindow: TimeInterval = 30
-    /// A limit sent while the battery was charging that macOS hasn't taken yet. macOS takes a new limit
-    /// mid-charge only at the battery's next percent change or once charging stops (seen on this Mac on
-    /// 2026-12-18, about 4 minutes; also described by `batt`). Not a failure while that's still to come.
-    struct MacOSLimitAwaiting: Equatable {
-        var value: Int
-        var fromPercent: Int
-        var sentAt: Date
-        /// When the percent changed or charging stopped; macOS then gets `awaitingGrace`.
-        var triggeredAt: Date?
+    private(set) var pendingMacOSLimit: (value: Int, sentAt: Date)? {
+        get { macOSLimitTracker.pending.map { ($0.value, $0.sentAt) } }
+        set { macOSLimitTracker.pending = newValue.map { MacOSLimitTracker.Pending(value: $0.value, sentAt: $0.sentAt) } }
     }
-    private(set) var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting?
+    /// How long a sent limit is shown before `battlimit` must confirm it.
+    static let pendingMacOSLimitWindow = MacOSLimitTracker.pendingWindow
+    /// A limit sent mid-charge that macOS hasn't taken yet (`MacOSLimitTracker.Awaiting`).
+    typealias MacOSLimitAwaiting = MacOSLimitTracker.Awaiting
+    private(set) var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting? {
+        get { macOSLimitTracker.awaiting }
+        set { macOSLimitTracker.awaiting = newValue }
+    }
     /// macOS charging past its own limit on purpose (a periodic full charge or Charge to Full Now).
     private(set) var macOSFullCharge = MacOSFullChargeWatch()
-    static let awaitingGrace: TimeInterval = 90
+    static let awaitingGrace = MacOSLimitTracker.awaitingGrace
     /// The longest Plateau waits with neither happening.
-    static let awaitingCap: TimeInterval = 900
+    static let awaitingCap = MacOSLimitTracker.awaitingCap
 
     /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
     func macOSPausesCharging(at percent: Int) -> Bool { limitHeldByMacOS && percent >= limitInForce }
@@ -249,7 +249,6 @@ final class AppModel {
     private var sleepControlAssertionKind: SleepControl.Assertion = .none
     private var lastHelperCheck = Date.distantPast
     var lastSystemLimitRead = Date.distantPast
-    private var lastGoodSystemLimit = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
     private var systemLimitReadInFlight = false
@@ -571,9 +570,7 @@ final class AppModel {
     /// The real read runs off the main thread (pmset can take a moment); tests read synchronously.
     private func refreshSystemLimit(now: Date) {
         // Once a minute normally; every 5 s while a limit Plateau sent is waiting to show up.
-        let onCharger = snapshot?.isPluggedIn ?? true
-        let interval: TimeInterval = pendingMacOSLimit != nil ? 5
-            : (macOSLimitAwaitingNextPercent != nil && onCharger) ? 15 : 60
+        let interval = macOSLimitTracker.readInterval(onCharger: snapshot?.isPluggedIn ?? true)
         guard !systemLimitReadInFlight, now.timeIntervalSince(lastSystemLimitRead) >= interval else { return }
         lastSystemLimitRead = now
         if let hooks {
@@ -595,95 +592,19 @@ final class AppModel {
     }
 
     /// How long a good reading of macOS's limit stands in for failed re-reads.
-    static let systemLimitGrace: TimeInterval = 300
+    static let systemLimitGrace = MacOSLimitTracker.grace
 
-    /// Keeps the last good reading through brief failures (a pmset timeout), so one bad read doesn't
-    /// unlock the limit controls or change what the controller plans around.
+    /// Takes in a reading of macOS's limit (decisions: `MacOSLimitTracker.absorb`).
     func absorbSystemLimit(_ reading: SystemChargeLimit, now: Date) {
-        if reading.reading == .none, let s = snapshot, !s.isPluggedIn {
-            absorbSilenceOnBattery(percent: s.percent, now: now)
-            return
-        }
-        macOSLimitFromEarlierReport = false
-        if reading.isUnknown, let last = systemLimit, !last.isUnknown,
-           now.timeIntervalSince(lastGoodSystemLimit) < Self.systemLimitGrace {
-            return
-        }
-        systemLimit = reading
-        if !reading.isUnknown { lastGoodSystemLimit = now }
-        if !reading.isUnknown { rememberReportedLimit(reading, now: now) }
-        // A sent limit stops being "pending" once macOS reports it, or after the window. Not shown
-        // while charging means it's waiting for the next percent, not that it failed.
-        if let p = pendingMacOSLimit,
-           reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingMacOSLimitWindow {
-            if reading.effectiveLimit != p.value {
-                if let s = snapshot, s.isPluggedIn, s.isCharging {
-                    macOSLimitAwaitingNextPercent = MacOSLimitAwaiting(value: p.value, fromPercent: s.percent, sentAt: p.sentAt)
-                } else {
-                    lastActionMessage = "macOS hasn't shown the \(p.value)% limit yet; it reports \(Self.shown(reading.effectiveLimit))."
-                }
-            }
-            pendingMacOSLimit = nil
-        }
-        if var a = macOSLimitAwaitingNextPercent, !reading.isUnknown {
-            if reading.effectiveLimit == a.value {
-                macOSLimitAwaitingNextPercent = nil
-                return
-            }
-            if a.triggeredAt == nil, let s = snapshot, s.percent != a.fromPercent || !s.isCharging || !s.isPluggedIn {
-                a.triggeredAt = now
-            }
-            let overdue = a.triggeredAt.map { now.timeIntervalSince($0) > Self.awaitingGrace } ?? false
-            if overdue || now.timeIntervalSince(a.sentAt) > Self.awaitingCap {
-                lastActionMessage = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). Set it in System Settings → Battery."
-                macOSLimitAwaitingNextPercent = nil
-            } else {
-                macOSLimitAwaitingNextPercent = a
-            }
-        }
+        let battery = snapshot.map { MacOSLimitTracker.Battery(percent: $0.percent, pluggedIn: $0.isPluggedIn, charging: $0.isCharging) }
+        let outcome = macOSLimitTracker.absorb(reading, battery: battery, now: now)
+        if outcome.reportChanged { save() }
+        if let message = outcome.message { lastActionMessage = message }
     }
 
-    static let limitNotReportedOnBattery = "macOS isn't reporting its Charge Limit on battery right now"
+    static let limitNotReportedOnBattery = MacOSLimitTracker.notReportedOnBattery
 
-    /// "No limit" on battery is macOS saying nothing, not a limit switched off. Keep the last reading
-    /// taken on the charger, and let a limit Plateau sent wait for the charger instead of failing.
-    private func absorbSilenceOnBattery(percent: Int, now: Date) {
-        if let last = systemLimit, !last.isUnknown {
-            macOSLimitFromEarlierReport = true
-            lastGoodSystemLimit = now          // still the best knowledge; the helper re-checks before a put-back
-        } else if let saved = lastReportedLimit {
-            // Started on battery while macOS is silent: go by the last report, saved with the state.
-            systemLimit = saved.limit.map {
-                SystemChargeLimit(.limits([.init(soc: $0, reason: saved.reason, terminated: false)]))
-            } ?? SystemChargeLimit(.none)
-            macOSLimitFromEarlierReport = true
-            lastGoodSystemLimit = now
-        } else {
-            systemLimit = SystemChargeLimit(.unknown(Self.limitNotReportedOnBattery))
-            macOSLimitFromEarlierReport = false
-        }
-        if let p = pendingMacOSLimit {
-            macOSLimitAwaitingNextPercent = MacOSLimitAwaiting(value: p.value, fromPercent: percent, sentAt: now)
-            pendingMacOSLimit = nil
-        } else if var a = macOSLimitAwaitingNextPercent {
-            // The grace and the cap count from when the charger is back, not while macOS can't show it.
-            a.sentAt = now
-            a.fromPercent = percent
-            a.triggeredAt = nil
-            macOSLimitAwaitingNextPercent = a
-        }
-    }
-
-    static func shown(_ limit: Int?) -> String { limit.map { "\($0)%" } ?? "no limit" }
-
-    /// Saves macOS's latest report, writing Plateau's state only when it differs.
-    private func rememberReportedLimit(_ reading: SystemChargeLimit, now: Date) {
-        let limit = reading.effectiveLimit
-        let reason = reading.isManual ? "manualChargeLimit" : nil
-        let changed = lastReportedLimit?.limit != limit || lastReportedLimit?.reason != reason
-        lastReportedLimit = ReportedLimit(limit: limit, reason: reason, at: now)
-        if changed { save() }
-    }
+    static func shown(_ limit: Int?) -> String { MacOSLimitTracker.shown(limit) }
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
@@ -953,7 +874,7 @@ final class AppModel {
                 lastSystemLimitRead = .distantPast
                 refreshSystemLimit(now: now)
             }
-            guard let after = putBackReadAfter, lastGoodSystemLimit >= after, let reading = systemLimit else { return }
+            guard let after = putBackReadAfter, macOSLimitTracker.lastGood >= after, let reading = systemLimit else { return }
             putBackReadAfter = nil
             // Put back only what Plateau lifted. If macOS shows a limit below 100%, it was changed
             // elsewhere (System Settings, another app) while lifted, and that newer choice wins, as it
