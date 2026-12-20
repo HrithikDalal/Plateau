@@ -477,6 +477,15 @@ final class FakeMac {
     var temperatureC: Double? = nil
     /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
     var adapterWatts: Double? = nil
+    /// Architect #11: how long a reply takes to reach the app (0: at once, as before). The helper acts
+    /// when the request arrives; the app hears `replyDelay` later. Past the real client's 2 s socket
+    /// timeout the app gets a timeout error instead, though the helper has already acted.
+    var replyDelay: TimeInterval = 0
+    static let clientTimeout: TimeInterval = 2
+    /// Replies on their way, in the order sent (the real client's queue is serial).
+    private var inTransit: [(due: Date, deliver: () -> Void)] = []
+    /// Replies the app has received.
+    private(set) var delivered = 0
     var systemPowerW: Double? = nil
     /// Some Macs keep saying "plugged in" with the charger switched off (Mac16,7 doesn't).
     var reportsPluggedWhileChargerOff = false
@@ -521,7 +530,13 @@ final class FakeMac {
                  sendToHelper: { [unowned self] req, done in
                      sent.append(req.command)
                      if helperDown { done(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED))); return }
-                     done(.success(service.process(req, now: now)))
+                     let reply = service.process(req, now: now)
+                     guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
+                     let late = replyDelay > Self.clientTimeout
+                     inTransit.append((due: now + min(replyDelay, Self.clientTimeout), deliver: { [unowned self] in
+                         delivered += 1
+                         done(late ? .failure(HelperClient.ClientError.io("timed out")) : .success(reply))
+                     }))
                  },
                  now: { [unowned self] in now })
     }
@@ -535,10 +550,22 @@ final class FakeMac {
                 lastWatchdog += 15
                 watchdogActions += service.watchdogTick(now: lastWatchdog)
             }
+            deliverDueReplies()
             model.tick()
             check?()
         }
     }
+}
+
+extension FakeMac {
+    /// Hands the app every reply whose time has come, oldest first.
+    func deliverDueReplies() {
+        while let first = inTransit.first, first.due <= now {
+            inTransit.removeFirst()
+            first.deliver()
+        }
+    }
+    var repliesInTransit: Int { inTransit.count }
 }
 
 /// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
