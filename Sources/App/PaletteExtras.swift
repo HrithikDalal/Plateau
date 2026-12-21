@@ -15,4 +15,10 @@ extension Palette {
     /// equals `tint`'s alpha, so text on it is covered by the same contrast checks.
     static let heroWashStart = 0.24
     static let heroWashEnd = 0.07
+
+    /// The popover's own backdrop, opaque. The menu-bar window's glass takes on whatever is behind it,
+    /// so over a white page in dark mode it turned pale and the muted text nearly vanished. On this
+    /// backdrop every pair ContrastTests checks against `window` holds: it is never lighter than
+    /// `window` in dark mode, and equals it in light mode.
+    static func popoverBackdrop(dark: Bool) -> RGB { dark ? RGB(hex: 0x262626) : window(dark: false) }
 }
