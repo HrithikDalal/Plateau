@@ -530,8 +530,11 @@ struct ChargerReturnAskedTests {
         #expect(model.requested.adapterEnabled, "the app wants the charger back")
         #expect(model.chargerHeldOff, "the release isn't confirmed during the link error")
         if model.lastSentAsksChargerOn {
-            // helper-next: its retry sends the apply, so the charger is asked back on and shown so.
-            #expect(model.chargerReturnAsked, "shown as asked, not as switched off")
+            // helper-next: its retry sends the apply, so the charger is back on. Shown as asked until a
+            // later reading confirms it (code r7 UI M1); never drawn off while it's on.
+            #expect(!mac.chargerOff)
+            #expect(model.chargerReturnAsked || !model.chargerShownOff)
+            #expect(!model.chargerShownOff, "the battery rests at the limit, and that reading confirms it")
         } else {
             // main: its retry is a status poll, so nothing asked for the charger: it is still off, and
             // shown off until the helper's watchdog (code r6 MAJOR 3).
