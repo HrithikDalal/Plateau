@@ -39,7 +39,8 @@ extension AppModel {
     /// The readout and its status chip as one sentence for VoiceOver.
     func spokenReadout(_ s: BatterySnapshot, compact: Bool) -> String {
         Spoken.readout(percent: s.percent, state: isEnforced ? statusTitle : "Not enforced",
-                       physical: s.physicalDescription(chargerHeldOff: chargerShownOff, returnAsked: chargerReturnAsked, compact: compact),
+                       physical: s.physicalDescription(chargerHeldOff: chargerShownOff, returnAsked: chargerReturnAsked, compact: compact,
+                                                      macOSLoweringTo: macOSLoweringTo),
                        time: s.timeDescription(toFullMeaningful: timeToFullMeaningful, chargerHeldOff: chargerShownOff))
     }
 
@@ -48,7 +49,7 @@ extension AppModel {
         switch observed {
         case nil: return Theme.color(displayMode)
         case .charging?: return Theme.meadow
-        case .onBattery?, .notCharging?, .batteryAssisting?: return Theme.slate
+        case .onBattery?, .notCharging?, .batteryAssisting?, .comingDown?: return Theme.slate
         }
     }
 
@@ -59,6 +60,7 @@ extension AppModel {
         case .onBattery?: return Theme.symbol(.onBattery)
         case .notCharging?: return "minus.circle"
         case .batteryAssisting?: return "arrow.down.right.circle"
+        case .comingDown?: return "arrow.down.to.line"
         }
     }
 
@@ -275,7 +277,8 @@ struct PopoverView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 percentText(s.percent, size: 46, tint: model.gaugeColor)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true,
+                                          macOSLoweringTo: model.macOSLoweringTo)).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }

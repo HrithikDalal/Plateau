@@ -731,6 +731,30 @@ took it at the next percent, 82%, at 15:42:18; charging stopped by 15:43:19. Aft
 (**"100%" or "no limit"**: this settles review item B3 live; Plateau handles both). End Top up: 80%
 comes back. **Stop rule:** if 80% doesn't come back, use **Undo Plateau's change** (formerly Put back original) or System Settings.
 
+**6d result (2026-12-21): PASS.** First, the new helper was installed: `90d82dd3…`, source `628dc8c4…`,
+with the policy kept. Then `make install`; the app showed "Helper connected". The record still held the
+old helper's "macoslimit" entry (original 80, written 80), so each rollback logged "incomplete:
+macoslimit" until Top up cleared it. Top up started 16:06; recorder every 5 s:
+- `--macos-limit` read **"holding 100%"**, not "no limit" (settles B3 on this Mac). The helper logged
+  "set to 100%". Charging started at 80% between 16:06:34 and 16:06:50 at 5.2 A, CHIE `00` throughout.
+- 81% 16:09:19, 82% 16:10:36, 83% 16:11:58, 84% 16:13:15. Top up ended at about 16:13:30: the helper
+  logged "set to 80%" and the record became "outstanding changes: none".
+- macOS took 80% at the next percent, 85%, at 16:14:37; charging stopped at 16:15:33.
+- **Then macOS ran the Mac from the battery down to its limit while plugged in:** charger input
+  0.2 W, battery −1 to −2.8 A, CHIE `00` (Plateau's switch on, no Plateau discharge). The shown
+  percentage lagged the raw charge: 85% still showing at 16:28 while the raw counter read 80.2%. It
+  read 84% at 16:29, 80% at 16:43:04, and the current was 0 by 16:44:01, holding at 80% since. This
+  confirms SAFETY §1a's reported `chargeSocLimitDrain`. It explains why the battery had come back
+  from 82% to 80% after 6c.
+- Plateau showed this as "Battery assisting" (meant for a weak charger) and still offered Discharge to
+  80%. Fixed app-side, without touching the helper's code (checksum still `90d82dd3…`). The badge now
+  says "Coming down to 80%". The readout says "Plugged in, on battery until 80%" in the popover and
+  "Plugged in, macOS runs the Mac on battery until its 80% limit" in the dashboard. The popover's
+  Discharge shows "macOS is doing it". It needs a readable charger input of 2 W or less, so a weak
+  charger stays "Battery assisting". Tests: 685 pass, and three mutations were caught.
+- Still says "not yet tried" for Top up: Capabilities' Top Up detail (Core). Change it with the next
+  helper change, since Core is part of the helper's checksum.
+
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before
 removing anything, and stop without removing anything if that fails. Reinstall afterwards if you keep it.

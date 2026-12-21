@@ -1381,6 +1381,9 @@ final class AppModel {
     /// Why Discharge can't start now: a full sentence and a caption short enough for a tile.
     var dischargeBlocker: (full: String, short: String)? {
         if let why = dischargeUnavailable { return why }
+        if let limit = macOSLoweringTo {
+            return ("macOS is already bringing the battery down to its \(limit)% limit", "macOS is doing it")
+        }
         if let p = snapshot?.percent {
             if p == limitInForce { return ("Already at the \(limitInForce)% limit", "At the limit") }
             if p < limitInForce { return ("Already below the \(limitInForce)% limit", "Below the limit") }

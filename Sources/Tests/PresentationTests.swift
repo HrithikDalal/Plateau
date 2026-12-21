@@ -72,6 +72,47 @@ struct PresentationTests {
         #expect(model.requested.mode != .discharging || !model.requestedIsTrue)
     }
 
+    /// 2026-12-21 on this Mac: macOS's limit lowered to 80% at 85%. macOS ran the Mac on battery with the
+    /// charger giving 0.2 W; Plateau said "Battery assisting" and offered Discharge to 80%.
+    @Test func macOSBringingTheBatteryDownIsNamedAndNotOfferedAgain() {
+        let mac = FakeMac()                  // the charger switch allowed, so Discharge could otherwise start
+        mac.level.percent = 85
+        mac.amperageMA = -2100
+        mac.adapterInputW = 0.2
+        let model = underMacOSsLimit(mac)
+        mac.run(10, model: model)
+        #expect(model.macOSLoweringTo == 80)
+        #expect(model.observed == .comingDown(to: 80))
+        #expect(model.statusTitle == "Coming down to 80%")
+        #expect(model.reasonLineUnderGauge == nil, "the readout already says it")
+        #expect(MacOSLowering.line(limit: 80, compact: false) == "Plugged in, macOS runs the Mac on battery until its 80% limit")
+        #expect(MacOSLowering.line(limit: 80, compact: true) == "Plugged in, on battery until 80%")
+        #expect(model.dischargeBlocker?.short == "macOS is doing it", "the popover's Discharge to 80% would repeat it")
+        #expect(model.dischargeBlocker(to: 60) == nil, "Charge Control's lower target isn't what macOS is doing")
+        #expect(!model.chargerShownOff && !mac.chargerOff, "Plateau started nothing")
+    }
+
+    @Test func aWeakChargerAboveTheLimitIsStillBatteryAssisting() {
+        let mac = FakeMac()
+        mac.level.percent = 85
+        mac.amperageMA = -900
+        mac.adapterInputW = 25
+        let model = underMacOSsLimit(mac)
+        mac.run(10, model: model)
+        #expect(model.macOSLoweringTo == nil)
+        #expect(model.observed == .batteryAssisting)
+        #expect(model.dischargeBlocker?.short != "macOS is doing it")
+    }
+
+    @Test func withoutTheChargersReadingItStaysBatteryAssisting() {
+        let mac = FakeMac(policy: .disabled)
+        mac.level.percent = 85
+        mac.amperageMA = -2100
+        let model = underMacOSsLimit(mac)
+        mac.run(10, model: model)
+        #expect(model.observed == .batteryAssisting, "a weak charger and macOS lowering look the same without it")
+    }
+
     @Test func onBatteryTheGaugeLineDoesNotRepeatTheReadout() {
         let mac = FakeMac()
         mac.level.percent = 75

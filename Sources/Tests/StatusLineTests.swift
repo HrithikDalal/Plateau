@@ -5,6 +5,24 @@ import Testing
 struct StatusLineTests {
     typealias P = StatusLine.Physical
 
+    /// 2026-12-21: macOS's limit lowered to 80% at 85%; macOS ran the Mac on battery (charger 0.2 W) to 80%.
+    @Test func macOSLoweringNeedsEveryPartOfWhatWasSeen() {
+        let seen = P(percent: 85, pluggedIn: true, charging: false, drawingOnBattery: true)
+        func lowering(_ p: P = seen, limit: Int? = 80, watts: Double? = 0.2, plateauOff: Bool = false) -> Bool {
+            MacOSLowering.isHappening(p, macOSLimit: limit, chargerInputW: watts, plateauChargerOff: plateauOff)
+        }
+        #expect(lowering())
+        #expect(lowering(watts: 2.0), "at the threshold still counts as idle")
+        #expect(!lowering(watts: 2.1), "a charger giving power is a weak charger: battery assisting")
+        #expect(!lowering(watts: nil), "without the charger's input a weak charger looks the same")
+        #expect(!lowering(limit: nil), "no macOS limit, nothing to come down to")
+        #expect(!lowering(P(percent: 80, pluggedIn: true, charging: false, drawingOnBattery: true)), "at the limit")
+        #expect(!lowering(P(percent: 79, pluggedIn: true, charging: false, drawingOnBattery: true)), "below the limit")
+        #expect(!lowering(P(percent: 85, pluggedIn: true, charging: false, drawingOnBattery: false)), "not drawing on the battery")
+        #expect(!lowering(P(percent: 85, pluggedIn: false, charging: false, drawingOnBattery: true)), "unplugged")
+        #expect(!lowering(plateauOff: true), "Plateau's own discharge")
+    }
+
     @Test func enforcedReasonIsKeptWhenItIsTrue() {
         let p = P(percent: 80, pluggedIn: true, charging: false, drawingOnBattery: false)
         #expect(StatusLine.reason(requested: "At the 80% limit, running from the charger", mode: .holding,

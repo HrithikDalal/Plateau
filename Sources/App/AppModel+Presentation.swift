@@ -1,5 +1,28 @@
 import Foundation
 
+/// macOS's own Charge Limit bringing the battery down to it. App-side (not in Core), so the helper's
+/// code, and with it its checksum, doesn't change for a change to what the screens say.
+enum MacOSLowering {
+    /// Charger input at or below this is "the charger is giving almost nothing" (0.2 W was read while it did).
+    static let chargerIdleW = 2.0
+
+    /// Plugged in, above macOS's limit, the battery powering the Mac while the charger delivers almost
+    /// nothing, and Plateau's charger switch on. Seen on 2026-12-21 (Mac16,7, macOS 27.3): with the limit
+    /// lowered to 80% at 85%, macOS ran the Mac on battery (charger 0.2 W, 1–2.8 A from the battery) down
+    /// to 80% and stopped within a minute. Needs the charger's input reading: without it a weak charger
+    /// looks the same, so this says false.
+    /// - Parameter plateauChargerOff: Plateau has the charger switched off, or may still have.
+    static func isHappening(_ p: StatusLine.Physical, macOSLimit: Int?, chargerInputW: Double?, plateauChargerOff: Bool) -> Bool {
+        guard let limit = macOSLimit, let watts = chargerInputW, !plateauChargerOff else { return false }
+        return p.pluggedIn && p.drawingOnBattery && p.percent > limit && watts <= chargerIdleW
+    }
+
+    /// The readout under the percentage while it happens.
+    static func line(limit: Int, compact: Bool) -> String {
+        compact ? "Plugged in, on battery until \(limit)%" : "Plugged in, macOS runs the Mac on battery until its \(limit)% limit"
+    }
+}
+
 /// What the screens show, worked out from the model's state. Kept apart from the views (and compiled
 /// into the tests) so the decisions behind the chip, the gauge and the switches can be tested.
 extension AppModel {
@@ -62,6 +85,9 @@ extension AppModel {
         /// Plugged in, but the charger can't cover the Mac (a weak charger), or something else is drawing
         /// on the battery. Not a discharge Plateau started.
         case batteryAssisting
+        /// Plugged in, above macOS's own limit, and macOS is running the Mac on battery down to it
+        /// (`MacOSLowering.isHappening`). Not a discharge Plateau started, and not a weak charger.
+        case comingDown(to: Int)
 
         var title: String {
             switch self {
@@ -69,16 +95,33 @@ extension AppModel {
             case .charging: return "Charging"
             case .notCharging: return "Not charging"
             case .batteryAssisting: return "Battery assisting"
+            case .comingDown(let limit): return "Coming down to \(limit)%"
             }
         }
+    }
+
+    /// macOS's limit while macOS is bringing the battery down to it, else nil.
+    var macOSLoweringTo: Int? {
+        guard limitHeldByMacOS, let p = physical, let s = snapshot else { return nil }
+        let lowering = MacOSLowering.isHappening(p, macOSLimit: limitInForce, chargerInputW: s.adapterInputW,
+                                                plateauChargerOff: chargerShownOff || chargerMayStillBeOff)
+        return lowering ? limitInForce : nil
     }
 
     /// nil while Plateau's mode is true (or nothing has been read yet).
     var observed: Observed? {
         guard !requestedIsTrue, let p = physical else { return nil }
         if !p.pluggedIn { return .onBattery }
-        if p.drawingOnBattery { return .batteryAssisting }
+        if p.drawingOnBattery { return macOSLoweringTo.map { .comingDown(to: $0) } ?? .batteryAssisting }
         return p.charging ? .charging : .notCharging
+    }
+
+    /// The readout under the percentage already says the battery is powering the Mac.
+    var readoutSaysDrawingOnBattery: Bool {
+        switch observed {
+        case .batteryAssisting?, .comingDown?: return true
+        default: return false
+        }
     }
 
     /// The status chip's words when it's enforced (otherwise the chip says "Not enforced").
@@ -112,7 +155,7 @@ extension AppModel {
     /// helping a weak charger: the readout already says so, and the limit has nothing to add).
     /// Plateau's own "On battery" mode counts too: it's true on battery, so `observed` is nil there.
     var reasonLineUnderGauge: String? {
-        if physical?.pluggedIn == false || observed == .batteryAssisting { return nil }
+        if physical?.pluggedIn == false || readoutSaysDrawingOnBattery { return nil }
         return reasonLine
     }
 

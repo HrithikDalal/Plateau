@@ -538,6 +538,8 @@ final class FakeMac {
     /// Replies the app has received.
     private(set) var delivered = 0
     var systemPowerW: Double? = nil
+    /// What the charger delivers (SMC), read only while it's connected and switched on.
+    var adapterInputW: Double? = nil
     /// Some Macs keep saying "plugged in" with the charger switched off (Mac16,7 doesn't).
     var reportsPluggedWhileChargerOff = false
     var now = t0
@@ -605,7 +607,8 @@ final class FakeMac {
                                      isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
                                      amperageMA: amperageMA, temperatureC: temperatureC,
                                      adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
-                                     systemPowerW: systemPowerW, minutesToFull: minutesToFull,
+                                     systemPowerW: systemPowerW, adapterInputW: cablePluggedIn && !chargerOff ? adapterInputW : nil,
+                                     minutesToFull: minutesToFull,
                                      lowPowerMode: lowPower[cablePluggedIn && !chargerOff ? .charger : .battery] ?? false) },
                  helperInstalled: { [unowned self] in installed },
                  sendToHelper: { [unowned self] req, done in

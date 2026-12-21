@@ -54,7 +54,9 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 - **On this Mac (read-only):** `pmset -g battlimit` reports the 80% limit (above), and `CHLT` mirrors
   it. `CHLT`'s format isn't publicly documented; `50 05 05` fits "80%, 5% band" but that is a guess.
   macOS reportedly resumes charging about 5% below the limit and may drain from the charger when
-  above it (`chargeSocLimitDrain = 1`); neither is checked here.
+  above it (`chargeSocLimitDrain = 1`). The drain was seen here on 2026-12-21: plugged in at 85% with an
+  80% limit, macOS ran the Mac on battery (charger 0.2 W) down to 80%, then stopped. Resuming 5% below
+  isn't checked here.
 - **Not verified on this Mac:** writing the preferences above. Plateau has code for it (§2,
   `macOSChargeLimit`, off by default) and a one-shot check for the owner to run; until that passes,
   Plateau only reads macOS's limit.
