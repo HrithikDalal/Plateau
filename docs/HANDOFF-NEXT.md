@@ -800,6 +800,25 @@ plan: [docs/superpowers/plans/2026-12-21-in-app-helper.md](superpowers/plans/202
   7. Take a screenshot of macOS's dialog for the README.
 - **Stage 2 (checks and switches) comes next,** in its own plan.
 
+**Plateau, by Kiln (2026-12-21, app and docs only).** Plateau is made by Kiln, your plugin brand (kit:
+the "Kiln brand kit" artifact; local copy in `~/Documents/Skydive/Kiln-brand-kit`). Plateau keeps its
+own icon and in-app colours, because every colour in the app means a state, and Plateau's own `ember`
+means heat.
+- **In the app:** a right-click menu item "About Plateau" opens the standard About window ("Made by
+  Kiln. MIT licence." and a credits line). The Builds section starts with "Plateau 0.2.0 (3), made
+  by Kiln." Info.plist has the same copyright line, which Finder's Get Info shows. Bundle IDs stay
+  `com.plateau.*`.
+- **README:** a banner (`docs/brand/plateau-banner.png`, drawn from `plateau-banner.html`) with the
+  kiln mark as a badge, a "Made by Kiln" byline, and a "Made by Kiln" section with the wordmark.
+  Kiln's logo files are in `docs/brand`.
+- **Still to do (you):**
+  - Upload `docs/brand/plateau-banner.png` as the repository's social preview (GitHub's Settings,
+    General, Social preview). GitHub has no API for it.
+  - At the draft release (step 6 above), title it "Plateau 0.2.0, by Kiln" and attach the banner.
+  - Decide whose name goes on the licence. LICENSE still names you as the copyright holder, and the
+    kit's rule is that your name never appears in the brand. A licence holder has legal
+    meaning, so this is yours to choose.
+
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before
 removing anything, and stop without removing anything if that fails. Reinstall afterwards if you keep it.

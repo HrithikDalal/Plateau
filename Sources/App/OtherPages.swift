@@ -370,6 +370,8 @@ struct HardwarePage: View {
 
             PageSection(title: "Builds") {
                 VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(AboutPlateau.buildsLine(info: Bundle.main.infoDictionary))
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
                     buildRow("App build", BuildInfo.short)
                     buildRow("Helper code in this app", BuildInfo.helperShort)
                     if !helperUnused, model.helper == .connected {

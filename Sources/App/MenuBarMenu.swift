@@ -9,7 +9,7 @@ enum DashboardOpener {
 }
 
 /// The menu shown on a right-click (or Control-click) on the menu-bar icon: the charge, the battery
-/// actions the popover offers, and Dashboard, Settings and Quit. A left click still opens the popover.
+/// actions the popover offers, and About, Dashboard, Settings and Quit. A left click still opens the popover.
 ///
 /// SwiftUI's `MenuBarExtra` has no right-click menu, so a local event monitor catches clicks on the
 /// status item's own window. Nothing here changes how the popover opens.
@@ -66,6 +66,7 @@ final class MenuBarMenu: NSObject {
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        menu.addItem(ActionItem(title: "About Plateau") { AboutPlateau.show() })
         menu.addItem(ActionItem(title: "Open Dashboard") { DashboardOpener.open?(nil) })
         menu.addItem(ActionItem(title: "Settings…", key: ",") { DashboardOpener.open?(.settings) })
         menu.addItem(.separator())

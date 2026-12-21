@@ -1,6 +1,8 @@
-<p align="center"><img src="docs/screenshots/app-icon.png" width="128" alt="Plateau's icon"></p>
+<p align="center"><img src="docs/brand/plateau-banner.png" width="880" alt="Plateau, by Kiln: keeps your Mac's battery at a gentler charge"></p>
 
 # Plateau
+
+<sub>Made by <a href="#made-by-kiln">Kiln</a></sub>
 
 **A menu-bar app that looks after your Mac's battery.** Plateau shows what the battery is doing right
 now and how it has behaved over the last week. It can keep the charge at a limit that's gentler on the
@@ -317,8 +319,22 @@ sudo scripts/uninstall-helper.sh            # removes it again; undoes every cha
 A Makefile drives `swiftc` directly, because SwiftPM's manifest step fails with some Command Line
 Tools installs. Builds go to `build.noindex/`, with `build` as a link to it, so Spotlight doesn't list
 every build. `build/Plateau.app/Contents/MacOS/Plateau --render-snapshots <folder>` renders every
-screen to PNGs from pretend data.
+screen to PNGs from pretend data. The README banner is drawn from
+[docs/brand/plateau-banner.html](docs/brand/plateau-banner.html): open it in a browser and save a
+1280 × 640 screenshot of the banner as `docs/brand/plateau-banner.png`. The same image is meant for the
+repository's social preview (GitHub's Settings, General, Social preview).
 
+
+## Made by Kiln
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/kiln-wordmark-white.svg">
+  <img src="docs/brand/kiln-wordmark.svg" height="44" alt="kiln">
+</picture>
+
+Plateau is made by Kiln, which also makes plugins for WordPress. Plateau keeps its own icon and
+colours: inside the app, every colour means a battery state. Kiln's logo files are in
+[docs/brand](docs/brand).
 
 ## Licence
 

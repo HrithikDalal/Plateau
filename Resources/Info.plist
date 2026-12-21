@@ -35,5 +35,7 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Made by Kiln. MIT licence.</string>
 </dict>
 </plist>
