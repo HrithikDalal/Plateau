@@ -681,3 +681,28 @@ struct ReviewRound7UITests {
         #expect(!model.chargerShownOff && model.powerFlowChargerOn, "a later reading, plugged and resting, confirms it")
     }
 }
+
+@Suite("Review round 7: the helper may still hold the charger off")
+@MainActor
+struct ChargerMayStillBeOffTests {
+    /// Replies lost during an automatic discharge: whatever the build's retry, the charger is never shown
+    /// as unplugged ("On battery") while the helper still holds it off.
+    @Test func neverShownUnpluggedWhileTheHelperHoldsItOff() {
+        let mac = FakeMac()
+        mac.level.percent = 95
+        mac.amperageMA = -900
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(mac.chargerOff && model.chargerShownOff)
+        mac.replyDelay = 30                        // replies lost; the helper still acts
+        var wrong: [Int] = []
+        for t in stride(from: 5, through: 160, by: 5) {
+            mac.run(5, model: model)
+            if mac.chargerOff && !model.chargerShownOff { wrong.append(t) }
+            if mac.chargerOff, let p = model.physical, !p.pluggedIn { wrong.append(-t) }
+        }
+        #expect(wrong.isEmpty, "seconds shown on or unplugged while the charger was off: \(wrong)")
+    }
+}
