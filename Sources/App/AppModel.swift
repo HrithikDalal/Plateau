@@ -22,6 +22,11 @@ struct AppHooks {
     var readEnergy: (() -> EnergyReading)? = nil
     /// Replaces `pmset -g custom`'s Energy Mode reading. Nil: nothing is read in this test.
     var readEnergyModes: (() -> EnergyModeReading?)? = nil
+    /// Runs the Helper section's root actions instead of macOS's password prompt. Nil: no helper
+    /// section in this test.
+    var adminRunner: AdminRunner? = nil
+    /// Replaces "is the helper's launchd file installed". Nil: it isn't, in this test.
+    var helperFilesInstalled: (() -> Bool)? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -368,6 +373,26 @@ final class AppModel {
     /// The helper answered at least once since launch; only then can contact be "lost".
     private var helperWasConnected = false
     private var helperUnreachableSince: Date?
+    /// The Helper section's action waiting for the password or running as root (set only by
+    /// `performHelperAction`), and what the last one came to.
+    var helperActionRunning: HelperAction?
+    var helperActionResult: HelperActionResult?
+    @ObservationIgnored private var adminRunnerCache: AdminRunner??
+    /// Runs root actions through macOS's password prompt: the real one only in the real app.
+    var adminRunner: AdminRunner? {
+        if let cached = adminRunnerCache { return cached }
+        let made: AdminRunner? = hooks.map { $0.adminRunner } ?? (launchMode == .normal
+            ? OsascriptAdminRunner(helperFolder: Bundle.main.resourceURL?.appendingPathComponent("Helper"),
+                                   compiledSHA256: BuildInfo.helperSHA256)
+            : nil)
+        adminRunnerCache = .some(made)
+        return made
+    }
+    /// Whether the helper's launchd file is installed, whether or not it's answering.
+    func helperFilesInstalled() -> Bool {
+        hooks.map { $0.helperFilesInstalled?() ?? false }
+            ?? FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/com.plateau.helper.plist")
+    }
 
     /// Where saved state lives. Tests pass a temporary suite and folder, never the real ones.
     struct Storage {
@@ -710,6 +735,8 @@ final class AppModel {
     /// the helper answered once this session and has then been unreachable for a minute: one dropped
     /// reply, or a helper that was never installed, isn't news.
     func helperProblem(now: Date) -> HelperProblem? {
+        // Installing, updating or removing stops the helper on purpose; the minute starts afterwards.
+        if helperActionRunning != nil { helperUnreachableSince = nil; return nil }
         switch helper {
         case .connected:
             helperWasConnected = true
