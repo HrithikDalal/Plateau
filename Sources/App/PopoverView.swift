@@ -272,7 +272,7 @@ struct PopoverView: View {
     private func readout(_ s: BatterySnapshot) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(s.percent)%").font(TypeScale.readout)
+                percentText(s.percent, size: 46, tint: model.gaugeColor)
                 Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true)).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
                     Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)

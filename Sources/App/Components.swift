@@ -203,10 +203,63 @@ struct HeroSurface<Content: View>: View {
                     RoundedRectangle(cornerRadius: Theme.surfaceRadius)
                         .fill(LinearGradient(colors: [tint.opacity(Palette.heroWashStart), tint.opacity(Palette.heroWashEnd)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                    ContourField(tint: tint)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.surfaceRadius))
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: Theme.surfaceRadius).strokeBorder(Theme.line(tint, 0.28)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.surfaceRadius).strokeBorder(Theme.line(tint, 0.45), lineWidth: 1.5))
     }
+}
+
+/// The readout's signature (bold pass): contour lines of a plateau, as on a topographic map, rising
+/// from the top trailing corner in the state colour. Every fourth line is an index contour, drawn
+/// heavier. Decoration only: hidden from VoiceOver, faint enough that text over it keeps its contrast,
+/// fading out under the numbers, and left out with Increase Contrast.
+struct ContourField: View {
+    let tint: Color
+    var rings = 18
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if contrast != .increased {
+            Canvas { ctx, size in
+                let centre = CGPoint(x: size.width * 0.88, y: size.height * 0.02)
+                let reach = max(size.width, size.height * 1.5) * 0.95
+                let gap = reach / CGFloat(rings + 1)
+                for k in 1...rings {
+                    let r0 = gap * CGFloat(k)
+                    var path = Path()
+                    let steps = 240
+                    for i in 0...steps {
+                        let t = Double(i) / Double(steps) * 2 * .pi
+                        let kk = Double(k)
+                        let wobble = 1 + 0.08 * sin(3 * t + kk * 0.9) + 0.05 * sin(5 * t - kk * 0.45) + 0.02 * sin(11 * t + kk)
+                        let r = r0 * CGFloat(wobble)
+                        let p = CGPoint(x: centre.x + r * CGFloat(cos(t)) * 1.35, y: centre.y + r * CGFloat(sin(t)))
+                        if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                    }
+                    path.closeSubpath()
+                    let index = k % 4 == 0
+                    let fade = 1 - Double(k) / Double(rings + 3)
+                    ctx.stroke(path, with: .color(tint.opacity((index ? 0.42 : 0.24) * (0.4 + 0.6 * fade))),
+                               lineWidth: index ? 1.6 : 0.9)
+                }
+            }
+            .mask(LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0),
+                                         .init(color: .black.opacity(0.55), location: 0.35),
+                                         .init(color: .black, location: 0.75)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The battery level in the display voice: the number heavy, the "%" smaller in the state's ink.
+/// One Text, so it reads as "52%" wherever it's spoken or copied.
+func percentText(_ percent: Int, size: CGFloat, tint: Color) -> Text {
+    Text("\(percent)").font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+        + Text("%").font(.system(size: size * 0.5, weight: .heavy, design: .rounded)).foregroundStyle(Theme.ink(tint))
 }
 
 /// A page's coloured icon: a rounded square in its colour with a white symbol, as in System Settings.
@@ -572,13 +625,15 @@ struct ActionTile: View {
                             .foregroundStyle(Color.primary.opacity(0.6))
                             .frame(width: 28, height: 28)
                     } else {
-                        Circle().fill(Theme.strong(tint)).frame(width: 28, height: 28)
-                            .overlay(Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(.white))
+                        Circle().fill(LinearGradient(colors: [tint, Theme.strong(tint)], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 32, height: 32)
+                            .shadow(color: Theme.strong(tint).opacity(0.35), radius: 3, y: 1.5)
+                            .overlay(Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(.white))
                     }
                 }
                 .padding(.bottom, 2)
                 Text(title).font(TypeScale.label).lineLimit(1)
-                    .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Color.primary))
+                    .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Theme.ink(tint)))
                 if let shown = disabled ? disabledCaption : caption {
                     // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
                     // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
@@ -596,8 +651,8 @@ struct ActionTile: View {
                     DisabledAwareBackground(enabled: false, fill: .clear)
                 } else {
                     RoundedRectangle(cornerRadius: Theme.controlRadius)
-                        .fill(LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.18)], startPoint: .top, endPoint: .bottom))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.55), lineWidth: 1))
+                        .fill(LinearGradient(colors: [tint.opacity(0.12), tint.opacity(0.24)], startPoint: .top, endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.7), lineWidth: 1.5))
                 }
             }
             .contentShape(Rectangle())
@@ -702,24 +757,27 @@ struct PowerFlowView: View {
             flow(active: snapshot.isPluggedIn && adapterEnabled && (adapterW ?? 0) > 0.5, forward: true, color: Theme.slate)
             node("laptopcomputer", "Mac", formatWatts(macW), active: true)
             flow(active: abs(batteryW) > 0.5, forward: batteryW > 0, color: batteryW > 0 ? Theme.meadow : Theme.ochre)
-            node("battery.75percent", "Battery", batteryW > 0.5 ? "+" + formatWatts(batteryW) : (batteryW < -0.5 ? formatWatts(batteryW) : "Resting"), active: abs(batteryW) > 0.5)
+            node("battery.75percent", "Battery", batteryW > 0.5 ? "+" + formatWatts(batteryW) : (batteryW < -0.5 ? formatWatts(batteryW) : "Resting"), active: abs(batteryW) > 0.5,
+                 tint: batteryW > 0.5 ? Theme.meadow : (batteryW < -0.5 ? Theme.ochre : nil))
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func node(_ symbol: String, _ title: String, _ value: String, active: Bool) -> some View {
-        nodeBody(symbol, title, value, active: active)
+    private func node(_ symbol: String, _ title: String, _ value: String, active: Bool, tint: Color? = nil) -> some View {
+        nodeBody(symbol, title, value, active: active, tint: tint)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Spoken.powerNode(title, display: value, batteryWatts: title == "Battery" ? batteryW : nil))
     }
 
-    private func nodeBody(_ symbol: String, _ title: String, _ value: String, active: Bool) -> some View {
+    /// `tint`: the battery's node takes the colour of what it's doing (charging, draining), like its leg.
+    private func nodeBody(_ symbol: String, _ title: String, _ value: String, active: Bool, tint: Color? = nil) -> some View {
         VStack(spacing: 3) {
             Image(systemName: symbol)
-                .font(.system(size: compact ? 15 : 20))
+                .font(.system(size: compact ? 15 : 20, weight: tint == nil ? .regular : .semibold))
                 .frame(width: compact ? 34 : 44, height: compact ? 34 : 44)
-                .background(Circle().fill(Color.primary.opacity(active ? 0.09 : 0.04)))
-                .foregroundStyle(active ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
+                .background(Circle().fill(tint.map { AnyShapeStyle($0.opacity(0.2)) } ?? AnyShapeStyle(Color.primary.opacity(active ? 0.09 : 0.04))))
+                .overlay(Circle().strokeBorder(tint.map { Theme.line($0, 0.6) } ?? .clear, lineWidth: 1.5))
+                .foregroundStyle(tint.map { AnyShapeStyle(Theme.ink($0)) } ?? (active ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted)))
             Text(title).font(TypeScale.footnote).foregroundStyle(Theme.muted)
             // One line, never split mid-word ("Unplugg / ed"): the flow lines beside it give up the room.
             Text(value).font(TypeScale.smallValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)

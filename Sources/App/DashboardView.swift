@@ -222,7 +222,7 @@ struct OverviewPage: View {
                     VStack(alignment: .leading, spacing: Space.l) {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: Space.xs) {
-                                Text("\(s.percent)%").font(TypeScale.display)
+                                percentText(s.percent, size: 76, tint: model.gaugeColor)
                                 Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked)).font(TypeScale.body).foregroundStyle(Theme.muted)
                                 if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) { Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted) }
                             }

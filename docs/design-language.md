@@ -29,6 +29,20 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
 6. **One button style.** `.plateauButton(.primary | .secondary | .quiet, tint:)` covers every button, `ActionTile` and the `Segmented` choice control (its selected option is `.primary`, so the choice is clear at a glance). A primary button's fill is `Theme.strong(tint)`, the tint darkened 30% in both appearances, so its white text is at least 5.4:1 for every token. The tint follows rule 4: Discharge is ochre, Top up meadow, Calibrate dusk. An available `ActionTile` may carry a caption naming its target ("To 80%", "To 100%"); an unavailable one is dashed and its caption says why, from the feature's state ("Needs helper", "Off until checked", "Not on this Mac") or a plain instruction ("Plug in first", "Below the limit"); the full reason is the tooltip and the VoiceOver hint. Tiles in a row are top-aligned. A button with nowhere to go (a reorder arrow at the end of a list) is hidden, not dashed. One named exception: `KeepAwakeMenu`, a borderless menu whose label *is* the current state ("Off", "Awake, 25 min left"), in the button typeface and the plateau tint. Use it only where the control and its state are the same words.
 7. **Plain words.** Sentence case and no all-caps labels; that includes "Top up". An action keeps its name through its flow: Discharge / Stop discharge, Top up / Stop top up, Calibrate / Stop calibration, the same on tiles, page buttons and schedule tasks. Battery values use one name everywhere: Maximum capacity, Cycle count, Temperature, Gauge reading. Dates and times in text use `formatDateTime` ("Sat 19 Dec, 01:00"). Hardware & Safety explains each feature in plain words and puts key names and mechanisms on a second, monospaced line. Each fact gets its own line, with no "A · B · C" strings and no "Label: value" run-ons. Say "charger", never "adapter". A feature keeps one name: the Hardware page uses the section or setting name from Charge Control (Discharge covers both "Automatic discharge" and "Discharge now"). Saved and IPC raw values never change; display names come from `Theme.title(_:)`.
 
+## The bold pass (branch `bold-look`)
+
+- **The readout is a contour map.** Behind the percentage, contour lines in the state colour rise from
+  the top trailing corner, every fourth one heavier (an index contour, as on a survey map). It is the
+  one decorative element: hidden from VoiceOver, fading out under the numbers, and left out with
+  Increase Contrast. The wash under it is stronger (24% at the corner); ContrastTests checks secondary
+  text on it.
+- **The percentage has two sizes.** The number heavy and rounded; the "%" half size, in the state's ink.
+  One `Text`, so it is still read and copied as "52%".
+- **Available tiles are coloured through.** A stronger wash, a 1.5 pt outline, the title in the tile's
+  ink and a lit disc. Unavailable tiles are unchanged: dashed, grey, with the reason.
+- **The battery node takes its state.** In the power flow, the battery's circle is green while it
+  charges and ochre while it drains, the same as its leg. Charger and Mac stay neutral.
+
 ## Spacing and shape
 
 - Spacing steps: `xs` 4, `s` 8, `m` 12, `l` 16, `xl` 24, `xxl` 32. Pages use `xxl` padding and `xl` between sections.
