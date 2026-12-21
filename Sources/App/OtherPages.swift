@@ -351,7 +351,8 @@ struct HardwarePage: View {
 
             PageSection(title: "Helper") {
                 HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
-                                    blocker: model.helperActionBlocker, perform: { model.performHelperAction($0) })
+                                    blocker: model.helperActionBlocker, startBlocker: model.helperActionBlocker(for: .start),
+                                    perform: { model.performHelperAction($0) })
                 if !helperUnused {
                     Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)

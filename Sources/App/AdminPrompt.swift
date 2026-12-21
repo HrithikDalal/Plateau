@@ -110,11 +110,20 @@ final class OsascriptAdminRunner: AdminRunner {
         completion?(outcome)
     }
 
-    /// Blocks until osascript ends: the password dialog, then the root script.
-    nonisolated private static func runOsascript(_ source: String) -> AdminOutcome {
+    /// osascript with only a system PATH. `do shell script` hands osascript's environment to the root
+    /// /bin/sh (bash 3.2), which acts on variables such as SHELLOPTS and PS4 before `env -i` runs, so
+    /// nothing from the app's environment may reach it.
+    nonisolated static func makeProcess(source: String) -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", source]
+        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        return process
+    }
+
+    /// Blocks until osascript ends: the password dialog, then the root script.
+    nonisolated private static func runOsascript(_ source: String) -> AdminOutcome {
+        let process = makeProcess(source: source)
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err

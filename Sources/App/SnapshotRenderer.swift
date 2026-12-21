@@ -134,7 +134,7 @@ enum SnapshotRenderer {
                                            temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
         render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-this-mac", to: url)
         // The Helper section's states, from fixtures: no helper and no password prompt are involved.
-        let refused = AppModel.result(of: .remove(acceptLeftovers: false), .finished(status: 3, output: ""), stoppedNow: true)
+        let refused = AppModel.result(of: .remove(acceptLeftovers: false), .finished(status: 3, output: "Daemon stopped.\nRollback incomplete. Nothing was removed, so the helper and its record can still restore the charger."), stoppedNow: true)
         let chargerWarning = AppModel.result(of: .remove(acceptLeftovers: false), .finished(status: 4, output: ""), stoppedNow: true)
         let helperStates: [(String, HelperSetupState, HelperAction?, HelperActionResult?, String?)] = [
             ("not-installed", .notInstalled, nil, nil, nil),
@@ -146,7 +146,7 @@ enum SnapshotRenderer {
         ]
         for (name, state, running, result, blocker) in helperStates {
             for dark in [false, true] {
-                render(HelperSetupControls(state: state, running: running, result: result, blocker: blocker, perform: { _ in })
+                render(HelperSetupControls(state: state, running: running, result: result, blocker: blocker, startBlocker: nil, perform: { _ in })
                         .padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
                        model: model, width: 868, name: "helper-\(name)\(dark ? "-dark" : "")", to: url, dark: dark)
             }

@@ -447,9 +447,16 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 - **The scripts run as root from inside the app bundle,** which the logged-in user can change. That's
   the same trust as running `sudo scripts/…` from the project folder. The SHA-256 check stops a
   different helper binary being installed; it doesn't stop a changed script.
-- **A clean environment.** Run this way, a root script inherits the user's `PATH`, with folders the user
-  can write to ahead of `/usr/bin` (seen on macOS 27.3). The app starts the script with
-  `/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and the script sets that `PATH` again itself.
+- **A clean environment.** Run this way, the root shell inherits the caller's whole environment: on
+  macOS 27.3 that included the user's `PATH`, with folders the user can write to ahead of `/usr/bin`.
+  The root `/bin/sh` is bash 3.2, which also acts on variables such as `SHELLOPTS` and `PS4` before
+  running anything. So the app starts `osascript` with only `PATH=/usr/bin:/bin:/usr/sbin:/sbin` in its
+  environment, the command runs the script under `/usr/bin/env -i` with that `PATH`, and the script sets
+  it again itself. This doesn't protect against a program that can already change the app bundle's
+  scripts (above).
+- **Nothing else starts meanwhile.** While an install, update, start or removal runs, including while
+  the password dialog is open, Plateau refuses to start a discharge, Top up or calibration, by hand or
+  on a schedule, because restarting the helper would end it halfway.
 - **Fixed arguments.** The app passes only a fixed action (`install`, `remove`, `start`), the 64-hex
   checksum it was built with, and the fixed flag `--accept-leftovers`. The script refuses anything
   else.

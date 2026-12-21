@@ -93,8 +93,9 @@ one. Plateau shows these as unavailable rather than pretending.
    xattr -dr com.apple.quarantine /Applications/Plateau.app
    ```
 
-The download carries everything, the helper included: nothing needs building. Charge control is
-turned on from inside the app (see [Turn on charge control](#turn-on-charge-control-optional)).
+The download carries everything, the helper included: nothing needs building. The helper is installed
+from inside the app; switching each feature on still takes a few Terminal steps in this version (see
+[Turn on charge control](#turn-on-charge-control-optional)).
 
 ### Option 2: Build it yourself
 
@@ -219,7 +220,7 @@ stamps.
 2. Quit Plateau and move Plateau.app to the Bin (or `make uninstall-app` if you built it).
 
 If the helper can't confirm the charger and charging are back to normal, nothing is removed. The page
-says why and offers **Start the helper again**. If only macOS's limit or the MagSafe light couldn't be
+says why and offers **Start helper**, so the helper can still put them back. If only macOS's limit or the MagSafe light couldn't be
 put back, it also offers **Remove anyway**: then check **System Settings → Battery → Charging**.
 
 To also delete Plateau's settings and history, quit Plateau and run this in Terminal before moving the

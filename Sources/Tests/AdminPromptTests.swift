@@ -25,6 +25,15 @@ struct AdminPromptTests {
         #expect(source.contains(#"'/A\\B/plateau-admin.sh' 'start'"#))
     }
 
+    /// osascript itself runs with only a system PATH: `do shell script` hands its environment to the
+    /// root /bin/sh, which reads variables such as SHELLOPTS and PS4 before `env -i` runs (review).
+    @MainActor @Test func osascriptRunsWithASystemPathOnly() {
+        let process = OsascriptAdminRunner.makeProcess(source: "return 1")
+        #expect(process.environment == ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
+        #expect(process.executableURL?.path == "/usr/bin/osascript")
+        #expect(process.arguments == ["-e", "return 1"])
+    }
+
     @Test func parseFinished() {
         #expect(AdminOutcome.parse(osascriptStatus: 0, stdout: "line one\nline two\nplateau-admin-exit: 3\n", stderr: "")
                 == .finished(status: 3, output: "line one\nline two"))

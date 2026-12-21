@@ -40,11 +40,13 @@ if [[ -n $FROM ]]; then
   BIN="$FROM/com.plateau.helper"
   PLIST_REF="$FROM/com.plateau.helper.plist"
   BIN_NAME="the helper in this copy of Plateau"
+  REMOVE_HINT="To remove everything: Remove helper on Plateau's Hardware & Safety page."
 else
   cd "$(dirname "$0")/.."
   BIN=build/com.plateau.helper
   PLIST_REF=scripts/com.plateau.helper.plist
   BIN_NAME=build/com.plateau.helper
+  REMOVE_HINT="To remove everything: sudo scripts/uninstall-helper.sh"
 fi
 
 LABEL=com.plateau.helper
@@ -142,13 +144,15 @@ chown root:wheel "$SUPPORT"; chmod 755 "$SUPPORT"   # also when it already exist
 
 # What's installed is what was checked.
 if [[ $(shasum -a 256 "$DEST" | awk '{print $1}') != "$SUM" ]] || ! cmp -s "$STAGE/plist" "$PLIST"; then
-  echo "The installed files don't match what was checked. Not started. Remove them: sudo scripts/uninstall-helper.sh"
+  echo "The installed files don't match what was checked. Not started."
+  echo "$REMOVE_HINT"
   exit 1
 fi
 
 if ! launchctl bootstrap system "$PLIST"; then
   echo "launchd didn't start the helper. Its files are installed; nothing was written to the hardware."
-  echo "Look at: sudo launchctl print system/$LABEL   To remove everything: sudo scripts/uninstall-helper.sh"
+  echo "Look at: sudo launchctl print system/$LABEL"
+  echo "$REMOVE_HINT"
   exit 1
 fi
 
@@ -157,7 +161,7 @@ for _ in {1..20}; do [[ -S $SOCK ]] && break; sleep 0.5; done
 if [[ ! -S $SOCK ]]; then
   echo "Installed, but the helper's socket didn't appear within 10 s."
   echo "Look at: /var/log/com.plateau.helper.log and 'sudo launchctl print system/$LABEL'."
-  echo "To remove everything: sudo scripts/uninstall-helper.sh"
+  echo "$REMOVE_HINT"
   exit 1
 fi
 

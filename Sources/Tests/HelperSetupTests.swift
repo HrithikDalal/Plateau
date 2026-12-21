@@ -89,7 +89,7 @@ final class HelperSetupTests {
         #expect(model.helperActionRunning == nil)
         #expect(model.helperActionResult == HelperActionResult(
             text: "Helper installed and running. Charge control stays off until you switch features on.",
-            isProblem: false, offers: [], offersIssueLink: false))
+            isProblem: false, offers: [], offersIssueLink: false, details: nil))
         #expect(mac.sent.count > sentBefore, "the helper's status was asked for again")
     }
 
@@ -116,7 +116,7 @@ final class HelperSetupTests {
         let sentBefore = mac.sent.count
         runner.answer(.cancelled)
         #expect(model.helperActionResult == HelperActionResult(text: "Cancelled: nothing was changed.",
-                                                               isProblem: false, offers: [], offersIssueLink: false))
+                                                               isProblem: false, offers: [], offersIssueLink: false, details: nil))
         #expect(mac.sent.count == sentBefore, "no refresh after a cancel")
         #expect(model.helperActionRunning == nil)
     }
@@ -144,15 +144,124 @@ final class HelperSetupTests {
         #expect(result?.offersIssueLink == true)
     }
 
-    @Test func otherFailureShowsTheLastLine() {
+    @Test func failedUpdateKeepsTheWholeOutput() {
         let runner = FakeAdminRunner()
         let (mac, model) = start(runner)
         model.performHelperAction(.update)
         mac.installed = false   // the script stopped the service and couldn't start it again
-        runner.answer(.finished(status: 1, output: "a\nThe running helper did not stop; nothing was changed.\n"))
-        #expect(model.helperActionResult?.text == "The helper action didn't finish: The running helper did not stop; nothing was changed.")
+        let output = "Helper: Plateau helper\nlaunchd didn't start the helper.\nLook at: the log"
+        runner.answer(.finished(status: 1, output: output))
+        #expect(model.helperActionResult?.text == "The helper wasn't updated. The details below say why.")
+        #expect(model.helperActionResult?.details == output)
         #expect(model.helperActionResult?.isProblem == true)
         #expect(model.helperActionResult?.offers == [.start], "stopped after the refresh, so Start is offered")
+    }
+
+    @Test func failureTextsPerAction() {
+        for (action, text) in [(HelperAction.install, "The helper wasn't installed. The details below say why."),
+                               (.start, "The helper didn't start. The details below say why.")] {
+            let runner = FakeAdminRunner()
+            let (_, model) = start(runner)
+            model.performHelperAction(action)
+            runner.answer(.finished(status: 1, output: "x"))
+            #expect(model.helperActionResult?.text == text)
+        }
+    }
+
+    /// uninstall-helper.sh exit 1 after --reset: the charger or charging wasn't confirmed back. Its last
+    /// line is only "how to start the service again", so the cause gets its own words (review).
+    @Test func refusedRemovalForTheChargerSaysSo() {
+        let runner = FakeAdminRunner()
+        let (mac, model) = start(runner)
+        model.performHelperAction(.remove(acceptLeftovers: false))
+        mac.installed = false
+        let output = "Rollback incomplete. Nothing was removed.\nThe helper service is stopped. To start it again: sudo launchctl bootstrap …"
+        runner.answer(.finished(status: 1, output: output))
+        let result = model.helperActionResult
+        #expect(result?.text == "The helper wasn't removed: Plateau couldn't confirm the charger and charging are back to normal, so it kept the helper, which can still put them back. Start the helper again, then try once more.")
+        #expect(result?.details == output)
+        #expect(result?.offers == [.start])
+    }
+
+    /// A Remove that worked isn't "lost contact" a minute later (review).
+    @Test func removedHelperIsNotLostContact() {
+        let runner = FakeAdminRunner()
+        let (mac, model) = start(runner)
+        model.performHelperAction(.remove(acceptLeftovers: false))
+        mac.installed = false
+        runner.answer(.finished(status: 0, output: ""))
+        let now = mac.now
+        #expect(model.helperProblem(now: now) == nil)
+        #expect(model.helperProblem(now: now.addingTimeInterval(AppModel.helperLostAfter + 5)) == nil)
+    }
+
+    /// While the password dialog is open or the script runs, nothing new may start that the helper's
+    /// restart would end halfway (review).
+    @Test func noTaskStartsWhileAHelperActionRuns() {
+        let runner = FakeAdminRunner()
+        let (_, model) = start(runner)
+        model.performHelperAction(.update)
+        let why = model.startDischarge(to: 50)
+        #expect(why == "Plateau's helper is being changed; wait for that to finish")
+        #expect(model.controller.manualDischargeTarget == nil)
+        #expect(model.dischargeBlocker?.short == "Helper busy")
+        #expect(model.calibrationBlocker == "Plateau's helper is being changed; wait for that to finish")
+        runner.answer(.cancelled)
+        #expect(model.dischargeBlocker?.short != "Helper busy")
+    }
+
+    /// Starting the helper only gives control back, so a running task doesn't block it (review).
+    @Test func startIsNotBlockedByATask() {
+        let runner = FakeAdminRunner()
+        let (mac, model) = start(runner)
+        #expect(model.startDischarge(to: 50) == nil)
+        mac.run(10, model: model)
+        #expect(model.helperActionBlocker(for: .start) == nil)
+        #expect(model.helperActionBlocker(for: .update) == "Stop the discharge first: changing the helper stops it.")
+        mac.installed = false
+        model.refreshHelper(force: true)
+        model.performHelperAction(.start)
+        #expect(runner.requests == [AppModel.adminRequest(for: .start)])
+    }
+
+    /// A fake Mac where Top up and calibration can run (macOS's limit settable through the helper).
+    func startWithLimit() -> (FakeAdminRunner, AppModel) {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        macs.append(mac)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let runner = FakeAdminRunner()
+        hooks.adminRunner = runner
+        hooks.helperFilesInstalled = { true }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return (runner, model)
+    }
+
+    @Test func noTopUpWhileAHelperActionRuns() {
+        let (_, model) = startWithLimit()
+        #expect(model.topUpBlocker == nil)
+        model.performHelperAction(.update)
+        #expect(model.topUpBlocker?.short == "Helper busy")
+        model.toggleTopUp()
+        #expect(!model.controller.topUpActive)
+    }
+
+    @Test func blockedWhileCalibrating() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        macs.append(mac)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let runner = FakeAdminRunner()
+        hooks.adminRunner = runner
+        hooks.helperFilesInstalled = { true }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.startCalibration()
+        #expect(model.controller.calibration != nil)
+        #expect(model.helperActionBlocker == "Stop the calibration first: changing the helper stops it.")
     }
 
     @Test func couldNotRunWhileRunningOffersNothing() {
@@ -161,6 +270,7 @@ final class HelperSetupTests {
         model.performHelperAction(.update)
         runner.answer(.couldNotRun("Plateau's admin script didn't finish."))
         #expect(model.helperActionResult?.text == "The helper action didn't finish: Plateau's admin script didn't finish.")
+        #expect(model.helperActionResult?.details == nil)
         #expect(model.helperActionResult?.offers == [], "the helper still answers")
     }
 

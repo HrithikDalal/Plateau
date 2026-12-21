@@ -388,6 +388,12 @@ final class AppModel {
         adminRunnerCache = .some(made)
         return made
     }
+    /// Forgets that the helper ever answered, after it was removed on purpose: only a helper that
+    /// answers again can be "lost" later.
+    func forgetHelperContact() {
+        helperWasConnected = false
+        helperUnreachableSince = nil
+    }
     /// Whether the helper's launchd file is installed, whether or not it's answering.
     func helperFilesInstalled() -> Bool {
         hooks.map { $0.helperFilesInstalled?() ?? false }
@@ -1239,6 +1245,7 @@ final class AppModel {
     /// schedule or Charge Control. The one place this is decided (architect #9); callers only word it.
     func dischargeRefusal(to target: Int) -> String? {
         if let why = dischargeUnavailable { return why.full }
+        if let why = helperBusy { return why.full }
         guard let p = snapshot?.percent else { return "There's no battery reading yet" }
         if target >= p { return "Already at or below \(target)%" }
         return nil
@@ -1298,6 +1305,7 @@ final class AppModel {
         if readingLost { return [Self.readingLostReason.full] }
         if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
         if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
+        if let why = helperBusy { return [why.full] }
         return []
     }
     /// The first reason, for places with room for one line.
@@ -1369,6 +1377,7 @@ final class AppModel {
     /// Why Discharge can't start now: a full sentence and a caption short enough for a tile.
     var dischargeBlocker: (full: String, short: String)? {
         if let why = dischargeUnavailable { return why }
+        if let why = helperBusy { return why }
         if let limit = macOSLoweringTo {
             return ("macOS is already bringing the battery down to its \(limit)% limit", "macOS is doing it")
         }
@@ -1381,6 +1390,7 @@ final class AppModel {
     /// Why a discharge to `target` (Charge Control's own target) can't start now.
     func dischargeBlocker(to target: Int) -> (full: String, short: String)? {
         if let why = dischargeUnavailable { return why }
+        if let why = helperBusy { return why }
         if let p = snapshot?.percent, p <= target { return ("The battery is already at \(p)%, at or below \(target)%", "Battery at \(p)%") }
         return nil
     }
@@ -1396,6 +1406,7 @@ final class AppModel {
         }
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
+        if !controller.topUpActive, let why = helperBusy { return why }
         return nil
     }
 

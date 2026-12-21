@@ -8,7 +8,10 @@ struct HelperSetupControls: View {
     let state: HelperSetupState
     let running: HelperAction?
     let result: HelperActionResult?
+    /// Why installing, updating or removing can't start now.
     let blocker: String?
+    /// Why starting can't (a running task doesn't block it).
+    let startBlocker: String?
     let perform: (HelperAction) -> Void
 
     static let issueURL = URL(string: "https://github.com/HrithikDalal/Plateau/issues/new")!
@@ -28,7 +31,7 @@ struct HelperSetupControls: View {
                     working(running)
                 } else {
                     buttons
-                    if let blocker {
+                    if let blocker = blocker ?? startBlocker {
                         Text(blocker).font(TypeScale.caption).foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -64,12 +67,12 @@ struct HelperSetupControls: View {
         HStack(spacing: Space.s) {
             switch state {
             case .notInstalled:
-                Button("Install helper") { perform(.install) }.plateauButton(.primary)
+                Button("Install helper") { perform(.install) }.plateauButton(.primary).disabled(blocker != nil)
             case .differentCode:
-                Button("Update helper") { perform(.update) }.plateauButton(.primary)
+                Button("Update helper") { perform(.update) }.plateauButton(.primary).disabled(blocker != nil)
                 removeButton
             case .stopped:
-                Button("Start helper") { perform(.start) }.plateauButton(.primary)
+                Button("Start helper") { perform(.start) }.plateauButton(.primary).disabled(startBlocker != nil)
                 removeButton
             case .running:
                 removeButton
@@ -77,11 +80,11 @@ struct HelperSetupControls: View {
                 EmptyView()
             }
         }
-        .disabled(blocker != nil)
     }
 
     private var removeButton: some View {
         Button("Remove helper") { confirmRemove = .remove(acceptLeftovers: false) }.plateauButton(.secondary)
+            .disabled(blocker != nil)
     }
 
     private func working(_ action: HelperAction) -> some View {
@@ -99,6 +102,13 @@ struct HelperSetupControls: View {
     @ViewBuilder private func resultView(_ result: HelperActionResult) -> some View {
         if result.isProblem {
             WarningBox(lines: [result.text], color: Theme.ochre, symbol: "exclamationmark.triangle")
+            if let details = result.details, !details.isEmpty {
+                DisclosureGroup("Details") {
+                    Text(details).font(TypeScale.code).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(TypeScale.caption)
+            }
         } else {
             Text(result.text).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
@@ -111,13 +121,14 @@ struct HelperSetupControls: View {
                         switch offer {
                         case .start:
                             Button("Start the helper again") { perform(.start) }.plateauButton(.secondary)
+                                .disabled(startBlocker != nil)
                         case .remove(acceptLeftovers: true):
                             Button("Remove anyway") { confirmRemove = .remove(acceptLeftovers: true) }.plateauButton(.secondary)
+                                .disabled(blocker != nil)
                         default:
                             EmptyView()
                         }
                     }
-                    .disabled(blocker != nil)
                 }
                 if result.offersIssueLink {
                     Button("Report this on GitHub") { NSWorkspace.shared.open(Self.issueURL) }.plateauButton(.quiet)
