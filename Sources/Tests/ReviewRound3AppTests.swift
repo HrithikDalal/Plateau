@@ -741,6 +741,28 @@ struct ReviewRound7CodeTests {
         #expect(model.lastActionMessage?.contains("stopped") == true)
     }
 
+    /// Probe B1, measured by what is drawn: the hand-back reset fails (helper down) and the reading
+    /// returns while the helper still holds the charger off. The charger is drawn off throughout,
+    /// never as on or unplugged (the reviewer's probe counted `chargerHeldOff`, not the shown state).
+    @Test func aFailedHandBackLeavesTheChargerShownOff() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        var readable = true
+        let model = unreadableAfterDischarge(mac) { readable }
+        #expect(mac.chargerOff)
+        mac.helperDown = true
+        readable = false
+        mac.run(20, model: model)                  // reading dropped; the reset fails
+        #expect(model.readingLost && mac.chargerOff)
+        readable = true
+        var shownOnWhileOff = 0
+        mac.run(40, model: model) {
+            if mac.chargerOff && model.snapshot != nil && !model.chargerShownOff { shownOnWhileOff += 1 }
+        }
+        #expect(mac.chargerOff, "the helper is still down; nothing switched it back yet")
+        #expect(shownOnWhileOff == 0, "drawn as on for \(shownOnWhileOff) ticks while the helper held it off")
+    }
+
     /// MAJOR 1: a lift sent mid-charge and not yet shown, then the reading lost: still Plateau's to put back.
     @Test func aLiftNotYetShownIsPutBackWithoutAReading() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
