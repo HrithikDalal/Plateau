@@ -662,6 +662,17 @@ sudo launchctl kickstart -k system/com.plateau.helper
 charger to come back at 77%. **Stop rule:** **Stop discharge** at any time; if the charger doesn't come
 back within 30 s, follow the recovery card.
 
+**Done 2026-12-21 (you, supervised; independent 5 s recorder):** policy with `adapterControl` added
+(14:38, exit 0, runs 4, "Policy loaded."; turning it on changed nothing). Discharge now, 80% → 75% (the
+target steps in 5s, so 77% isn't selectable). Charger key 00 → 08 at 14:39:45, macOS "unplugged" 6 s
+later, "Battery Power; discharging", record "outstanding changes: adapter". Drain ~720–790 mA. 79% 14:49:57,
+78% 14:56:16, 77% 15:02:09, 76% 15:07:37, 75% 15:13:21: charger key back to 00 and macOS "AC attached" in
+that same 5 s sample. Record "outstanding changes: none"; helper same process, no new log lines; no
+Plateau power assertions. macOS resumed charging to its 80% limit within 3 min (5.4 A at 15:16).
+Note: the battery's current reading is slow to update (it read 0 for the first minute off the charger,
+and the last discharge value for ~2 min after the charger returned), as seen on 2026-12-17.
+**Result: PASS.**
+
 **6b. The safeguards, one at a time (25 min).** Start a 3% discharge before each. Keep a second
 Terminal window watching the charger key: `while true; do date +%T; /Library/PrivilegedHelperTools/com.plateau.helper --read-keys CHIE; sleep 2; done`
 (read-only). Plateau re-sends its state when it reconnects and on wake, so in steps 2–4 **the
