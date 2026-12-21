@@ -285,3 +285,9 @@ Tools installs. Builds go to `build.noindex/`, with `build` as a link to it, so 
 every build. `build/Plateau.app/Contents/MacOS/Plateau --render-snapshots <folder>` renders every
 screen to PNGs from pretend data.
 
+
+## Licence
+
+Plateau is released under the [MIT Licence](LICENSE). You can use, change and share it freely. It comes
+with no warranty: it changes how your Mac charges, so read [docs/SAFETY.md](docs/SAFETY.md) before
+installing the helper.
