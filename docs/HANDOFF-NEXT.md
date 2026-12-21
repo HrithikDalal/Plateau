@@ -614,6 +614,31 @@ compact label reads "Switching on"; the popover's failed-read warning is the sla
 unreadable view shows the message bar. Hand check:
   18. Simulator on, then off, then on again: the flask shows each time it's on, never a triangle.
 
+Round 7 (the last round; you ended the rounds after its fixes, 2026-12-21). UI: 1 MAJOR plus 1 outside
+the diff; code: 3 MAJORs. All fixed, each with a test that fails without the fix:
+- A resting battery (no current, not charging) after "charger back on" was asked now confirms it, so
+  "Asked back on" doesn't linger once the reading shows the charger is back (`17964a7`).
+- A charger the helper may still hold off (an "off" sent within the helper's 90 s watchdog plus 15 s)
+  is never drawn as on or unplugged, even when its confirmation lapsed (`37a0e30`).
+- A macOS limit lifted for Top up or calibration but not yet taken by macOS (it waits for the next
+  percent) is still put back when the reading is lost (`6e99adb`; on helper-next the same rule is in
+  `MacOSLimitTracker`).
+- The reset that hands the charger back when the reading is lost is sent again every few seconds, even
+  while the link is in error, until a reply confirms it (`6e99adb`).
+- The reviewer's probes re-run on the final main: the charger is drawn off and on at the same moments
+  it really switches; "asked back on" never shows without a request sent; probe B1 (reset never lands)
+  is 0 s wrong when measured by what is drawn (`49b2cb0` keeps that as a test).
+Left as minor, not fixed: the compact "Switching on" label can overflow its power-flow node at the
+largest text size; an action message expires after 5 minutes even if the fault it describes continues;
+if macOS's limit itself can't be read at all while the battery is unreadable, the lifted limit is put
+back only once either reads again.
+
+The bold look (`f479dfe`, merged 2026-12-21): contour lines behind the hero (hidden with Increase
+Contrast), a stronger state-coloured wash, a larger percentage with a half-size "%", and action tiles
+with a coloured disc. See docs/design-language.md, "The bold pass". Hand check:
+  19. Open the popover and the dashboard in light and dark mode, and with Increase Contrast on: text
+      reads clearly everywhere, contours vanish with Increase Contrast.
+
 ### 5. Let it run for a few days with every switch off (no time from you)
 Use the Mac normally, including sleep, lid closed and restarts. Then check the log for errors,
 `--record` for none, and that the battery behaved exactly as before. This is the first time the daemon
@@ -672,10 +697,11 @@ and macOS's limit is unchanged. (Whether `CHIE` itself survives a restart can't 
 helper resets it at start-up by design.)
 
 ## Results (actual runs, no hardware)
-**Current (2026-12-21, after round 4):** main `2054894`: 526 tests in 95 suites pass; helper-next
-`bf6f8ed` (main merged): 655 tests in 121 suites pass; strict concurrency 0 warnings for app and helper on both;
-every fix from review rounds 2–4 has a mutation check, all caught (one test was tightened after its
-mutation first survived). The table below is the earlier
+**Current (2026-12-21, after round 7, the last):** main `49b2cb0`: 548 tests in 106 suites pass;
+helper-next (main merged): 677 tests in 132 suites pass; strict concurrency 0 warnings for app and
+helper on both; every fix from review rounds 2–7 has a test that fails without it (several were
+tightened after a mutation first survived). Main's helper code is unchanged since `46261ce`, the
+installed helper. The table below is the earlier
 baseline, kept for its history.
 
 All from `make all` at commit `16464bd` (the macOS-limit restore-wait fix; earlier rows' mutation
