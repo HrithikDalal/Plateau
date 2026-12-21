@@ -593,9 +593,9 @@ switch disabled, and stops a running discharge, Top up or calibration with a mes
 simulator drops its reading; quitting from it keeps nothing paused. A charger asked back on but not yet
 confirmed reads "Charger asked back on" (power flow "Asked on"), never "switched off". A long
 `plateau://` link is cut to 60 characters in the message. The stale-reading grace covers one and a half
-update intervals. **Open decision for you:** in a link error an automatic discharge ends at once and
-starts again when replies return, so one lost reply can switch the charger on and off once (SAFETY.md,
-"One reply from the helper is lost").
+update intervals. **Decided 2026-12-21 (you): keep the fail-safe behaviour.** In a link error an
+automatic discharge ends at once and starts again when replies return, so one lost reply can switch
+the charger on and off once (SAFETY.md, "One reply from the helper is lost").
 
 Hand checks for round 5 (simulation renders are in place; the real-battery ones can't be forced safely,
 so they wait for a natural fault):
