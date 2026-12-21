@@ -716,6 +716,17 @@ After: record "outstanding changes: none", CHIE 00, 0 ERROR or WARNING lines in 
 Add `"macOSChargeLimit": true` and its `verifiedOn` entry (the stamp step 3 printed) to the policy,
 kickstart, then change the limit in Plateau. Expect `--macos-limit` to follow within a minute.
 
+**Done 2026-12-21 15:39–15:43 (you; independent 10 s recorder): PASS.** Policy with `macOSChargeLimit`
+added (kickstart, exit 0). From Plateau, at 81% not charging: set 85% (via 90% and 95% and back, stepping):
+macOS reported 85% by 15:39:56 and charging started (4254 mA). Set 80% at ~15:41 while charging: macOS
+took it at the next percent, 82%, at 15:42:18; charging stopped by 15:43:19. Afterwards: limit 80%, CHIE
+00, 0 ERROR/WARNING lines. Two findings, both in the helper (fixed in code after this, needing a reinstall):
+- The log showed "set to 85%", "90%", "95%" and nothing after: the repeat limiter held back the later
+  "set to 90%" and "set to 85%" as repeats of lines logged under 5 minutes earlier, so the log's last
+  value wasn't the real one. The record, macOS and the recorder all had 85%.
+- Set back to the original 80%, the record still said "outstanding changes: macoslimit" (original 80,
+  last set 80): nothing to put back, but `--record` didn't say "none".
+
 **6d. Top up: the first 100% write (10–20 min).** Start Top up and note what `--macos-limit` shows
 (**"100%" or "no limit"**: this settles review item B3 live; Plateau handles both). End Top up: 80%
 comes back. **Stop rule:** if 80% doesn't come back, use **Undo Plateau's change** (formerly Put back original) or System Settings.
