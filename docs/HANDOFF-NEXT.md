@@ -787,13 +787,17 @@ plan: [docs/superpowers/plans/2026-12-21-in-app-helper.md](superpowers/plans/202
   - The Hardware & Safety page has a Helper section with Install, Update, Start and Remove buttons,
     disabled during a discharge, Top up or calibration.
 - **Helper code unchanged:** SHA-256 `d29db695…0144`, so the installed helper matches the app.
+- **Nothing has run as root from the app yet.** Everything above was tested with fakes and
+  `--dry-run`.
 - **Still to do (you, with your password):** plan Task 7.
-  1. Save the policy.
-  2. `make install`, then Remove and Install from the app.
-  3. Check the installed helper has no quarantine flag.
-  4. Put the policy back.
-  5. Run the same from a browser-downloaded draft-release zip.
-  6. Take a screenshot of macOS's dialog for the README.
+  1. Run the exact command the app runs, with `start` (harmless while the helper runs; plan Task 7,
+     step 3.0).
+  2. Save the policy.
+  3. `make install`, then Remove and Install from the app.
+  4. Check the installed helper has no quarantine flag.
+  5. Put the policy back.
+  6. Run the same from a browser-downloaded draft-release zip.
+  7. Take a screenshot of macOS's dialog for the README.
 - **Stage 2 (checks and switches) comes next,** in its own plan.
 
 ### 7. Uninstall with a change on record (10 min, root)

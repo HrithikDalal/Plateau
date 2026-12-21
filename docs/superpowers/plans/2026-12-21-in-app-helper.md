@@ -404,6 +404,10 @@ extension BuildInfo {
 - [ ] **Step 2: Push** `main` to `origin` (HrithikDalal/Plateau). This includes the design commit `2215844`.
 
 - [ ] **Step 3: Owner's live run, after the owner approves it.** I explain each step first, and the owner runs every step that needs the password.
+  0. Owner, before anything else: the exact command the app runs, harmlessly. With the helper running,
+     `start` changes nothing. Run:
+     `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/osascript -e 'do shell script "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root /bin/zsh -f '"'"'/Users/hrithikdalal/Documents/Skydive/Plateau/build/Plateau.app/Contents/Resources/Helper/plateau-admin.sh'"'"' '"'"'start'"'"'" with administrator privileges without altering line endings'`
+     Expected: "The helper is running." and `plateau-admin-exit: 0`.
   1. Owner: save the current policy (`sudo cp "/Library/Application Support/Plateau/helper-policy.json" ~/Desktop/plateau-policy-backup.json`), because removal deletes it.
   2. Owner: quit Plateau; I run `make install`; the owner opens Plateau.
   3. Owner: Hardware & Safety → **Remove helper** → password. I check read-only:
@@ -423,6 +427,7 @@ extension BuildInfo {
   1. With the owner's approval, I upload `Plateau-0.2.0.zip` to a **draft** release.
   2. The owner downloads it in a browser, unzips it in `~/Downloads`, and opens it there with Open Anyway. It runs translocated, from a path with no quarantine-free shortcut.
   3. From that copy, the owner clicks **Remove helper**, then **Install helper**, and enters the password each time.
-  4. I repeat the step 3 checks, including no `com.apple.quarantine` on the installed helper.
+  4. I repeat the step 3 checks, including no `com.apple.quarantine` on the installed helper. Also
+     check that README step 2's copy-and-`xattr -c` route runs `--version` from `/var/tmp`.
   5. The owner puts the policy back as in step 3.5.
 - [ ] **Step 5: Publish the release**, only when the owner asks.

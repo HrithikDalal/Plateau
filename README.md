@@ -175,6 +175,7 @@ H=/Applications/Plateau.app/Contents/Resources/Helper/com.plateau.helper   # or 
 sudo launchctl bootout system/com.plateau.helper
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-1
 sudo install -o root -g wheel -m 755 "$H" /var/tmp/plateau-verify-1/
+sudo xattr -c /var/tmp/plateau-verify-1/com.plateau.helper     # a downloaded copy carries macOS's quarantine flag
 sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter, --verify-led
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist
 ```

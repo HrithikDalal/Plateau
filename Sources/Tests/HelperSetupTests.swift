@@ -248,6 +248,17 @@ final class HelperSetupTests {
         #expect(!model.controller.topUpActive)
     }
 
+    /// A scheduled Top up that comes due while the helper is being changed is refused and logged.
+    @Test func noScheduledTaskStartsWhileAHelperActionRuns() {
+        let (_, model) = startWithLimit()
+        let now = macs[0].now
+        model.addTask(ScheduledTask(action: .topUp, start: now.addingTimeInterval(-1), rule: .once))
+        model.performHelperAction(.update)
+        model.runSchedule(now: now)
+        #expect(!model.controller.topUpActive)
+        #expect(model.taskLog.first?.outcome.contains("helper is being changed") == true, "\(model.taskLog.first?.outcome ?? "no log")")
+    }
+
     @Test func blockedWhileCalibrating() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
