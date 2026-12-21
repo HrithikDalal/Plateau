@@ -884,6 +884,9 @@ checksum below should hold after a merge; check it anyway.
    on this macOS). `sudo pmset -c powermode 1`: AC read 1, battery stayed 0, System Settings showed Low
    Power on the power adapter. Set back with `-c powermode 2`: AC 2, battery 0 (read back 14:34).
    Helper untouched.
+   **Switched on 2026-12-21 14:35 (you):** policy with `powerMetrics` and `powerMode`, kickstart; exit
+   code 0, runs 3; "Policy loaded." with every other switch false; no record; CHIE 00; limit 80%;
+   Energy Mode unchanged (AC 2, battery 0). The Energy Mode rules stay off until turned on in Settings.
 
 ### Results (fakes only)
 571 tests in 98 suites pass (20 more runs of the same test binary: all passed). The app and the helper build with 0 warnings, and the strict-concurrency
