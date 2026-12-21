@@ -864,6 +864,9 @@ checksum below should hold after a merge; check it anyway.
    **Done 2026-12-21 ~14:30 (you):** `--power-sample` printed cpu 512 mW, gpu 940 mW, ane 0 mW,
    combined 1452 mW: parsed, no "NOT UNDERSTOOD". The raw plist wasn't saved (it can carry machine
    details; only needed if parsing fails). Helper log unchanged, same process.
+   **Switched on 2026-12-21 14:32 (you):** policy with only `powerMetrics` (root:wheel 644), kickstart;
+   exit code 0, runs 2; "Policy loaded." with every other switch false; log "started; Policy loaded.";
+   no record; CHIE 00; limit 80%.
 3. **Before turning on `powerMode`: one supervised `pmset powermode` write, on the charger.**
    ```sh
    pmset -g custom                       # note each source's powermode and lowpowermode (read-only)
