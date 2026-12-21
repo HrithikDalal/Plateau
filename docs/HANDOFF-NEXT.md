@@ -764,6 +764,38 @@ protocol 3 (unchanged, so the installed `90d82dd3…` helper keeps working with 
 reinstalled). The README was rewritten for newcomers, and the repo is now private on GitHub
 (HrithikDalal/Plateau), with release v0.1.0 holding the app as a zip.
 
+**In-app helper, stage 1 (2026-12-21, version 0.2.0).** Design:
+[docs/superpowers/specs/2026-12-21-in-app-helper-design.md](superpowers/specs/2026-12-21-in-app-helper-design.md);
+plan: [docs/superpowers/plans/2026-12-21-in-app-helper.md](superpowers/plans/2026-12-21-in-app-helper.md).
+- **Password prompt test (you, 2026-12-21):**
+  - `do shell script … with administrator privileges` runs with euid and ruid 0.
+  - On success it returns stdout and drops stderr. On a non-zero exit, osascript exits 1, stderr
+    names the status (`err\n (3)`), and stdout is lost.
+  - Cancel gives `User cancelled. (-128)`.
+  - macOS 27 ignores the `with prompt` text and shows "Allow administrator access for a script
+    started by …?" with an "Apple could not verify this script" warning.
+  - The root shell inherited the user's PATH, with `~/.bun/bin`, `~/.local/bin` and
+    `/opt/homebrew/bin` ahead of `/usr/bin`. The app now runs the script under `env -i` with a
+    system PATH.
+- **Built:**
+  - `make app` puts the helper, its launchd file and the scripts in `Contents/Resources/Helper`, and
+    compiles the helper's SHA-256 into the app (`build/HelperDigest.swift`).
+  - The new `scripts/plateau-admin.sh` (install, remove, start; `--dry-run`; it always ends with
+    `plateau-admin-exit: N`) is tested by `scripts/test-admin.sh` in `make test`.
+  - `install-helper.sh` takes `--yes` and `--from <dir>`, and clears the quarantine flag.
+    `uninstall-helper.sh` exits 3 or 4 when only leftovers or the charger warning stop it.
+  - The Hardware & Safety page has a Helper section with Install, Update, Start and Remove buttons,
+    disabled during a discharge, Top up or calibration.
+- **Helper code unchanged:** SHA-256 `d29db695…0144`, so the installed helper matches the app.
+- **Still to do (you, with your password):** plan Task 7.
+  1. Save the policy.
+  2. `make install`, then Remove and Install from the app.
+  3. Check the installed helper has no quarantine flag.
+  4. Put the policy back.
+  5. Run the same from a browser-downloaded draft-release zip.
+  6. Take a screenshot of macOS's dialog for the README.
+- **Stage 2 (checks and switches) comes next,** in its own plan.
+
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before
 removing anything, and stop without removing anything if that fails. Reinstall afterwards if you keep it.

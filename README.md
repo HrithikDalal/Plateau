@@ -31,7 +31,7 @@ Everything runs on your Mac. There's no account, no network access and no analyt
 
 ### Control charging
 
-These need Plateau's helper, which you install separately (see
+These need Plateau's helper, which you install from the app with one click and your password (see
 [Turn on charge control](#turn-on-charge-control-optional)).
 
 - **Charge limit:** set macOS's own limit, from 80% to 100%, from Plateau.
@@ -93,8 +93,8 @@ one. Plateau shows these as unavailable rather than pretending.
    xattr -dr com.apple.quarantine /Applications/Plateau.app
    ```
 
-The download gives you the app. To turn on charge control later, you also need the source code
-(Option 2, steps 1–2), because the helper is built on your own Mac.
+The download carries everything, the helper included: nothing needs building. Charge control is
+turned on from inside the app (see [Turn on charge control](#turn-on-charge-control-optional)).
 
 ### Option 2: Build it yourself
 
@@ -131,21 +131,27 @@ and the evidence behind each feature.
 
 ### 1. Install the helper
 
-From the `Plateau` folder (Option 2):
+Open the dashboard's **Hardware & Safety** page and click **Install helper** in the Helper section.
 
-```sh
-git status                                  # check nothing unexpected changed in your copy
-make helper
-shasum -a 256 build/com.plateau.helper      # as yourself, not with sudo; note the checksum
-sudo scripts/install-helper.sh <that checksum>
-```
+<p align="center"><img src="docs/screenshots/helper-not-installed.png" width="560" alt="The Helper section: Not installed, with an Install helper button"></p>
 
-The script shows what it's about to install and asks before going ahead. It should end with
-"Installed and running". The popover then says **Helper connected**.
+macOS then asks for your password in its own dialog. The dialog says "Allow administrator access for a
+script started by …?" and warns that **Apple could not verify this script is free of malware**. That
+warning is expected: Plateau is shared for free, without a paid Apple Developer ID, so Apple hasn't
+checked it. The script it runs is `Plateau.app/Contents/Resources/Helper/plateau-admin.sh`, and you
+can read it first. It installs only the helper that came inside the app, and only if its checksum
+matches the one built into Plateau.
 
-Until you write a policy file, the helper only reads the battery.
+When it's done, the page says **Installed and running**. Until you switch a feature on, the helper
+only reads the battery.
+
+The same section later offers **Update helper**, when a new Plateau carries a newer helper, and
+**Remove helper**.
 
 ### 2. Check each feature on your Mac
+
+Switching features on still uses Terminal in this version. A later version moves these checks into the
+app.
 
 Each feature has its own switch. Turn one on only after its check passes on your Mac: a setting that
 works on one Mac proves nothing about another. Each check needs the charger connected, no other battery
@@ -159,13 +165,15 @@ app running, the lid open and a few minutes at the Mac.
 | `powerMode` | Energy Mode rules | `sudo pmset -c powermode 1`; check System Settings → Battery shows Low Power; then put your usual value back (`pmset -g` shows it) |
 | `magsafeLED` | The MagSafe light shows the limit | `--verify-led` ([SAFETY §4](docs/SAFETY.md)): watch the connector's colours |
 
-The `--verify-` checks refuse to run while the helper service runs. Run them like this:
+The `--verify-` checks refuse to run while the helper service runs. Run them like this, with the helper
+that came inside the app:
 
 ```sh
 # Quit Plateau first.
+H=/Applications/Plateau.app/Contents/Resources/Helper/com.plateau.helper   # or build/com.plateau.helper
 sudo launchctl bootout system/com.plateau.helper
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-1
-sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-1/
+sudo install -o root -g wheel -m 755 "$H" /var/tmp/plateau-verify-1/
 sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter, --verify-led
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist
 ```
@@ -176,7 +184,7 @@ code.
 ### 3. Write the policy
 
 List only what passed. `verifiedOn` must name your Mac's stamp, which is the second line of
-`build/com.plateau.helper --version` (for example `Mac16,7 macOS 26C62`):
+`/Library/PrivilegedHelperTools/com.plateau.helper --version` (for example `Mac16,7 macOS 26C62`):
 
 ```sh
 sudo tee "/Library/Application Support/Plateau/helper-policy.json" >/dev/null <<'JSON'
@@ -199,18 +207,27 @@ stamps.
 
 - **Downloaded app:** quit Plateau, download the new release, and replace Plateau.app in Applications.
 - **Built yourself:** `git pull`, `make test`, quit Plateau, `make install`.
-- **Helper:** if the update changed it, the Hardware & Safety page says the helper is from different
-  code. Install it again (step 1) with the new checksum. Your policy file is kept.
+- **Helper:** if the new Plateau carries a different helper, Hardware & Safety says **Installed, from a
+  different version of Plateau**. Click **Update helper** and enter your password. Your policy file is
+  kept, so the features you switched on stay on.
 
 ## Removing Plateau
 
-```sh
-sudo scripts/uninstall-helper.sh   # only if you installed the helper; it undoes every change first
-make uninstall-app                 # or quit Plateau and move Plateau.app to the Bin
-```
+1. If you installed the helper: open **Hardware & Safety** and click **Remove helper**. It undoes every
+   hardware change first, including macOS's limit if Plateau changed it, then removes the helper and
+   its policy file.
+2. Quit Plateau and move Plateau.app to the Bin (or `make uninstall-app` if you built it).
 
-The uninstall script stops without removing anything if it can't confirm the charger and charging are
-back to normal. If Plateau had changed macOS's limit, the script puts the original back first.
+If the helper can't confirm the charger and charging are back to normal, nothing is removed. The page
+says why and offers **Start the helper again**. If only macOS's limit or the MagSafe light couldn't be
+put back, it also offers **Remove anyway**: then check **System Settings → Battery → Charging**.
+
+To also delete Plateau's settings and history, quit Plateau and run this in Terminal before moving the
+app to the Bin:
+
+```sh
+sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper.sh --user-data
+```
 
 ## If something goes wrong
 
@@ -277,8 +294,23 @@ that change charging ask Allow or Cancel first.
 | `Sources/Helper` | The root helper: policy, change record and rollback, supervised checks |
 | `Sources/App` | Menu-bar popover, dashboard, settings, helper link, screenshot renderer |
 | `Sources/Tests` | Swift Testing suites, run as a plain executable by `make test` |
-| `scripts/` | Helper install and uninstall scripts, the launchd file, the icon generator |
+| `scripts/` | The app's root entry point (`plateau-admin.sh`), helper install and uninstall scripts, the launchd file, the icon generator |
 | `docs/` | [SAFETY.md](docs/SAFETY.md), [design-language.md](docs/design-language.md), and [HANDOFF-NEXT.md](docs/HANDOFF-NEXT.md), the hardware runbook and results |
+
+To install the helper from Terminal instead of the app (from the `Plateau` folder):
+
+```sh
+git status                                  # check nothing unexpected changed in your copy
+make helper
+shasum -a 256 build/com.plateau.helper      # as yourself, not with sudo; note the checksum
+sudo scripts/install-helper.sh <that checksum>
+sudo scripts/uninstall-helper.sh            # removes it again; undoes every change first
+```
+
+`make app` puts the helper, its launchd file and the three scripts in
+`Plateau.app/Contents/Resources/Helper`, and compiles the helper's SHA-256 into the app. The app runs
+`plateau-admin.sh` through macOS's administrator prompt, with a clean environment.
+`zsh -f scripts/test-admin.sh` (part of `make test`) checks that script's arguments without root.
 
 A Makefile drives `swiftc` directly, because SwiftPM's manifest step fails with some Command Line
 Tools installs. Builds go to `build.noindex/`, with `build` as a link to it, so Spotlight doesn't list

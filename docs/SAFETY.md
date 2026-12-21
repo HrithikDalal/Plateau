@@ -424,8 +424,9 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | Undo any hardware change now | `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`, or after a verification run the same copy that ran it, e.g. `sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`. Any build from 2026-12-18 on reads older records; the copies in `-2` and `-3` predate the macOS-limit record, so don't use them for that. Exit 0: nothing left. Exit 1 with "Reset incomplete": the charger or charging didn't read back; run it again, then restart the Mac if it still fails. Exit 3: only macOS's Charge Limit or the MagSafe light couldn't be put back (set the limit in System Settings → Battery). Exit 4: nothing is recorded, but the charger key doesn't read its default (next row), or can't be read (from protocol 3 this includes a guessed entry from an unreadable record, cleared by `--reset` while the key couldn't be read): whether the charger is on can't be told. |
 | The charger key reads "off" and nothing is recorded | `--record` shows a WARNING line. Quit every other battery app (one may have set it) and run `--record` again. If it still says so, restart the Mac; whether a restart resets the key hasn't been checked on this Mac. Plateau has no command that writes a key its record doesn't list; adding one is your decision. |
 | Disable all writes, keep the helper | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper` |
+| Install, update or remove the helper from the app | **Hardware & Safety → Helper**: **Install helper**, **Update helper**, **Start helper**, **Remove helper**. Each asks for an administrator password in macOS's own dialog, then runs `Plateau.app/Contents/Resources/Helper/plateau-admin.sh` as root, which runs the install script below with `--yes --from` that folder, or the uninstall script. The buttons are disabled while a discharge, Top up or calibration runs, because changing the helper stops it. See §5a |
 | Install the helper | `make helper`, then `shasum -a 256 build/com.plateau.helper` as yourself, then `sudo scripts/install-helper.sh <that checksum>`. It refuses on a checksum mismatch. It writes the launchd file from its own copy and refuses if `scripts/com.plateau.helper.plist` differs from it, then checks both installed files against what it checked before starting the service. The checksum guards against installing a different build than the one you checked; it can't guard against someone who can already change files in your project folder, so review `git status` and `git diff` before running the script with `sudo` |
-| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket, policy and state, keeping the daemon log and the `verify-*.log` evidence |
+| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. It exits 3 when only macOS's limit or the light is left, 4 when the charger key reads "off" with nothing recorded, 1 for any other failure; the app reads these and offers **Remove anyway** only for 3. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket, policy and state, keeping the daemon log and the `verify-*.log` evidence |
 | Remove it although macOS's limit or the light couldn't be put back | `sudo scripts/uninstall-helper.sh --accept-leftovers` (only when `--reset` exits 3; then set the limit in System Settings) |
 | Remove it although the charger key reads "off" with nothing recorded | `sudo scripts/uninstall-helper.sh --accept-charger-warning` (only when `--reset` exits 4, after the row above) |
 | Also remove the logs | `sudo scripts/uninstall-helper.sh --purge-logs` |
@@ -433,6 +434,27 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | Remove the app | Quit it, delete `build/Plateau.app` (or wherever you copied it) |
 | Put macOS's Charge Limit back as it was | **Undo Plateau's change** in Charge Control (formerly Put back original), or `--reset` (above). Or set it by hand in System Settings → Battery |
 | Last resort | Restart the Mac. With the helper installed, its startup rollback runs; without it, SMC behaviour after reboot is firmware-defined (unverified). |
+
+### 5a. The app's password prompt
+
+- **The password is the gate,** as `sudo` is in Terminal. Without it nothing runs as root, and no
+  program can switch on a hardware write: the policy file stays writable by root only. The helper's
+  socket gains no new commands.
+- **macOS shows its own dialog.** On macOS 27 it ignores the text an app asks it to show, so the
+  dialog reads "Allow administrator access for a script started by …?" and warns that Apple couldn't
+  verify the script. Plateau says what it's about to do on the page before the dialog opens. The
+  warning appears because Plateau isn't signed with a paid Apple Developer ID.
+- **The scripts run as root from inside the app bundle,** which the logged-in user can change. That's
+  the same trust as running `sudo scripts/…` from the project folder. The SHA-256 check stops a
+  different helper binary being installed; it doesn't stop a changed script.
+- **A clean environment.** Run this way, a root script inherits the user's `PATH`, with folders the user
+  can write to ahead of `/usr/bin` (seen on macOS 27.3). The app starts the script with
+  `/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and the script sets that `PATH` again itself.
+- **Fixed arguments.** The app passes only a fixed action (`install`, `remove`, `start`), the 64-hex
+  checksum it was built with, and the fixed flag `--accept-leftovers`. The script refuses anything
+  else.
+- **No quarantine flag on the installed helper.** A downloaded app carries macOS's quarantine flag; the
+  install script clears it on the copy it installs.
 
 ## 6. What was and wasn't run during development
 
