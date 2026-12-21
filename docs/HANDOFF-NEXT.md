@@ -840,6 +840,15 @@ checksum below should hold after a merge; check it anyway.
    `root:admin` 0660; installed file's checksum and `--version` match; "No policy file"; no record;
    CHIE 00; macOS limit holding 80%; start-up lines only in the log. App installed in /Applications
    from the same build; opened 12:52, "Helper connected", no mismatch, no power assertions.
+   **Sleep check 2026-12-21 (you closed the lid ~13:29, opened 13:39):** helper same process, runs 1;
+   charger on; limit 80%; no record. One log line, at 13:35:01 during a maintenance DarkWake: "no
+   powered-on message within 300 s of sleep". macOS sent no "powered on" for the DarkWakes and no new
+   "will sleep" before the maintenance sleeps, so the helper's latch timed out with the lid still closed.
+   Not a gap in practice: the app asks for the charger on from "will sleep" until "did wake", which macOS
+   posts only on a full wake, so a request in a DarkWake never asks for it off (that 13:35:01 request
+   asked for it on). Test `maintenanceWakesKeepTheChargerOnAfterTheHelpersLatchTimesOut` covers it and
+   fails if the app's sleep pause is removed. Expect this line after any long lid-closed sleep. The
+   "before sleep: charger switched back on" line can only appear once `adapterControl` is on (step 6a).
 2. **Before turning on `powerMetrics`: one supervised powermetrics run.**
    ```sh
    sudo /usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist > ~/plateau-powermetrics.plist

@@ -838,6 +838,33 @@ struct AppHelperWiringTests {
         #expect(mac.chargerOff)                                 // resumed after wake
     }
 
+    /// Seen on this Mac (2026-12-21, lid closed): macOS woke it for maintenance (DarkWake) several times
+    /// without a "powered on" message, and slept again without a new "will sleep", so the helper's sleep
+    /// latch timed out after 300 s while the Mac was still lid-closed. The app's requests during those
+    /// half-wakes must still ask for the charger on: it hasn't had "did wake" (sent only on full wake).
+    @Test func maintenanceWakesKeepTheChargerOnAfterTheHelpersLatchTimesOut() {
+        let mac = FakeMac()
+        let model = start(mac)
+        model.startDischarge(to: 77)
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        model.systemWillSleep()
+        mac.service.systemWillSleep(now: mac.now)
+        #expect(!mac.chargerOff)
+        var offDuringHalfWakes = 0
+        for _ in 0..<3 {                                  // asleep, then a half-wake with the app's timers running
+            mac.now += 240
+            mac.run(60, model: model) { if mac.chargerOff { offDuringHalfWakes += 1 } }
+        }
+        #expect(mac.service.sleepingSince == nil, "the helper's latch has timed out, as on the real Mac")
+        #expect(offDuringHalfWakes == 0, "the charger was off in \(offDuringHalfWakes) half-wake ticks")
+        #expect(model.controller.manualDischargeTarget == 77, "paused for sleep, not cancelled")
+        model.systemDidWake()
+        mac.service.systemHasPoweredOn()
+        mac.run(10, model: model)
+        #expect(mac.chargerOff, "resumed at the full wake")
+    }
+
     @Test func quittingSwitchesTheChargerBackOn() {
         let mac = FakeMac()
         let model = start(mac)
