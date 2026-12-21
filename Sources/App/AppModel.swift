@@ -64,6 +64,21 @@ final class AppModel {
     /// poll sends no state, so on a build whose link-error retry is a poll, nothing new has been asked
     /// (code r6 MAJOR 3).
     private(set) var lastSentAsksChargerOn = true
+    /// When a request asking for the charger off last went out (nil once one asks for it on).
+    private(set) var chargerOffLastSentAt: Date?
+    /// How long after the last request the helper's watchdog may still hold the charger off: its 90 s
+    /// of silence plus its 15 s tick.
+    static let helperWatchdogCap: TimeInterval = 90 + 15
+
+    /// The helper's confirmation has lapsed (counted from the last reply heard), but the helper counts from
+    /// the last request it received and may still hold the charger off: the last request asked for it off,
+    /// nothing has asked for it on since, the reading shows no outside power, and the watchdog can't have
+    /// acted yet. Shown as switched off, not as unplugged (code r7 UI, seen outside the diff). Display only.
+    var chargerMayStillBeOff: Bool {
+        guard !chargerHeldOff, !simulation, let at = chargerOffLastSentAt, snapshot?.isPluggedIn == false else { return false }
+        let now = currentDate()
+        return now >= at && now.timeIntervalSince(at) < Self.helperWatchdogCap
+    }
     var notices: [String] = []
     /// Real conditions that need attention (solid, unlike `notices`, which say what isn't happening).
     var warnings: [String] {
@@ -521,8 +536,11 @@ final class AppModel {
 
     func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
-        if request.command == .reset { lastSentAsksChargerOn = true }
-        else if let s = request.state { lastSentAsksChargerOn = s.adapterEnabled }
+        if request.command == .reset { lastSentAsksChargerOn = true; chargerOffLastSentAt = nil }
+        else if let s = request.state {
+            lastSentAsksChargerOn = s.adapterEnabled
+            chargerOffLastSentAt = s.adapterEnabled ? nil : currentDate()
+        }
         if let hooks { hooks.sendToHelper(request, done); return }
         let callback = MainActorCallback(done)
         helperQueue.async {

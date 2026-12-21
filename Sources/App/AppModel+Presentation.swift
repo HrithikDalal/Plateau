@@ -6,9 +6,10 @@ extension AppModel {
     /// What the battery is physically doing, in the terms `StatusLine` uses.
     var physical: StatusLine.Physical? {
         guard let s = snapshot else { return nil }
-        return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn,
+        let heldOff = chargerHeldOff || chargerMayStillBeOff
+        return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn || chargerMayStillBeOff,
                      charging: s.isCharging || s.amperageMA > 50,
-                     drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || chargerHeldOff))
+                     drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || heldOff))
     }
 
     /// Plateau's mode is carried out and visibly true right now. The chip, the gauge colour and the
@@ -33,7 +34,7 @@ extension AppModel {
     /// draining confirms it too: the usual case, a discharge ending at the limit with the battery resting.
     /// Only a reading from after the ask: an older one may predate the charger going off (code r7 UI M1).
     var chargerShownOff: Bool {
-        guard chargerHeldOff else { return false }
+        guard chargerHeldOff || chargerMayStillBeOff else { return false }
         if requested.adapterEnabled, let s = snapshot, s.isPluggedIn {
             if s.isCharging || s.amperageMA > 50 { return false }
             if let asked = chargerOnAskedAt, s.timestamp > asked, s.amperageMA > -100 { return false }
