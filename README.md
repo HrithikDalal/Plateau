@@ -1,213 +1,273 @@
+<p align="center"><img src="docs/screenshots/app-icon.png" width="128" alt="Plateau's icon"></p>
+
 # Plateau
 
-Plateau is a menu-bar app for looking after a Mac's battery. It shows the charge, health,
-temperature and power flow, keeps a 7-day history, runs schedules, and can set a charge limit,
-discharge to a target, top up to 100% and calibrate. Everything runs on your Mac. There's no account,
-no network access and no analytics.
+**A menu-bar app that looks after your Mac's battery.** Plateau shows what the battery is doing right
+now and how it has behaved over the last week. It can keep the charge at a limit that's gentler on the
+battery, run the Mac from the battery while plugged in, top up to 100% before a trip, and do all of
+this on a schedule.
 
-It's an original app in the same category as the other app, with its own name, design and code. Don't run
-both: they change the same settings.
+Everything runs on your Mac. There's no account, no network access and no analytics.
 
-## What works on your Mac
+<p align="center">
+  <img src="docs/screenshots/popover-holding.png" width="300" alt="The popover in light mode: 80%, holding at the limit">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/popover-holding-dark.png" width="300" alt="The same popover in dark mode">
+</p>
 
-Plateau has two parts.
+<p align="center"><sub>Screenshots come from Plateau's built-in simulator, so they show pretend readings.</sub></p>
 
-- **The app** reads the battery and shows everything. It needs no password and changes nothing on its
-  own.
-- **The helper** is an optional background service that runs as root. It's the only part that can
-  change charging, and it does only what a policy file you write allows. A feature is switched on
-  only after it has been checked on your Mac: a key or setting that worked on one Mac proves nothing
-  about another.
+## Features
 
-| Feature | Without the helper | With the helper, once checked on your Mac |
-|---|---|---|
-| Battery level, health, cycles, temperature, history, dashboard | ✅ | ✅ |
-| Power flow (charger, Mac, battery) | ✅ approximate | ✅ approximate |
-| Schedules, Keep awake, `plateau://` links | ✅ | ✅ |
-| macOS's own Charge Limit (80–100%) | Shown, read-only | Set from Plateau (`macOSChargeLimit`) |
-| Top up to 100% | — | Lifts macOS's limit, then puts it back (`macOSChargeLimit`) |
-| Discharge, automatic discharge | — | Runs from the battery while plugged in (`adapterControl`) |
-| Calibration | — | Needs `adapterControl` and `macOSChargeLimit`; not yet run on a real battery |
-| Energy Mode rules (Low Power, High Power) | Shown, read-only | Switches Energy Mode (`powerMode`) |
-| CPU and GPU power | — | One sample at a time (`powerMetrics`) |
-| MagSafe light | — | Only after `--verify-led` passes (`magsafeLED`); it hasn't passed on any Mac yet |
-| Sailing, heat protection, stop charging on sleep, limits below 80% | — | Only on a Mac with an SMC key that pauses charging. The development Mac has none (SAFETY §1a), so there these stay off. |
+### See what your battery is doing
 
-Plateau has been built and checked on one Mac, a Mac16,7 (Apple silicon) on macOS 27.3. There, every
-feature in the right-hand column except calibration and the MagSafe light was checked by hand with the
-charger connected. On your Mac, the app's **Hardware & Safety** page lists what's available, what's
-off and why.
+- **Menu bar and popover:** the charge, what's happening ("Charging", "Holding at limit", "Coming down
+  to 80%"), and the limit, a click away.
+- **Dashboard:** battery health (maximum capacity), cycle count, temperature, and a live power flow
+  between the charger, the Mac and the battery.
+- **History:** charge, temperature, power and capacity, one sample a minute, kept for a week.
+
+<p align="center"><img src="docs/screenshots/page-history.png" width="560" alt="The History page: charge, temperature and power charts"></p>
+
+### Control charging
+
+These need Plateau's helper, which you install separately (see
+[Turn on charge control](#turn-on-charge-control-optional)).
+
+- **Charge limit:** set macOS's own limit, from 80% to 100%, from Plateau.
+- **Top up:** charge to 100% once, then go back to your limit.
+- **Discharge:** run the Mac from the battery while it's plugged in, down to a target, then switch back
+  to the charger. **Automatic discharge** does this whenever the battery is above the limit.
+- **Calibration:** charge to 100%, run down to 10%, charge to 100% again, then return to the limit.
+
+<p align="center"><img src="docs/screenshots/popover-discharging.png" width="300" alt="The popover while discharging to 80%"></p>
+
+### Automate it
+
+- **Schedule:** set the limit, top up, discharge, calibrate or switch Energy Mode at set times, once
+  or repeating.
+- **Energy Mode rules:** Low Power or High Power, by power source.
+- **Keep awake:** stop the Mac sleeping for 30 minutes, an hour, 3 hours or until you turn it off.
+- **Shortcuts:** `plateau://` links for the Shortcuts app (listed [below](#shortcuts-and-links)).
+
+<p align="center"><img src="docs/screenshots/page-schedule.png" width="560" alt="The Schedule page with a monthly calibration and a weekly top up"></p>
+
+### Safe by default
+
+- The app on its own only **reads** the battery. It changes nothing.
+- The helper changes only what you've switched on, one feature at a time, and only after that feature
+  has been checked on your Mac.
+- If Plateau quits, crashes or stops answering, or the Mac sleeps or restarts, the helper puts the
+  charger back on.
+- The **Hardware & Safety** page shows what your Mac supports, what's switched off, and why.
+- A **simulator** lets you try every feature on pretend readings.
+
+Some features depend on the Mac. **Sailing, heat protection, stop charging on sleep and limits below
+80%** need a way to pause charging below macOS's own limit, and recent Apple silicon Macs don't offer
+one. Plateau shows these as unavailable rather than pretending.
 
 ## What you need
 
-- An Apple silicon Mac on macOS 14 or later. Intel Macs aren't supported (the build targets arm64).
-  macOS's own Charge Limit, which Plateau sets, arrived in macOS 26.4.
-- The Command Line Tools with Swift 6, installed with `xcode-select --install`. Xcode isn't needed.
-  `swiftc --version` should report Swift 6 or later.
-- Access to this repository. It's private: ask the owner to add you.
-- An admin account, but only if you install the helper.
-- The other app, if you use it, quit and out of your login items. Plateau and its helper refuse to change
-  anything while the other app runs.
+- A Mac with Apple silicon (M1 or later) on macOS 14 or later. Intel Macs aren't supported.
+- macOS 26.4 or later, to set the charge limit from Plateau. That's when Apple added its own Charge
+  Limit.
+- No other battery app running. Two battery apps would fight over the same settings, so quit any
+  other one and remove it from your login items.
+- This repository is private: ask the owner for access.
 
-## 1. Get the code
+## Install
+
+### Option 1: Download the app
+
+1. Download **Plateau.zip** from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
+   or in Terminal:
+   ```sh
+   gh release download --repo HrithikDalal/Plateau --pattern 'Plateau-*.zip'
+   ```
+2. Double-click the zip and drag **Plateau.app** into **Applications**.
+3. Open Plateau from Applications. Plateau isn't notarized by Apple, so the first time macOS says it
+   can't verify it. Click **Done**, then go to **System Settings → Privacy & Security**, scroll to
+   *Plateau was blocked*, and click **Open Anyway**. You're asked once; later opens work normally.
+
+   If you'd rather use Terminal, this does the same:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Plateau.app
+   ```
+
+The download gives you the app. To turn on charge control later, you also need the source code
+(Option 2, steps 1–2), because the helper is built on your own Mac.
+
+### Option 2: Build it yourself
+
+This needs the free Command Line Tools (`xcode-select --install`), with Swift 6. Xcode isn't needed.
 
 ```sh
 git clone git@github.com:HrithikDalal/Plateau.git
 cd Plateau
-```
-
-## 2. Build and test
-
-```sh
-make test     # every test, on synthetic data and a fake SMC; touches no hardware and no installed helper
-make app      # builds build/Plateau.app, ad-hoc signed
-```
-
-Every test should pass. Don't go on if any failed.
-
-Builds go to `build.noindex/`, with `build` as a link to it, so Spotlight doesn't list a copy of the
-app after every build.
-
-## 3. Try it without touching anything
-
-```sh
-open build/Plateau.app --args --simulation-only
-```
-
-This runs on a simulated battery and never reads or writes the real hardware, so you can try
-Discharge, Top up, calibration and the rules. Every screen says it's a simulation. Quit it from its
-menu when you're done.
-
-## 4. Install the app
-
-```sh
-make install          # copies it to /Applications/Plateau.app; no sudo
+make test        # runs every test on pretend data; touches no hardware
+make install     # builds the app and copies it to /Applications
 open /Applications/Plateau.app
 ```
 
-The battery readout appears in the menu bar. Click it for the popover; **Dashboard** opens the full
-window. To start Plateau when you log in, turn on **Open at login** in Settings.
+Every test should pass. Don't install if any fail. If /Applications isn't writable for you, use
+`make install INSTALL_DIR=~/Applications`.
 
-If /Applications isn't writable for you, use `make install INSTALL_DIR=~/Applications`.
+### First run
 
-At this point Plateau monitors the battery and shows macOS's own Charge Limit, which you set in System
-Settings → Battery. That's all many people need. The rest of this page is optional.
+- The battery readout appears in the menu bar. Click it for the popover; **Dashboard** opens the full
+  window.
+- To start Plateau when you log in, turn on **Open at login** in Settings.
+- To try everything on pretend readings first:
+  `open /Applications/Plateau.app --args --simulation-only`.
 
-## 5. Install the helper (optional, needs your password)
+At this point Plateau shows everything about your battery, plus macOS's own limit, which you can set
+in **System Settings → Battery**. Many people need nothing more.
 
-Read [docs/SAFETY.md](docs/SAFETY.md) first. It explains what the helper can write, how it undoes its
-changes, and the evidence behind each feature.
+## Turn on charge control (optional)
 
-The helper is installed only from a build whose checksum you give, so the script can't install a
-different file from the one you built:
+Charge control needs Plateau's **helper**, a small background service that runs as root. It's the only
+part of Plateau that changes anything. Installing it asks for your password. Read
+[docs/SAFETY.md](docs/SAFETY.md) first: it explains what the helper can change, how it undoes changes,
+and the evidence behind each feature.
+
+### 1. Install the helper
+
+From the `Plateau` folder (Option 2):
 
 ```sh
-git status                                   # nothing unexpected changed in your copy
+git status                                  # check nothing unexpected changed in your copy
 make helper
-shasum -a 256 build/com.plateau.helper       # as yourself, not with sudo: note the checksum
+shasum -a 256 build/com.plateau.helper      # as yourself, not with sudo; note the checksum
 sudo scripts/install-helper.sh <that checksum>
 ```
 
-The script shows the helper's version and the launchd file, and asks before installing. It should end
-with "Installed and running". Plateau's popover then says **Helper connected**.
+The script shows what it's about to install and asks before going ahead. It should end with
+"Installed and running". The popover then says **Helper connected**.
 
-With no policy file, the helper reads the battery but writes nothing. Whatever it has changed, it puts
-back when the app quits, crashes or stops answering, before the Mac sleeps, and when it starts up.
-Before you add a policy, see what this Mac has:
+Until you write a policy file, the helper only reads the battery.
 
-```sh
-build/com.plateau.helper --probe      # read-only: which keys this Mac has
-build/com.plateau.helper --version    # its second line is this Mac's stamp, e.g. "Mac16,7 macOS 26C62"
-```
+### 2. Check each feature on your Mac
 
-## 6. Switch on features, one at a time
+Each feature has its own switch. Turn one on only after its check passes on your Mac: a setting that
+works on one Mac proves nothing about another. Each check needs the charger connected, no other battery
+app running, the lid open and a few minutes at the Mac.
 
-Each feature has its own switch in `/Library/Application Support/Plateau/helper-policy.json`. Switch
-one on only after its check has passed on your Mac. Each check needs the charger connected, the other app
-quit, the lid open and a few minutes at the Mac.
-
-| Switch | What it allows | The check |
+| Switch | What it turns on | How to check it |
 |---|---|---|
-| `macOSChargeLimit` | Setting macOS's limit, Top up, calibration's charging | `--verify-macos-limit` (SAFETY §4b): battery at 80–85% and not charging |
-| `adapterControl` | Discharge, automatic discharge, calibration's discharging | `--verify-adapter` (SAFETY §4): battery at 30% or more |
-| `powerMetrics` | CPU and GPU power | `sudo /Library/PrivilegedHelperTools/com.plateau.helper --power-sample` prints a reading for each |
-| `powerMode` | Energy Mode rules | `sudo pmset -c powermode 1`; check that System Settings → Battery shows Low Power; then put back your usual value (`pmset -g` shows it; 2 is High Power, 0 Automatic) |
-| `magsafeLED` | The MagSafe light | `--verify-led` (SAFETY §4): watch the connector change colour |
+| `macOSChargeLimit` | Setting the limit, Top up, calibration's charging | `--verify-macos-limit` ([SAFETY §4b](docs/SAFETY.md)), battery at 80–85% and not charging |
+| `adapterControl` | Discharge, automatic discharge, calibration's discharging | `--verify-adapter` ([SAFETY §4](docs/SAFETY.md)), battery at 30% or more |
+| `powerMetrics` | CPU and GPU power on the dashboard | `sudo /Library/PrivilegedHelperTools/com.plateau.helper --power-sample` prints a reading for each |
+| `powerMode` | Energy Mode rules | `sudo pmset -c powermode 1`; check System Settings → Battery shows Low Power; then put your usual value back (`pmset -g` shows it) |
+| `magsafeLED` | The MagSafe light shows the limit | `--verify-led` ([SAFETY §4](docs/SAFETY.md)): watch the connector's colours |
 
-The `--verify-` checks refuse to run beside the helper service. Stop the service, run the check from a
-root-owned copy of the helper, then start the service again:
+The `--verify-` checks refuse to run while the helper service runs. Run them like this:
 
 ```sh
 # Quit Plateau first.
 sudo launchctl bootout system/com.plateau.helper
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-1
 sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-1/
-sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter
+sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter, --verify-led
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist
 ```
 
-Exit code 0 means PASS. With any other result, leave that switch off; SAFETY.md explains each code.
+Exit code 0 means it passed. With any other result, leave that switch off. SAFETY.md explains each
+code.
 
-Then write the policy, listing only what passed. Under `verifiedOn`, put the stamp `--version` printed:
+### 3. Write the policy
+
+List only what passed. `verifiedOn` must name your Mac's stamp, which is the second line of
+`build/com.plateau.helper --version` (for example `Mac16,7 macOS 26C62`):
 
 ```sh
 sudo tee "/Library/Application Support/Plateau/helper-policy.json" >/dev/null <<'JSON'
 { "macOSChargeLimit": true, "adapterControl": true,
   "evidence":   { "macOSChargeLimit": "--verify-macos-limit PASS <date>",
                   "adapterControl":   "--verify-adapter PASS <date>" },
-  "verifiedOn": { "macOSChargeLimit": "<this Mac's stamp>",
-                  "adapterControl":   "<this Mac's stamp>" } }
+  "verifiedOn": { "macOSChargeLimit": "<your Mac's stamp>",
+                  "adapterControl":   "<your Mac's stamp>" } }
 JSON
 sudo chown root:wheel "/Library/Application Support/Plateau/helper-policy.json"
 sudo chmod 644 "/Library/Application Support/Plateau/helper-policy.json"
 sudo launchctl kickstart -k system/com.plateau.helper
 ```
 
-The helper ignores the file unless root owns it and only root can write it. It also ignores a switch
-whose `verifiedOn` stamp doesn't match this Mac and its macOS build. After a macOS update the stamp
-changes: run the checks again, then update the stamps.
+The helper ignores the file unless only root can change it. It also ignores any switch whose stamp
+names a different Mac or macOS build. After a macOS update, run the checks again and update the
+stamps.
 
 ## Updating
 
-```sh
-git pull
-make test
-# Quit Plateau, then:
-make install
-```
-
-If the update changed the helper's code, the app's Hardware & Safety page says the helper is from
-different code. Install it again as in step 5, with the new checksum. Your policy file is kept.
+- **Downloaded app:** quit Plateau, download the new release, and replace Plateau.app in Applications.
+- **Built yourself:** `git pull`, `make test`, quit Plateau, `make install`.
+- **Helper:** if the update changed it, the Hardware & Safety page says the helper is from different
+  code. Install it again (step 1) with the new checksum. Your policy file is kept.
 
 ## Removing Plateau
 
 ```sh
 sudo scripts/uninstall-helper.sh   # only if you installed the helper; it undoes every change first
-make uninstall-app                 # quit Plateau first
+make uninstall-app                 # or quit Plateau and move Plateau.app to the Bin
 ```
 
 The uninstall script stops without removing anything if it can't confirm the charger and charging are
-back to normal. If Plateau had changed macOS's Charge Limit, the script puts the original back first.
-You can check the limit in System Settings → Battery at any time.
+back to normal. If Plateau had changed macOS's limit, the script puts the original back first.
 
-## If something looks wrong
+## If something goes wrong
 
-| You see | Do this |
+### Quick fixes
+
+| What you see | What to do |
 |---|---|
-| "the other app is running" | Quit the other app and take it out of your login items |
-| The popover doesn't say "Helper connected" | `sudo launchctl print system/com.plateau.helper` shows whether it runs; its log is `/var/log/com.plateau.helper.log` |
-| You're unsure what Plateau has changed | `/Library/PrivilegedHelperTools/com.plateau.helper --record` (read-only) |
+| macOS says Plateau can't be opened | **System Settings → Privacy & Security → Open Anyway** (see [Install](#option-1-download-the-app)) |
+| Another battery app is running | Quit it and remove it from your login items |
+| A feature shows "Needs helper" or "Off until checked" | That's expected until the helper is installed and the feature's switch is on ([Turn on charge control](#turn-on-charge-control-optional)) |
+| The popover doesn't say "Helper connected" | Check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
+| The charge limit doesn't seem to hold | Check what macOS holds: `pmset -g battlimit`. macOS applies a lower limit at the next percent change while charging, so give it a minute |
 | You want every change undone now | `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset` |
-| You want all writes off but the helper kept | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper` |
-| Several Plateau entries in Spotlight or Launchpad | Delete copies of `Plateau.app` outside /Applications; a restart clears the list |
+| You want all changes off but the helper kept | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper` |
+| Several Plateau entries in Spotlight or Launchpad | Delete copies of Plateau.app outside Applications; a restart clears the list |
+
+### Collect details
+
+None of these change anything. Run the ones that apply and keep the output for your issue:
+
+```sh
+sw_vers -productVersion; sysctl -n hw.model                                  # macOS version and Mac model
+defaults read /Applications/Plateau.app/Contents/Info.plist CFBundleShortVersionString   # Plateau's version
+pmset -g batt; pmset -g battlimit                                            # charge, charger, macOS's limit
+H=/Library/PrivilegedHelperTools/com.plateau.helper                          # if the helper is installed:
+$H --version; $H --record; $H --macos-limit                                  #   its version, its changes, the limit
+tail -50 /var/log/com.plateau.helper.log                                     #   its recent log
+ls ~/Library/Logs/DiagnosticReports | grep -i plateau                       # crash reports, if Plateau crashed
+```
+
+Also take a screenshot of the popover and of **Dashboard → Hardware & Safety**.
+
+**Don't paste** the full output of `ioreg`, `system_profiler` or `pmset -g everything`. They include
+serial numbers and other identifiers that an issue doesn't need.
+
+### Try it in the simulator
+
+`open /Applications/Plateau.app --args --simulation-only` runs the app on pretend readings. If a
+problem shows up there too, it's in the app, not in your Mac's hardware. Say which in your issue.
+
+### Report an issue
+
+If something still looks wrong, [open an issue](https://github.com/HrithikDalal/Plateau/issues/new).
+Include:
+
+- what you did, what you expected, and what happened instead;
+- your Mac model and macOS version, and how you installed Plateau (download or build);
+- the details above, and your screenshots.
 
 ## Shortcuts and links
 
 `plateau://limit/80`, `plateau://discharge/50`, `plateau://topup`, `plateau://calibrate`,
 `plateau://pause`, `plateau://stop`, `plateau://lowpower/1`, `plateau://awake/60`
 
-Use them from Shortcuts with **Open URL**. Any app or web page can open these links, so the ones that
-change charging ask Allow or Cancel first.
+Use them in the Shortcuts app with **Open URL**. Any app or web page can open these links, so the ones
+that change charging ask Allow or Cancel first.
 
 ## For developers
 
@@ -222,5 +282,7 @@ change charging ask Allow or Cancel first.
 | `docs/` | [SAFETY.md](docs/SAFETY.md), [design-language.md](docs/design-language.md), and [HANDOFF-NEXT.md](docs/HANDOFF-NEXT.md), the hardware runbook and results |
 
 A Makefile drives `swiftc` directly, because SwiftPM's manifest step fails with some Command Line
-Tools installs. `build/Plateau.app/Contents/MacOS/Plateau --render-snapshots /tmp/plateau-shots`
-renders every screen to PNGs from synthetic data.
+Tools installs. Builds go to `build.noindex/`, with `build` as a link to it, so Spotlight doesn't list
+every build. `build/Plateau.app/Contents/MacOS/Plateau --render-snapshots <folder>` renders every
+screen to PNGs from pretend data.
+
