@@ -133,6 +133,24 @@ enum SnapshotRenderer {
         model.previewProbe = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie, magsafeLED: true,
                                            temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
         render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-this-mac", to: url)
+        // The Helper section's states, from fixtures: no helper and no password prompt are involved.
+        let refused = AppModel.result(of: .remove(acceptLeftovers: false), .finished(status: 3, output: ""), stoppedNow: true)
+        let chargerWarning = AppModel.result(of: .remove(acceptLeftovers: false), .finished(status: 4, output: ""), stoppedNow: true)
+        let helperStates: [(String, HelperSetupState, HelperAction?, HelperActionResult?, String?)] = [
+            ("not-installed", .notInstalled, nil, nil, nil),
+            ("running", .running, nil, nil, nil),
+            ("blocked", .running, nil, nil, "Stop the discharge first: changing the helper stops it."),
+            ("working", .notInstalled, .install, nil, nil),
+            ("refused-removal", .stopped, nil, refused, nil),
+            ("charger-warning", .stopped, nil, chargerWarning, nil),
+        ]
+        for (name, state, running, result, blocker) in helperStates {
+            for dark in [false, true] {
+                render(HelperSetupControls(state: state, running: running, result: result, blocker: blocker, perform: { _ in })
+                        .padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
+                       model: model, width: 868, name: "helper-\(name)\(dark ? "-dark" : "")", to: url, dark: dark)
+            }
+        }
         render(SchedulePage(initialRule: 3).padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
                model: model, width: 868, name: "page-schedule-chosen-days", to: url)
         // Synthetic battery above the limit: Plateau wants to hold, but this Mac can't pause charging.

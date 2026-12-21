@@ -329,6 +329,12 @@ struct HardwarePage: View {
 
     /// The helper isn't part of this view at all (the simulator, or the renderer's preview).
     private var helperUnused: Bool { model.simulation && !asNormal }
+    /// What the Helper section shows. The renderer's normal-mode preview has no helper: not installed.
+    private var helperSetup: HelperSetupState {
+        if helperUnused { return .unused }
+        if asNormal && model.helperSetup == .unused { return .notInstalled }
+        return model.helperSetup
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -343,15 +349,16 @@ struct HardwarePage: View {
                 .id(DashboardNavigation.groupID(group.id))
             }
 
-            PageSection(title: "Helper and write permissions") {
-                Label(helperUnused ? "Not used by the simulator" : model.helper.label, systemImage: "lock.shield").font(TypeScale.body)
+            PageSection(title: "Helper") {
+                HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
+                                    blocker: model.helperActionBlocker, perform: { model.performHelperAction($0) })
                 if !helperUnused {
                     Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
                 Text(model.safetyGuideURL == nil
-                     ? "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Checking, removal and undo steps are in docs/SAFETY.md, in the folder Plateau was built from."
-                     : "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. The safety guide has the checking, removal and undo steps.")
+                     ? "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Install the helper here. Switching each feature on still uses the steps in docs/SAFETY.md, in the folder Plateau was built from, for now."
+                     : "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Install the helper here. Switching each feature on still uses the steps in the Safety Guide for now.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 if let guide = model.safetyGuideURL {
                     Button("Open the Safety Guide") { NSWorkspace.shared.open(guide) }
@@ -369,7 +376,7 @@ struct HardwarePage: View {
                         buildRow("Installed helper", helperBuild ?? "Not reported")
                         // Compared on the helper's own code only: a change to the app's screens isn't a difference.
                         if let helperBuild, helperBuild != BuildInfo.helperShort {
-                            Text("The installed helper was built from different helper code than this app's. Reinstall the helper from this build.")
+                            Text("The installed helper was built from different helper code than this app's. Update the helper above.")
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         } else if helperBuild != nil {
                             Text("The installed helper matches this app's helper code.")
