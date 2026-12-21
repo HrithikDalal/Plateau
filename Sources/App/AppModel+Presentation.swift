@@ -47,7 +47,7 @@ extension AppModel {
     /// solid means happening, and the limit plainly isn't holding then (designer r2 minor 9, seen with
     /// macOS's limit in Monitoring only).
     /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
-    /// asked for isn't what happened when a write fails, the other app runs or the helper refuses (architect r3 M1).
+    /// asked for isn't what happened when a write fails or the helper refuses (architect r3 M1).
     var powerFlowChargerOn: Bool { !chargerShownOff }
 
     /// What the views draw as switched off: the helper's confirmation, except when Plateau has asked for

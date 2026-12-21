@@ -2,12 +2,12 @@ import Foundation
 
 /// macOS's own battery charge limit, as `pmset -g battlimit` reports it (read-only).
 ///
-/// Found on this Mac (Mac16,7, macOS 27.3) on 2026-12-17: with the other app quit, the battery held at 80%
+/// Found on this Mac (Mac16,7, macOS 27.3) on 2026-12-17: the battery held at 80%
 /// and macOS reported a registered limit: `chargeSocLimitSoc = 80`, `chargeSocLimitReason =
 /// manualChargeLimit`, owned by Apple's `PowerUIAgent`. The SMC key `CHLT` read `50 05 05`
 /// (0x50 = 80) at the same time. Who set it isn't recorded: System Settings → Battery sets this
-/// limit (80–100%), and public sources say the other app 1.39+ and the open-source `batt` set the same
-/// macOS limit, so the other app most likely put the 80% there. `battlimit` is not in the pmset manual,
+/// limit (80–100%), and other battery apps, such as the open-source `batt`, set the same macOS
+/// limit. `battlimit` is not in the pmset manual,
 /// so this reader treats every field as optional and any output it doesn't recognise as
 /// "unknown", never as "no limit".
 public struct SystemChargeLimit: Equatable, Sendable {

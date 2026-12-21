@@ -26,8 +26,8 @@ enum Verification {
         }
     }
 
-    /// Refuses to run beside the helper service or the other app: either could change the same thing in the
-    /// middle of the check. Returns the service lock, held until the process exits.
+    /// Refuses to run beside the helper service: it could change the same thing in the middle of the
+    /// check. Returns the service lock, held until the process exits.
     private static func requireExclusive() -> Int32 {
         guard let fd = ServiceLock.tryHold() else {
             fputs("""
@@ -37,12 +37,6 @@ enum Verification {
             """, stderr)
             exit(1)
         }
-        let others = OtherBatteryApps.scan()
-        if others.otherAppRunning {
-            fputs("Refusing to run: \(others.summary!)\n", stderr)
-            exit(1)
-        }
-        if let note = others.summary { fputs("Note: \(note) Consider removing it (the other app's own uninstaller) before relying on a result.\n", stderr) }
         return fd
     }
 
@@ -133,7 +127,6 @@ enum Verification {
             onRestoreAttempted: { sleepGuard.restored.signal() },
             inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } })
         env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-adapter, \(MachineIdentity.current.stamp), helper source \(BuildInfo.helperShort)")
-        if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = AdapterVerification(env: env).run()
         sleepGuard.restored.signal()
         release()
@@ -191,7 +184,6 @@ enum Verification {
             readBattery: { reader.read() },
             onRestored: { sleepGuard.restored.signal() })
         env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(MachineIdentity.current.stamp), helper source \(BuildInfo.helperShort)")
-        if let note = OtherBatteryApps.scan().summary { env.log("note: \(note)") }
         let report = MacOSLimitVerification(env: env).run()
         sleepGuard.restored.signal()
         release()

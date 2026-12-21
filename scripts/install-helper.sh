@@ -77,17 +77,6 @@ if ! cmp -s "$STAGE/plist" scripts/com.plateau.helper.plist; then
 fi
 plutil -lint -s "$STAGE/plist" || { echo "The launchd file isn't a valid property list. Nothing was installed."; exit 1; }
 
-# Two programs switching the same charger would fight.
-set +e
-OTHERS=$("$STAGE/com.plateau.helper" --others); OTHERS_STATUS=$?
-set -e
-case $OTHERS_STATUS in
-  0) ;;
-  3) echo "$OTHERS"; echo "Nothing was installed."; exit 1 ;;
-  4) echo "$OTHERS" ;;
-  *) echo "Couldn't check for the other app (status $OTHERS_STATUS). Nothing was installed."; exit 1 ;;
-esac
-
 echo "This installs a root launchd daemon. Hardware writes stay disabled until you create a policy file."
 echo "Helper: $("$STAGE/com.plateau.helper" --version | head -1)"
 echo "SHA-256 $SUM (matches the one you gave)"

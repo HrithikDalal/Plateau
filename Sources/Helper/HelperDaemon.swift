@@ -51,7 +51,6 @@ final class HelperDaemon {
         }
         service = HelperService(controller: controller, now: MonotonicClock.now(),
                                 setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) },
-                                otherController: { OtherBatteryApps.scan().otherAppRunning ? "the other app is running" : nil },
                                 pause: { Thread.sleep(forTimeInterval: $0) },
                                 runPowerMetrics: { [queue] done in
                                     // Off the state queue (a sample takes about a second); back on it to store.

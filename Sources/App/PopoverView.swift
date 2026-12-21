@@ -187,7 +187,6 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.l) {
             if let s = model.snapshot {
                 hero(s).reportsBlockBottom()
-                WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
                 if model.batteryReadFailing {
                     // A failed read is a fault, not a charger warning: the slate triangle, as when the reading is gone.
                     WarningBox(lines: [AppModel.batteryUnreadableNotice], color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()

@@ -33,10 +33,9 @@ private func failingSwitchOn(_ smc: FakeSMC, times: Int) {
 
 @Suite("Helper hardening: recovery retries")
 struct HelperRecoveryRetryTests {
-    func service(_ smc: FakeSMC, dir: String = hardeningDir(), pauses: Box<[TimeInterval]>,
-                 other: @escaping () -> String? = { nil }) -> HelperService {
+    func service(_ smc: FakeSMC, dir: String = hardeningDir(), pauses: Box<[TimeInterval]>) -> HelperService {
         HelperService(controller: controller(smc, dir: dir), now: h0, setLowPowerMode: { _, _ in 1 },
-                      otherController: other, pause: { pauses.value.append($0) })
+                      pause: { pauses.value.append($0) })
     }
 
     @Test func shutdownRetriesUntilTheChargerIsBackOn() {
@@ -102,22 +101,6 @@ struct HelperRefusalTests {
         #expect(r.refused?.contains { $0.contains("no sleep notifications") } == true)
         #expect(smc.writes.isEmpty)
     }
-
-    @Test func whileOtherAppRunsOnlyDefaultsAreApplied() {
-        let smc = FakeSMC.thisMac()
-        let running = Box(false)
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
-                              otherController: { running.value ? "the other app is running" : nil })
-        _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
-        #expect(smc.keys["CHIE"]!.bytes == [0x08])
-        running.value = true
-        let r = s.process(HelperRequest(command: .apply, state: offState), now: h0 + 30)
-        #expect(r.ok && smc.keys["CHIE"]!.bytes == [0x00], "what was changed is undone")
-        #expect(r.refused?.contains { $0.contains("the other app is running") } == true)
-        let limit = s.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 100), now: h0 + 31)
-        #expect(!limit.ok && limit.error?.contains("the other app is running") == true)
-        #expect(s.process(HelperRequest(command: .reset), now: h0 + 32).ok, "reset is always allowed")
-    }
 }
 
 @Suite("Helper hardening: unrecorded changes and exit codes")
@@ -157,13 +140,6 @@ struct HelperReportingTests {
         #expect(HelperExit.reset(outstanding: ["adapter"], unrecorded: true) == 1)
         #expect(HelperExit.reset(outstanding: ["macoslimit"], unrecorded: true) == 4, "a leftover limit must not hide a charger that reads off")
         #expect(HelperExit.reset(outstanding: ["led"], unrecorded: true) == 4)
-    }
-
-    @Test func othersExitCodes() {
-        #expect(OtherBatteryApps.none.exitCode == 0)
-        #expect(OtherBatteryApps(otherAppRunning: true).exitCode == 3)
-        #expect(OtherBatteryApps(otherAppRunning: true, otherBackgroundRunning: true).exitCode == 3)
-        #expect(OtherBatteryApps(otherBackgroundRunning: true).exitCode == 4)
     }
 }
 

@@ -28,9 +28,6 @@ final class HelperService {
     /// Stepping 85, 90, 95, 90, 85 must log all five, so the log's last value is the real one (seen on
     /// 2026-12-21: the limiter held back the last two and the log ended at 95%).
     private func logChange(_ s: String) { sink(s) }
-    /// Names another program that may be controlling charging (the other app's app), or nil. While it names
-    /// one, the helper changes nothing but defaults: two controllers would fight over the same keys.
-    private let otherController: () -> String?
     /// Waits between recovery attempts (the daemon sleeps; tests don't).
     private let pause: (TimeInterval) -> Void
     /// False when the daemon couldn't register for sleep notifications. Then nothing would switch the
@@ -52,7 +49,6 @@ final class HelperService {
     init(controller: SMCController?, now: Date,
          setLowPowerMode: @escaping (Bool, PowerSourceScope) throws -> Int32,
          log: @escaping (String) -> Void = { _ in },
-         otherController: @escaping () -> String? = { nil },
          pause: @escaping (TimeInterval) -> Void = { _ in },
          runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) },
          setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") }) {
@@ -62,7 +58,6 @@ final class HelperService {
         self.lastContact = now
         self.setLowPowerMode = setLowPowerMode
         self.sink = log
-        self.otherController = otherController
         self.pause = pause
     }
 
@@ -116,11 +111,6 @@ final class HelperService {
             guard var state = req.state else { return reply(ok: false, error: "Missing state") }
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             var held: [String] = []
-            if state != .safeDefault, let other = otherController() {
-                // Only defaults while another controller runs; what's already changed is undone.
-                state = .safeDefault
-                held.append("every change (\(other))")
-            }
             if !state.adapterEnabled && !sleepGuardAvailable {
                 state.adapterEnabled = true
                 held.append("disable adapter (no sleep notifications, so nothing could switch the charger back on before sleep)")
@@ -158,7 +148,6 @@ final class HelperService {
         case .setMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
-            if let other = otherController() { return reply(ok: false, error: "Not changed while \(other)") }
             do {
                 try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
                 logChange("macOS charge limit set to \(percent)%")

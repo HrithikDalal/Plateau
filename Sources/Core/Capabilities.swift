@@ -158,7 +158,7 @@ public enum FeatureMatrix {
                             technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
         if !inhibit, policy.macOSChargeLimit {
             list.append(FeatureStatus(name: "Top Up", state: helperConnected ? .works : .needsHelper,
-                                      detail: "Lifts macOS's Charge Limit to 100% until you unplug or end it, then puts your limit back. Not yet tried on this Mac: the supervised check sets 90%, not 100%."))
+                                      detail: "Lifts macOS's Charge Limit to 100% until you unplug or end it, then puts your limit back."))
         } else {
             list.append(control("Top Up", present: inhibit, allowed: policy.chargeInhibit,
                                 missing: "Needs a way to pause charging, so there's no Plateau limit to lift.", missingTechnical: noInhibitKey,

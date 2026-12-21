@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 /// Review round 2, architect MAJOR: a charger the helper didn't switch off must never read as
-/// "Discharging", whatever the reason (a write that failed, a refusal, defaults while the other app runs).
+/// "Discharging", whatever the reason (a write that failed, a refusal).
 @Suite("Round 2: a wanted charger-off counts only once the helper confirms it")
 @MainActor
 struct ReviewRound2AppTests {

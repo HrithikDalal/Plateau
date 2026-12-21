@@ -14,8 +14,6 @@ struct AppHooks {
     var now: () -> Date
     /// Replaces `pmset -g battlimit`. Nil means "not part of this test": the model reads nothing.
     var readSystemLimit: (() -> SystemChargeLimit)? = nil
-    /// Replaces the other-app scan. Nil: nothing found.
-    var scanOtherApps: (() -> OtherBatteryApps)? = nil
     /// Replaces macOS's login items. Nil: launch at login is unavailable in this test.
     var loginItem: LoginItemControl? = nil
     /// Receives notifications instead of macOS. Nil: nothing is posted in this test.
@@ -89,12 +87,6 @@ final class AppModel {
     /// Reads have failed long enough that no reading is shown (`staleReadingGrace`): every action and
     /// the menu bar say so first, instead of reading "no reading" as "unplugged, nothing running".
     private(set) var readingLost = false
-    /// Another battery app found running: a real condition, shown solid above the notices (dashed
-    /// notices are for what Plateau can't do here). Never in the simulator, which doesn't touch the Mac.
-    var otherAppWarnings: [String] {
-        guard !isPureSimulation, let note = otherApps.summary else { return [] }
-        return [otherApps.otherAppRunning ? note + " Plateau changes nothing while it runs." : note]
-    }
     /// The charger is rated below what the Mac draws (held for a minute; see `WeakChargerWatch`).
     /// Settable within the app only for screenshots, which can't wait a minute.
     var weakCharger = WeakChargerWatch()
@@ -251,11 +243,6 @@ final class AppModel {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: m, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
-    /// the other app, if found running (looked for about every 30 s in normal mode). While the other app
-    /// runs, Plateau sends the helper nothing but "back to normal": both changing the charger would
-    /// undo each other.
-    var otherApps = OtherBatteryApps.none   // settable only for screenshots; scanned in normal mode
-    private var lastOtherAppsScan = Date.distantPast
     /// Power by component through the helper (AppModel+Power.swift).
     var powerBreakdown = PowerBreakdownState()
     /// Why the helper's last reply to an instruction didn't switch the charger off, if it didn't.
@@ -467,7 +454,7 @@ final class AppModel {
         let chargerOffWorks = canUse("Discharge / automatic discharge")
         if !requested.adapterEnabled && !chargerOffWorks { return false }
         // The charger counts as off only once the helper (or the simulator) confirms it (architect r2
-        // MAJOR): a refusal, a write that failed, the other app's defaults or another user's control all leave
+        // MAJOR): a refusal, a write that failed or another user's control all leave
         // it on, and "Discharging" must not show beside a charger that's still charging.
         if !requested.adapterEnabled && !chargerHeldOff { return false }
         // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
@@ -813,7 +800,6 @@ final class AppModel {
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
     private func enforce(_ out: ControlOutput, now: Date) {
-        scanOtherApps(now: now)
         notices = explainNow(out)
         sendToHelper(out, now: now)
     }
@@ -891,8 +877,6 @@ final class AppModel {
                 n.append("Discharge needs the helper, which isn't running.")
             } else if !policy.adapterControl {
                 n.append("Discharging while plugged in is disabled until it's verified on this Mac.")
-            } else if otherApps.otherAppRunning {
-                // Nothing here: Plateau isn't asking while the other app runs, and the other-app warning says so (UX r3 R3-2).
             } else if let why = chargerOffRefusal {
                 n.append("The helper didn't switch the charger off: \(why). It keeps the charger on and Plateau asks again.")
             } else if !chargerHeldOff && effectivelyPluggedIn && chargerOffOverdue {
@@ -903,37 +887,23 @@ final class AppModel {
     }
 
     /// The helper's reason for not switching the charger off, from a reply's `refused` list: the words in
-    /// brackets after "disable adapter", or after "every change" (another app in control). Nil if none.
+    /// brackets after "disable adapter". Nil if none.
     static func chargerOffRefusal(in refused: [String]) -> String? {
-        guard let entry = refused.first(where: { $0.hasPrefix("disable adapter") || $0.hasPrefix("every change") }) else { return nil }
+        guard let entry = refused.first(where: { $0.hasPrefix("disable adapter") }) else { return nil }
         if let open = entry.firstIndex(of: "("), let close = entry.lastIndex(of: ")"), open < close {
             return String(entry[entry.index(after: open)..<close])
         }
         return entry
     }
 
-    private func scanOtherApps(now: Date) {
-        guard launchMode == .normal, now.timeIntervalSince(lastOtherAppsScan) >= 30 else { return }
-        lastOtherAppsScan = now
-        let wasRunning = otherApps.otherAppRunning
-        otherApps = hooks.map { $0.scanOtherApps?() ?? .none } ?? OtherBatteryApps.scan()
-        // A discharge running when the other app starts ends, rather than waiting to restart by itself when
-        // the other app quits, maybe hours later (code r4 MINOR 3). Called from the tick: no tick here.
-        if otherApps.otherAppRunning && !wasRunning, let target = controller.manualDischargeTarget {
-            controller.stopDischarge()
-            say("The discharge to \(target)% stopped: the other app started, and Plateau changes nothing while it runs.")
-        }
-    }
-
     private func sendToHelper(_ out: ControlOutput, now: Date) {
-        var state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
+        let state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
                                  led: settings.magsafeIndicatesLimit ? out.led : .system,
                                  // Never while running (code r4 MAJOR): "after quitting" means after quitting. A
                                  // running app that falls silent (a long sleep, an unreadable battery, lost
                                  // replies) leaves the helper's watchdog free to restore the defaults. Only
                                  // `shutdown()` asks for the hold; a crash doesn't keep the limit, which fails safe.
                                  holdOnDisconnect: false)
-        if otherApps.otherAppRunning { state = .safeDefault }
         // While the link is in error, the retry carries this state (HelperLink.pollRequest).
         refreshHelper(force: false, wanted: state)
         // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
@@ -1071,11 +1041,6 @@ final class AppModel {
     /// back if the change fails). `completion` gets whether the helper confirmed it.
     private func sendMacOSLimit(_ value: Int, updateSetting: Bool, onlyIfUnchanged: Bool = false,
                                 completion: ((MacOSLimitSend) -> Void)? = nil) {
-        if otherApps.otherAppRunning {
-            say("macOS's Charge Limit wasn't changed: the other app is running, and it sets the same limit. Quit it first.")
-            completion?(.failed)
-            return
-        }
         pendingMacOSLimit = (value, currentDate())
         macOSLimitAwaitingNextPercent = nil
         // Sends can overlap (arrow keys on the slider): only the latest one's outcome is acted on, or
@@ -1305,7 +1270,6 @@ final class AppModel {
         // wouldn't help.
         if readingLost { return [Self.readingLostReason.full] }
         if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
-        if !simulation && otherApps.otherAppRunning { return ["Quit the other app first: Plateau changes nothing while it runs"] }
         if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
         return []
     }
@@ -1371,9 +1335,6 @@ final class AppModel {
         if !canUse(name) { return unavailableReason(name) }
         // UX r4 M1: not alongside a calibration, which would carry on regardless.
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
-        // Plateau sends macOS's defaults while the other app runs: a discharge would only wait, then start by
-        // itself once the other app quits (architect r3 minor 3).
-        if !simulation && otherApps.otherAppRunning { return ("Quit the other app first: Plateau changes nothing while it runs", "the other app is running") }
         if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
         return nil
     }
@@ -1407,7 +1368,6 @@ final class AppModel {
             }
         }
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
-        if !simulation && otherApps.otherAppRunning { return ("Quit the other app first: Plateau changes nothing while it runs", "the other app is running") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
         return nil
     }
@@ -1967,6 +1927,6 @@ extension String {
     /// The string with its first letter in lower case, to follow a colon mid-sentence.
     /// Names keep their capital ("Plateau can't…", UI r6 minor 11).
     var lowercasedFirst: String {
-        ["Plateau", "the other app", "macOS"].contains { hasPrefix($0) } ? self : prefix(1).lowercased() + dropFirst()
+        ["Plateau", "macOS"].contains { hasPrefix($0) } ? self : prefix(1).lowercased() + dropFirst()
     }
 }

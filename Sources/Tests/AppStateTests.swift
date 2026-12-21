@@ -13,11 +13,9 @@ private func tempHistoryDir() -> URL {
 }
 
 @MainActor
-private func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil, storage: AppModel.Storage? = nil,
-                    others: OtherBatteryApps = .none) -> AppModel {
+private func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil, storage: AppModel.Storage? = nil) -> AppModel {
     var hooks = mac.hooks
     if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
-    hooks.scanOtherApps = { others }
     let model = AppModel(launchMode: .normal, persist: storage != nil, hooks: hooks, storage: storage)
     model.start()
     return model
@@ -190,37 +188,6 @@ struct RelaunchTests {
         let model = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(model.controller.macOSLimitLiftedFrom == 85)
         #expect(model.controller.heat == HeatProtection())
-    }
-}
-
-/// B7: the other app running.
-@Suite("the other app running alongside")
-@MainActor
-struct OtherAppAlongsideTests {
-    @Test func whileTheOtherAppAppRunsPlateauChangesNothing() {
-        let mac = FakeMac()
-        let model = launch(mac, others: OtherBatteryApps(otherAppRunning: true))
-        model.startDischarge(to: 60)
-        mac.run(30, model: model)
-        #expect(!mac.smc.writes.contains { $0.key == "CHIE" && $0.bytes == [0x08] })
-        #expect(model.otherAppWarnings.first?.hasPrefix("the other app is running") == true)
-    }
-
-    @Test func itsBackgroundProcessIsShownButDoesntBlock() {
-        let mac = FakeMac()
-        let model = launch(mac, others: OtherBatteryApps(otherBackgroundRunning: true))
-        model.startDischarge(to: 60)
-        #expect(mac.chargerOff)
-        #expect(model.otherAppWarnings.first?.contains("background process") == true)
-    }
-
-    @Test func macOSsLimitIsntChangedWhileTheOtherAppAppRuns() {
-        let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
-        let model = launch(mac, prefs: prefs, others: OtherBatteryApps(otherAppRunning: true))
-        model.setLimit(90)
-        #expect(prefs.writes.isEmpty)
-        #expect(model.lastActionMessage?.contains("the other app is running") == true)
     }
 }
 

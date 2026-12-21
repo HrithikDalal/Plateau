@@ -89,7 +89,6 @@ struct PageShell: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
             if showsModeBanner { ModeBannerView(linksToHardware: page != .hardware) }
-            WarningBox(lines: model.otherAppWarnings, color: Theme.slate, symbol: "exclamationmark.triangle")
             // In the window the unreadable warning is pinned above the page instead.
             WarningBox(lines: showsActionMessage ? model.warnings : model.warnings.filter { $0 != AppModel.batteryUnreadableNotice })
             NoticeBox(lines: model.notices)

@@ -5,40 +5,12 @@ import Testing
 @Suite("Review round 3: app")
 @MainActor
 struct ReviewRound3AppTests {
-    func launch(_ mac: FakeMac, others: OtherBatteryApps = .none, prefs: FakeMacOSLimit? = nil) -> AppModel {
+    func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil) -> AppModel {
         var hooks = mac.hooks
-        hooks.scanOtherApps = { others }
         if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
         let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
         return model
-    }
-
-    /// Architect r3 minor 3: a discharge isn't queued behind the other app, to start by itself when it quits.
-    @Test func aDischargeIsRefusedWhileOtherAppRunsAndSaysWhy() {
-        let mac = FakeMac()
-        mac.level.percent = 70
-        let model = launch(mac, others: OtherBatteryApps(otherAppRunning: true))
-        mac.run(10, model: model)
-        #expect(model.startDischarge(to: 50)?.contains("Quit the other app") == true)
-        #expect(model.controller.manualDischargeTarget == nil)
-        #expect(model.dischargeBlocker?.short == "the other app is running")
-    }
-
-    /// UX r3 R3-2: no "Plateau keeps asking" under "Plateau changes nothing while it runs".
-    @Test func noKeepsAskingNoticeWhileOtherAppRuns() {
-        let mac = FakeMac()
-        mac.level.percent = 90
-        var others = OtherBatteryApps.none
-        var hooks = mac.hooks
-        hooks.scanOtherApps = { others }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        model.settings.automaticDischarge = true
-        mac.run(10, model: model)
-        others = OtherBatteryApps(otherAppRunning: true)
-        mac.run(40, model: model)
-        #expect(!model.notices.contains { $0.contains("keeps asking") })
     }
 
     /// UX r3 R3-5: a saved Automatic discharge with no helper isn't a running discharge.
@@ -312,29 +284,6 @@ struct ReviewRound4CodeTests {
         #expect(model.topUpBlocker?.short != "Plug in first")
         mac.run(5, model: model)
         #expect(model.effectivelyPluggedIn)
-    }
-}
-
-@Suite("the other app starting during a discharge")
-@MainActor
-struct OtherAppStartsDuringDischargeTests {
-    @Test func theDischargeEndsInsteadOfWaiting() {
-        let mac = FakeMac()
-        mac.level.percent = 70
-        var others = OtherBatteryApps.none
-        var hooks = mac.hooks
-        hooks.scanOtherApps = { others }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
-        #expect(model.startDischarge(to: 50) == nil)
-        others = OtherBatteryApps(otherAppRunning: true)
-        mac.run(40, model: model)
-        #expect(model.controller.manualDischargeTarget == nil)
-        #expect(model.lastActionMessage?.contains("the other app started") == true)
-        others = .none
-        mac.run(40, model: model)
-        #expect(!mac.chargerOff, "nothing restarts when the other app quits")
     }
 }
 

@@ -221,13 +221,3 @@ struct TimedProcessTests {
         #expect(!timedOut.ok && timedOut.error == "pmset didn't finish within 1.5 s and was stopped")
     }
 }
-
-@Suite("other-app detection")
-struct OtherBatteryAppsTests {
-    @Test func theAppAndItsBackgroundProcessAreToldApart() {
-        #expect(OtherBatteryApps.classify(paths: ["/Applications/OtherApp.app/Contents/MacOS/OtherApp"]).otherAppRunning)
-        let helper = OtherBatteryApps.classify(paths: ["/Library/PrivilegedHelperTools/com.example.otherapp.helper"])
-        #expect(!helper.otherAppRunning && helper.otherBackgroundRunning)
-        #expect(OtherBatteryApps.classify(paths: []) == .none && OtherBatteryApps.none.summary == nil)
-    }
-}
