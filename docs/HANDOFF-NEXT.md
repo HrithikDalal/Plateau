@@ -825,9 +825,9 @@ checksum below should hold after a merge; check it anyway.
    cd ~/Documents/Skydive/Plateau-helper-next
    git status --short                         # must print nothing
    make all
-   shasum -a 256 build/com.plateau.helper     # expect 4ef0cfebd75a4f3d38bd649fe83351480c701b80abb235f1e8692104394b863f
-   build/com.plateau.helper --version         # expect helper source fd6cc3cb179058644af19779d23c6167c8d73c66, protocol 3
-   sudo scripts/install-helper.sh 4ef0cfebd75a4f3d38bd649fe83351480c701b80abb235f1e8692104394b863f
+   shasum -a 256 build/com.plateau.helper     # expect e13138317c0476b4e9c9a800d6665158913317639589b1b35e4b31753245ad58
+   build/com.plateau.helper --version         # expect helper source 4bd0e3b32d041e968c041caa7a3e33af9628a1c5, protocol 3
+   sudo scripts/install-helper.sh e13138317c0476b4e9c9a800d6665158913317639589b1b35e4b31753245ad58
    ```
    Then run the same checks as step 4 above: socket `root:admin` 0660; `--policy` "No policy file";
    start-up lines only in the log; `--record` none. Open `build/Plateau.app` **from this worktree**:
@@ -865,4 +865,10 @@ checksum below should hold after a merge; check it anyway.
 571 tests in 98 suites pass (20 more runs of the same test binary: all passed). The app and the helper build with 0 warnings, and the strict-concurrency
 checks report 0 warnings for both. Each fix was checked by breaking it on purpose, and every breakage
 made at least one test fail (two survived at first, and tests were added for them). Two helper builds from the clean tree are identical:
-SHA-256 `4ef0cfeb…94b863f`, helper source `fd6cc3cb…`, protocol 3.
+SHA-256 `4ef0cfeb…94b863f`, helper source `fd6cc3cb…`, protocol 3 (that build is superseded: see
+the update below).
+
+**Update 2026-12-21, after review round 7 (the last):** 677 tests in 132 suites pass; strict concurrency
+0 warnings for app and helper. Round 7 changed `Sources/Core/MacOSLimitTracker.swift` (a lift sent while
+charging and not yet taken by macOS is still put back), so the helper changed. Two clean builds are
+identical: SHA-256 `e1313831…3245ad58`, helper source `4bd0e3b3…`, protocol 3; the runbook above uses it.
