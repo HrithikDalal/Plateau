@@ -15,7 +15,10 @@ TESTING_LIB:= $(CLT)/Library/Developer/usr/lib
 TESTING_PLUGINS := $(CLT)/usr/lib/swift/host/plugins/testing
 TARGET     := arm64-apple-macos14
 SWIFTFLAGS := -target $(TARGET) -swift-version 5 -O -parse-as-library
-BUILD      := build
+# Built into a folder ending in .noindex, which Spotlight skips, so dev builds of Plateau.app don't
+# appear in the app launcher next to the installed one; `build` is a link to it, so every command
+# in the docs (build/com.plateau.helper, build/Plateau.app) still works.
+BUILD      := build.noindex
 
 CORE     := $(wildcard Sources/Core/*.swift)
 HARDWARE := $(wildcard Sources/Hardware/*.swift)
@@ -36,6 +39,7 @@ all: test app helper
 
 $(BUILD):
 	mkdir -p $(BUILD)
+	@if [ ! -L build ]; then rm -rf build; ln -s $(BUILD) build; fi
 
 # Two build IDs, from git tree hashes of the sources as built (uncommitted changes included, through a
 # temporary index, so the real index is untouched). They depend on the sources only: a docs commit
@@ -132,4 +136,4 @@ uninstall-app:
 	@echo "Removed $(INSTALL_DIR)/Plateau.app (if it was there). The helper wasn't touched: scripts/uninstall-helper.sh removes it."
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) build
