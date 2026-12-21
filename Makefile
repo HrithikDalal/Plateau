@@ -103,6 +103,7 @@ app: $(BUILD)/Plateau Resources/Info.plist Resources/Plateau.icns docs/SAFETY.md
 	cp Resources/Info.plist $(APP_BUNDLE)/Contents/Info.plist
 	cp Resources/Plateau.icns $(APP_BUNDLE)/Contents/Resources/Plateau.icns
 	cp docs/SAFETY.md $(APP_BUNDLE)/Contents/Resources/SAFETY.md
+	xattr -cr $(APP_BUNDLE)
 	codesign --force --sign - $(APP_BUNDLE)
 	@echo "Built $(APP_BUNDLE)"
 
