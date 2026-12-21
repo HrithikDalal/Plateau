@@ -689,6 +689,20 @@ After each: press **Stop discharge**; `CHIE` reads `00` and `--record` says none
 **Stop rule:** if `CHIE` doesn't read `00` at the moment described, or stays `08` for more than 2
 minutes after **Stop discharge**, follow the recovery card and don't go on.
 
+**Done 2026-12-21 15:18–15:32 (you, supervised; independent 2 s recorder of CHIE, plug, helper and app
+processes).** One discharge to 65%, started 15:19:03 (CHIE 08). A force-quit test was added: a normal
+quit hands the charger back itself, so only a force-quit exercises the helper's heartbeat watchdog.
+| Test | Charger key back to 00 | Helper log |
+|---|---|---|
+| Quit Plateau | 15:19:23, the same 2 s sample the app exited | "rollback (requested): adapter re-enabled" |
+| Force Quit Plateau (~15:21:36) | 15:22:53, ~77 s later (watchdog) | "rollback (app heartbeat lost): adapter re-enabled" |
+| Lid closed 1 min (asleep 15:24:26) | 15:24:22, before sleep; stayed 00 through a DarkWake 15:25:05–15:26:06; discharge resumed at full wake 15:29:45 | "before sleep: charger switched back on" |
+| `kickstart -k` (SIGTERM) | 15:31:00, same sample the process changed; exit code 0; discharge resumed 15:31:16 | "rollback (signal 15): adapter re-enabled" |
+| `kill SIGKILL` | 15:31:35, same sample the restarted process appeared ("Killed: 9", runs 6); discharge resumed 15:31:52 | "rollback (startup): adapter re-enabled" |
+| Stop discharge | 15:32:06 | (none: a normal apply) |
+After: record "outstanding changes: none", CHIE 00, 0 ERROR or WARNING lines in the log, AC attached at
+80%, no Plateau power assertions. **Result: all six PASS.**
+
 **6c. `macOSChargeLimit` (only if step 3 passed), then set 85% from Plateau and back to 80% (10 min).**
 Add `"macOSChargeLimit": true` and its `verifiedOn` entry (the stamp step 3 printed) to the policy,
 kickstart, then change the limit in Plateau. Expect `--macos-limit` to follow within a minute.
