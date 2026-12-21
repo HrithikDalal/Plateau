@@ -17,7 +17,7 @@
 
 ## Global Constraints
 
-- **No change under `Sources/Core`, `Sources/Hardware` or `Sources/Helper` in this stage.** The installed helper's checksum must stay `d29db6952c923db826473e175a97187193f231dd2d0402dd7f4e7373cd920144` (helper source `44274d41…`), so `BuildInfo.helperSource` and the installed helper keep matching. Run `git diff --stat main -- Sources/Core Sources/Hardware Sources/Helper` before each commit: it must be empty.
+- **No change under `Sources/Core`, `Sources/Hardware` or `Sources/Helper` in this stage.** The installed helper's checksum must stay `d29db6952c923db826473e175a97187193f231dd2d0402dd7f4e7373cd920144` (helper source `44274d41…`), so `BuildInfo.helperSource` and the installed helper keep matching. Run `git diff --stat fad16a6 -- Sources/Core Sources/Hardware Sources/Helper` before each commit (working tree against the plan's commit): it must be empty.
 - The helper protocol, socket permissions, policy-file rules and rollback record stay as they are (spec, Constraints).
 - No new network access, no new dependencies, Command Line Tools build only. Target `arm64-apple-macos14`.
 - No free text reaches the root shell: the app passes only its own script path, a fixed action name, the 64-hex SHA-256 and the fixed flag `--accept-leftovers`.
@@ -30,11 +30,25 @@
 
 ## Review Focus
 
-1. **A downloaded app.** The zip comes from a browser, so the app and the helper inside it carry the quarantine flag, and macOS may run the app from a randomized path that contains spaces. The install must still work, and the installed helper must not carry the flag. Pinned by the quoting tests in Task 3 and the `xattr -c` step in Task 2. Checked live in Task 7.
+1. **A downloaded app.** The zip comes from a browser, so the app and the helper inside it carry the quarantine flag, and macOS may run the app from a randomized path that contains spaces. The install must still work, and the installed helper must not carry the flag. Pinned by the quoting tests in Task 3 and the `xattr -c` step in Task 2. Checked live in Task 7, step 4.
 2. **Cancel in the password dialog.** Nothing changes and no error is shown, only "Cancelled: nothing was changed." Pinned by `AdminOutcome.parse` tests (Task 3) and `cancelledInstallChangesNothing` (Task 4).
 3. **Refused removal leaves the service stopped.** The uninstall script boots the service out before its rollback. After exit 3, 4 or 1 the app must offer **Start the helper again**, and after exit 3 also **Remove anyway**. Pinned in Task 4. Exit codes are pinned in Task 2.
 4. **Buttons pressed mid-task.** Install, update and remove restart or stop the helper, and the service's SIGTERM rollback turns the charger back on. They are disabled, with the reason, while a discharge, Top up or calibration runs, and while another admin action is running. Pinned in Task 4.
 5. **A copy that doesn't carry the helper.** This covers `build/Plateau` run outside the bundle, a bundle without `Contents/Resources/Helper`, and a bundled binary whose SHA-256 differs from the compiled one. The button is disabled with a reason, and the script refuses a mismatched checksum. Pinned by `OsascriptAdminRunner.unavailableReason` tests (Task 3), the Makefile guard (Task 1) and `install-helper.sh`'s existing checksum check.
+
+---
+
+### Task 0: Spike: the password prompt on this macOS (the owner runs it, after approving)
+
+Nothing in this plan has yet run `do shell script … with administrator privileges` on macOS 27.3. Before Task 1, settle how it behaves. Every later task's parsing depends on it.
+
+Already checked, no password needed: every root check in `Sources/Helper` and `scripts/` uses the effective user ID (`geteuid()`, `$EUID`). Only `uninstall-helper.sh --user-data` reads `SUDO_USER`, and the app doesn't use it.
+
+- [ ] **Step 1: Owner runs, and enters the password once:**
+  `osascript -e 'do shell script "id -u; id -ru; echo $PATH; echo out; echo err >&2; exit 3" with prompt "Plateau test: harmless, prints who it runs as." with administrator privileges without altering line endings'; echo "status $?"`
+  Record: what stdout and stderr show, the effective and real user IDs (expected 0 and 0), PATH, whether the prompt text shows, and how a non-zero exit comes back (expected: osascript exits 1, and stderr names the exit status and the output).
+- [ ] **Step 2: Owner runs it again and presses Cancel.** Record osascript's exit status and stderr. Expected: status 1, and stderr containing `(-128)`.
+- [ ] **Step 3: Write down what was seen** in `docs/HANDOFF-NEXT.md`. If anything differs from the expectations in Tasks 2 and 3 (the exit-line approach, the `-128` match, the uids), change those tasks before starting them.
 
 ---
 
@@ -180,7 +194,7 @@ extension BuildInfo {
     `do shell script "/bin/zsh -f '/A B/plateau-admin.sh' 'install' 'ab…'" with prompt "Plateau wants to \"x\"" with administrator privileges without altering line endings`
     Inside the AppleScript string literal, `\` becomes `\\` and `"` becomes `\"`, after shell quoting.
   - `parseFinished`: status 0, stdout `"line one\nline two\nplateau-admin-exit: 3\n"`, so the outcome is `.finished(status: 3, output: "line one\nline two")`.
-  - `parseCancelled`: status 1, stderr `"0:120: execution error: User canceled. (-128)"`, so the outcome is `.cancelled`.
+  - `parseCancelled`: status 1, stderr `"0:120: execution error: User canceled. (-128)"`, so the outcome is `.cancelled`. A second case uses stderr `"0:120: execution error: Benutzer hat abgebrochen. (-128)"` and must also give `.cancelled`. Match the `(-128)` error number only, never the English words, because macOS translates them.
   - `parseMissingExitLine`: status 0 and stdout without the exit line, so the outcome is `.couldNotRun` with text containing "didn't finish".
   - `parseOtherError`: status 1 with other stderr, so the outcome is `.couldNotRun(<that stderr, trimmed>)`.
   - `runnerUnavailableReasons`:
@@ -383,10 +397,16 @@ extension BuildInfo {
   4. Owner: **Install helper** → password. I check:
      - the service is running;
      - `shasum -a 256 /Library/PrivilegedHelperTools/com.plateau.helper` equals `d29db695…0144`;
-     - `xattr -l` on it prints nothing;
+     - `xattr -p com.apple.quarantine` on it fails (no quarantine flag; macOS may leave `com.apple.provenance`, which is fine);
      - the socket is root:admin 0660;
      - the helper's `--record` says none.
   5. Owner: put the policy back (`sudo install -o root -g wheel -m 644 ~/Desktop/plateau-policy-backup.json "/Library/Application Support/Plateau/helper-policy.json"`), then reopen Hardware & Safety. Features show as before.
   6. Owner: press Cancel in one password prompt. Expected: "Cancelled: nothing was changed."
 
-- [ ] **Step 4: Release** v0.2.0 with `Plateau-0.2.0.zip`, only if the owner asks for it. Before uploading, test the downloaded-zip path from Review Focus 1: unzip into `~/Downloads`, and on the owner's go-ahead try **Update helper** from the translocated copy.
+- [ ] **Step 4: The downloaded-zip run (mandatory: it's the spec's success test).** A locally made zip carries no quarantine flag, so test a real download.
+  1. With the owner's approval, I upload `Plateau-0.2.0.zip` to a **draft** release.
+  2. The owner downloads it in a browser, unzips it in `~/Downloads`, and opens it there with Open Anyway. It runs translocated, from a path with no quarantine-free shortcut.
+  3. From that copy, the owner clicks **Remove helper**, then **Install helper**, and enters the password each time.
+  4. I repeat the step 3 checks, including no `com.apple.quarantine` on the installed helper.
+  5. The owner puts the policy back as in step 3.5.
+- [ ] **Step 5: Publish the release**, only when the owner asks.
