@@ -13,6 +13,6 @@ extension Palette {
 
     /// The hero's state wash: strongest at the top leading corner, fading to `heroWashEnd`. The start
     /// equals `tint`'s alpha, so text on it is covered by the same contrast checks.
-    static let heroWashStart = 0.14
-    static let heroWashEnd = 0.03
+    static let heroWashStart = 0.24
+    static let heroWashEnd = 0.07
 }
