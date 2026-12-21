@@ -706,3 +706,60 @@ struct ChargerMayStillBeOffTests {
         #expect(wrong.isEmpty, "seconds shown on or unplugged while the charger was off: \(wrong)")
     }
 }
+
+@Suite("Review round 7: code")
+@MainActor
+struct ReviewRound7CodeTests {
+    func unreadableAfterDischarge(_ mac: FakeMac, readable: @escaping () -> Bool) -> AppModel {
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable() ? read($0) : nil }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        _ = model.startDischarge(to: 50)
+        mac.run(5, model: model)
+        return model
+    }
+
+    /// MAJOR 2: with the link already in error when the reading goes, the reset still goes out, and
+    /// is sent again until a reply confirms it.
+    @Test func theHandBackIsSentInALinkErrorAndUntilConfirmed() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        var readable = true
+        let model = unreadableAfterDischarge(mac) { readable }
+        #expect(mac.chargerOff)
+        mac.helperDown = true                      // the link goes into error
+        mac.run(10, model: model)
+        readable = false
+        mac.run(20, model: model)                  // the reading is dropped while the helper is unreachable
+        #expect(model.readingLost && mac.chargerOff, "nothing could reach the helper yet")
+        mac.helperDown = false
+        mac.run(10, model: model)
+        #expect(!mac.chargerOff, "the owed reset went out once the helper answered, before the watchdog")
+        #expect(model.lastActionMessage?.contains("stopped") == true)
+    }
+
+    /// MAJOR 1: a lift sent mid-charge and not yet shown, then the reading lost: still Plateau's to put back.
+    @Test func aLiftNotYetShownIsPutBackWithoutAReading() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        prefs.defersWhile = { true }              // macOS takes the lift only at the next percent
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        mac.level.percent = 60
+        mac.charging = true
+        var readable = true
+        var hooks = mac.hooks
+        let read = hooks.readBattery
+        hooks.readBattery = { readable ? read($0) : nil }
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        model.toggleTopUp()
+        readable = false
+        mac.run(300, model: model)
+        #expect(model.readingLost && !model.controller.topUpActive)
+        #expect(prefs.values.limit == 80, "put back, not left at 100%")
+    }
+}

@@ -105,8 +105,11 @@ public struct MacOSLimitTracker: Equatable, Sendable {
         // while charging means it's waiting for the next percent, not that it failed.
         if let p = pending, reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingWindow {
             if reading.effectiveLimit != p.value {
-                if let b = battery, b.pluggedIn, b.charging {
-                    awaiting = Awaiting(value: p.value, fromPercent: b.percent, sentAt: p.sentAt)
+                // With no battery reading there's no telling whether it's mid-charge: wait, as for a charging
+                // battery, rather than call it not taken, so the put-back still counts the lift as Plateau's
+                // (code r7 MAJOR 1).
+                if battery.map({ $0.pluggedIn && $0.charging }) ?? true {
+                    awaiting = Awaiting(value: p.value, fromPercent: battery?.percent ?? -1, sentAt: p.sentAt)
                 } else {
                     out.message = "macOS hasn't shown the \(p.value)% limit yet; it reports \(Self.shown(reading.effectiveLimit))."
                 }

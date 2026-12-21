@@ -331,7 +331,7 @@ final class AppModel {
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
             // Entering the simulator: the real battery's read failures aren't the pretend battery's (UI r6 M1).
-            if simulation { batteryReadFailing = false; readingLost = false }
+            if simulation { batteryReadFailing = false; readingLost = false; handBackOwed = false }
             if simulation && launchMode == .normal && helperMayBeListening {
                 link.handBack()
                 helperSend(HelperRequest(command: .reset)) { _ in }
@@ -536,7 +536,8 @@ final class AppModel {
 
     func helperSend(_ request: HelperRequest, _ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void) {
         guard launchMode == .normal else { done(.failure(NotInNormalMode())); return }
-        if request.command == .reset { lastSentAsksChargerOn = true; chargerOffLastSentAt = nil }
+        // A reset asks for the charger on; "may still be off" ends only when one is answered.
+        if request.command == .reset { lastSentAsksChargerOn = true }
         else if let s = request.state {
             lastSentAsksChargerOn = s.adapterEnabled
             chargerOffLastSentAt = s.adapterEnabled ? nil : currentDate()
@@ -546,6 +547,28 @@ final class AppModel {
         helperQueue.async {
             let result = Result { try HelperClient.send(request) }
             DispatchQueue.main.async { MainActor.assumeIsolated { callback.call(result) } }
+        }
+    }
+
+    /// The reset owed to the helper since the battery reading went (code r7 MAJOR 2). Sent at once, then
+    /// every `HelperLink.retryInterval` until a reply confirms it, also while the link is in error (a reset
+    /// only moves to the defaults and is always allowed). Its reply is taken in, so the link recovers while
+    /// the battery is unreadable and the helper's last "charger off" stands until the reset is confirmed.
+    private var handBackOwed = false
+    private var lastHandBackTry = Date.distantPast
+    private func finishHandBack(now: Date) {
+        guard handBackOwed, launchMode == .normal, !simulation else { return }
+        switch helper { case .connected, .error: break; default: return }
+        guard now < lastHandBackTry || now.timeIntervalSince(lastHandBackTry) >= HelperLink.retryInterval else { return }
+        lastHandBackTry = now
+        helperSend(HelperRequest(command: .reset)) { [weak self] r in
+            guard let self else { return }
+            if case .success = r {
+                self.handBackOwed = false
+                self.chargerOffLastSentAt = nil
+                self.link.forgetLastSent()   // the next real reading sends its state afresh
+            }
+            self.absorb(r)
         }
     }
 
@@ -589,10 +612,10 @@ final class AppModel {
                     chargerReleasedSinceReading = false
                     // Hand the hardware back now, as on switching to the simulator, so "stopped" is true at
                     // once rather than when the helper's watchdog acts (code r6 MAJOR 2).
-                    if launchMode == .normal && helperMayBeListening {
-                        link.handBack()
-                        helperSend(HelperRequest(command: .reset)) { _ in }
-                    }
+                    // Owed until a reply confirms it: sent now and every few seconds after (code r7 MAJOR 2).
+                    handBackOwed = true
+                    lastHandBackTry = .distantPast
+                    finishHandBack(now: now)
                     // Nor does it come back with the reading, switching the charger off unasked (code r5 MAJOR 3).
                     var stopped: [String] = []
                     if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
@@ -604,11 +627,13 @@ final class AppModel {
                 }
                 // A limit lifted for the Top up or calibration just stopped is put back now, not when the
                 // battery next reads: it would charge to 100% meanwhile (code r6 MAJOR 2).
+                if readingLost { finishHandBack(now: now) }
                 if readingLost && controller.macOSLimitLiftedFrom != nil { refreshSystemLimit(now: now); manageMacOSLimitLift() }
                 return
             }
             batteryReadFailing = false
             readingLost = false
+            handBackOwed = false   // the normal loop takes over
             lastGoodRead = now
             chargerReleasedSinceReading = false
             s = r
