@@ -752,8 +752,17 @@ macoslimit" until Top up cleared it. Top up started 16:06; recorder every 5 s:
   "Plugged in, macOS runs the Mac on battery until its 80% limit" in the dashboard. The popover's
   Discharge shows "macOS is doing it". It needs a readable charger input of 2 W or less, so a weak
   charger stays "Battery assisting". Tests: 685 pass, and three mutations were caught.
-- Still says "not yet tried" for Top up: Capabilities' Top Up detail (Core). Change it with the next
-  helper change, since Core is part of the helper's checksum.
+- The "not yet tried" note on Top up was removed in `55ccaab`, together with the other-app check.
+
+**Other-app check removed (2026-12-21, `55ccaab`).** The owner has uninstalled the other app and asked for it
+to be removed from the README and the app. Removed: `OtherBatteryApps` (Core), the app's scan, warning,
+blockers and messages, the helper's `otherController` refusal, `--others`, the verification refusal,
+and the installer's check, along with their 9 tests and 2 screenshots. 676 tests pass and strict
+concurrency is 0 for both. Nothing now detects another battery app; SAFETY §3 says so. New helper:
+SHA-256 `d29db6952c923db826473e175a97187193f231dd2d0402dd7f4e7373cd920144`, source `44274d41…`,
+protocol 3 (unchanged, so the installed `90d82dd3…` helper keeps working with the new app until it's
+reinstalled). The README was rewritten for newcomers, and the repo is now private on GitHub
+(HrithikDalal/Plateau), with release v0.1.0 holding the app as a zip.
 
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before

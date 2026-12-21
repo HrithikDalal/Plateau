@@ -79,7 +79,7 @@ one. Plateau shows these as unavailable rather than pretending.
 
 ### Option 1: Download the app
 
-1. Download **Plateau.zip** from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
+1. Download **Plateau-&lt;version&gt;.zip** (for example Plateau-0.1.0.zip) from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
    or in Terminal:
    ```sh
    gh release download --repo HrithikDalal/Plateau --pattern 'Plateau-*.zip'
