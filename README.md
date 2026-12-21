@@ -73,13 +73,12 @@ one. Plateau shows these as unavailable rather than pretending.
   Limit.
 - No other battery app running. Two battery apps would fight over the same settings, so quit any
   other one and remove it from your login items.
-- This repository is private: ask the owner for access.
 
 ## Install
 
 ### Option 1: Download the app
 
-1. Download **Plateau-&lt;version&gt;.zip** (for example Plateau-0.1.0.zip) from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
+1. Download **Plateau-&lt;version&gt;.zip** (for example Plateau-0.1.1.zip) from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
    or in Terminal:
    ```sh
    gh release download --repo HrithikDalal/Plateau --pattern 'Plateau-*.zip'
