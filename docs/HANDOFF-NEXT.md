@@ -861,6 +861,9 @@ checksum below should hold after a merge; check it anyway.
    If both look right: add `"powerMetrics": true` and `"verifiedOn": { …, "powerMetrics": "Mac16,7 macOS 26C62" }`
    (your stamp from `--version`) to the policy, then `sudo launchctl kickstart -k system/com.plateau.helper`.
    `--policy` should say "Policy loaded." and show `"powerMetrics" : true`.
+   **Done 2026-12-21 ~14:30 (you):** `--power-sample` printed cpu 512 mW, gpu 940 mW, ane 0 mW,
+   combined 1452 mW: parsed, no "NOT UNDERSTOOD". The raw plist wasn't saved (it can carry machine
+   details; only needed if parsing fails). Helper log unchanged, same process.
 3. **Before turning on `powerMode`: one supervised `pmset powermode` write, on the charger.**
    ```sh
    pmset -g custom                       # note each source's powermode and lowpowermode (read-only)
