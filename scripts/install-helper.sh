@@ -4,6 +4,11 @@
 #   make helper && shasum -a 256 build/com.plateau.helper     # as yourself: note the checksum
 #   sudo scripts/install-helper.sh <that checksum>
 #
+# Options (the app's Hardware & Safety page uses both, through plateau-admin.sh):
+#   --yes          don't ask "Continue?" (everything else is printed as usual)
+#   --from <dir>   install the helper and launchd file from <dir> (the app bundle's
+#                  Contents/Resources/Helper) instead of build/ and scripts/
+#
 # Installing the helper does NOT enable any hardware write: with no policy file it refuses every
 # write. Enabling a mechanism is a separate, deliberate step (docs/SAFETY.md).
 #
@@ -14,10 +19,35 @@
 #   /var/run/com.plateau.helper.sock                     (created by the daemon, root:admin 660)
 #   /var/log/com.plateau.helper.log
 set -euo pipefail
-cd "$(dirname "$0")/.."
+
+usage() {
+  echo "Usage: sudo scripts/install-helper.sh [--yes] [--from <dir>] <sha256 of the helper>"
+  exit 1
+}
+YES=0 FROM=""
+while (( $# > 0 )); do
+  case $1 in
+    --yes) YES=1; shift ;;
+    --from) (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || usage; FROM=$2; shift 2 ;;
+    --*) usage ;;
+    *) break ;;
+  esac
+done
+(( $# <= 1 )) || usage
+
+if [[ -n $FROM ]]; then
+  [[ -d $FROM ]] || { echo "Not a folder: $FROM"; exit 1; }
+  BIN="$FROM/com.plateau.helper"
+  PLIST_REF="$FROM/com.plateau.helper.plist"
+  BIN_NAME="the helper in this copy of Plateau"
+else
+  cd "$(dirname "$0")/.."
+  BIN=build/com.plateau.helper
+  PLIST_REF=scripts/com.plateau.helper.plist
+  BIN_NAME=build/com.plateau.helper
+fi
 
 LABEL=com.plateau.helper
-BIN=build/com.plateau.helper
 DEST=/Library/PrivilegedHelperTools/com.plateau.helper
 PLIST=/Library/LaunchDaemons/com.plateau.helper.plist
 SUPPORT="/Library/Application Support/Plateau"
@@ -32,12 +62,14 @@ EXPECT=${1:-}
   echo "  sudo scripts/install-helper.sh <that checksum>"
   exit 1
 }
-[[ -x $BIN ]] || { echo "Build first: make helper"; exit 1; }
+[[ -x $BIN ]] || { [[ -n $FROM ]] && echo "No helper in $FROM. Download Plateau again." || echo "Build first: make helper"; exit 1; }
 
 # Copy the build and the launchd file to a private place first, so what's checked is what's installed.
 STAGE=$(mktemp -d /var/tmp/plateau-install.XXXXXX)
 trap 'rm -rf "$STAGE"' EXIT
 install -o root -g wheel -m 755 "$BIN" "$STAGE/com.plateau.helper"
+# A downloaded copy of Plateau carries macOS's quarantine flag; the installed helper mustn't.
+xattr -c "$STAGE/com.plateau.helper"
 # The launchd file is written from this script (the copy in scripts/ must say exactly the same), so
 # no key can be added that changes what runs as root (Program, EnvironmentVariables, ...).
 cat > "$STAGE/plist" <<'PLIST'
@@ -67,12 +99,12 @@ PLIST
 chown root:wheel "$STAGE/plist"; chmod 644 "$STAGE/plist"
 SUM=$(shasum -a 256 "$STAGE/com.plateau.helper" | awk '{print $1}')
 if [[ $SUM != "$EXPECT" ]]; then
-  echo "Checksum mismatch: build/com.plateau.helper is $SUM, not $EXPECT. Nothing was installed."
+  echo "Checksum mismatch: $BIN_NAME is $SUM, not $EXPECT. Nothing was installed."
   exit 1
 fi
 
-if ! cmp -s "$STAGE/plist" scripts/com.plateau.helper.plist; then
-  echo "scripts/com.plateau.helper.plist differs from the copy in this script. Nothing was installed."
+if ! cmp -s "$STAGE/plist" "$PLIST_REF"; then
+  echo "$PLIST_REF differs from the copy in this script. Nothing was installed."
   exit 1
 fi
 plutil -lint -s "$STAGE/plist" || { echo "The launchd file isn't a valid property list. Nothing was installed."; exit 1; }
@@ -85,8 +117,10 @@ if [[ -e $POLICY ]]; then
   echo "NOTE: a policy file already exists and will be used:"
   cat "$POLICY"
 fi
-read "reply?Continue? [y/N] "
-[[ $reply == [yY] ]] || { echo "Cancelled."; exit 0; }
+if (( ! YES )); then
+  read "reply?Continue? [y/N] "
+  [[ $reply == [yY] ]] || { echo "Cancelled."; exit 0; }
+fi
 
 # Stop a running copy first (its SIGTERM handler rolls back), and wait for it to be gone,
 # so the binary is never replaced under a running daemon and bootstrap doesn't race bootout.
@@ -101,6 +135,7 @@ fi
 
 install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
 install -o root -g wheel -m 755 "$STAGE/com.plateau.helper" "$DEST"
+xattr -c "$DEST"
 install -o root -g wheel -m 644 "$STAGE/plist" "$PLIST"
 install -d -o root -g wheel -m 755 "$SUPPORT"
 chown root:wheel "$SUPPORT"; chmod 755 "$SUPPORT"   # also when it already existed (e.g. from a check)

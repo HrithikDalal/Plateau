@@ -96,6 +96,7 @@ $(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(
 
 test: $(BUILD)/PlateauTests
 	$(BUILD)/PlateauTests
+	zsh -f scripts/test-admin.sh
 
 $(BUILD)/Plateau: FORCE $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(HARDWARE) $(APP) $(BRIDGE) | $(BUILD)
 	swiftc $(SWIFTFLAGS) -module-name Plateau -import-objc-header $(BRIDGE) \

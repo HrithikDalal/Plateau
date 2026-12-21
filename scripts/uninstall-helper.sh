@@ -11,6 +11,10 @@
 #                                                        go on although the charger key reads "off" with
 #                                                        nothing recorded (--reset exit 4; see SAFETY §5)
 #
+# Exit status: 0 removed; 3 not removed, only macOS's Charge Limit or the MagSafe light couldn't be put
+# back (--accept-leftovers goes on); 4 not removed, the charger key reads "off" with nothing recorded
+# (--accept-charger-warning goes on); 1 any other failure. The app's Hardware & Safety page reads these.
+#
 # The rollback also puts macOS's own Charge Limit back as it was, if Plateau changed it.
 # If the charger or charging can't be confirmed back at its defaults, nothing is removed: the helper
 # binary and its rollback record are what can still restore it (see docs/SAFETY.md §4).
@@ -64,6 +68,7 @@ if [[ -x $HELPER ]]; then
     (( RESET == 3 )) && echo "Only macOS's Charge Limit or the MagSafe light is left: re-run with --accept-leftovers to remove Plateau anyway."
     (( RESET == 4 )) && echo "The charger key reads \"off\" but nothing is recorded: see docs/SAFETY.md §5. Re-run with --accept-charger-warning to remove Plateau anyway."
     echo "$STOPPED_NOTE"
+    (( RESET == 3 || RESET == 4 )) && exit $RESET
     exit 1
   fi
   # Evidence, read-only, before the binary goes: what the record and the charger key say now.
