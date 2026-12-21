@@ -835,6 +835,11 @@ checksum below should hold after a merge; check it anyway.
    Then let it run with every switch off, as in step 5. It's the first time the sleep latch runs for
    real: after a lid-close, the log should show "before sleep: charger switched back on" and nothing
    unexpected.
+   **Done 2026-12-21 12:49 (you):** main fast-forwarded to helper-next (`242c68d`), clean build
+   `e1313831…`, source `4bd0e3b3…`, protocol 3, installed. Checked: launchd running, runs 1; socket
+   `root:admin` 0660; installed file's checksum and `--version` match; "No policy file"; no record;
+   CHIE 00; macOS limit holding 80%; start-up lines only in the log. App installed in /Applications
+   from the same build; opened 12:52, "Helper connected", no mismatch, no power assertions.
 2. **Before turning on `powerMetrics`: one supervised powermetrics run.**
    ```sh
    sudo /usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist > ~/plateau-powermetrics.plist
