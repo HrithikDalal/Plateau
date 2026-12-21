@@ -96,8 +96,9 @@ $(BUILD)/com.plateau.helper: FORCE $(BUILDINFO) $(CORE) $(HARDWARE) $(HELPER) $(
 
 helper: $(BUILD)/com.plateau.helper
 
+# The bundle is updated in place, never deleted and recreated: macOS's app launcher keeps an entry for
+# every new bundle it has seen and doesn't drop them, so recreating it on each build piled up copies.
 app: $(BUILD)/Plateau Resources/Info.plist Resources/Plateau.icns docs/SAFETY.md
-	rm -rf $(APP_BUNDLE)
 	mkdir -p $(APP_BUNDLE)/Contents/MacOS $(APP_BUNDLE)/Contents/Resources
 	cp $(BUILD)/Plateau $(APP_BUNDLE)/Contents/MacOS/Plateau
 	cp Resources/Info.plist $(APP_BUNDLE)/Contents/Info.plist
@@ -124,11 +125,11 @@ INSTALL_DIR ?= /Applications
 install: app
 	@test -w "$(INSTALL_DIR)" || { echo "$(INSTALL_DIR) isn't writable by you. Try: make install INSTALL_DIR=$$HOME/Applications"; exit 1; }
 	@if pgrep -qf "$(INSTALL_DIR)/Plateau.app/Contents/MacOS/Plateau"; then echo "Quit the Plateau running from $(INSTALL_DIR) first."; exit 1; fi
-	rm -rf "$(INSTALL_DIR)/Plateau.app.installing"
-	ditto $(APP_BUNDLE) "$(INSTALL_DIR)/Plateau.app.installing"
-	codesign --verify "$(INSTALL_DIR)/Plateau.app.installing"
-	rm -rf "$(INSTALL_DIR)/Plateau.app"
-	mv "$(INSTALL_DIR)/Plateau.app.installing" "$(INSTALL_DIR)/Plateau.app"
+	codesign --verify --deep $(APP_BUNDLE)
+	@# Updated in place when it's already there (see the app target), mirroring the build exactly.
+	@if [ -d "$(INSTALL_DIR)/Plateau.app" ]; then rsync -a --delete $(APP_BUNDLE)/ "$(INSTALL_DIR)/Plateau.app/"; \
+	 else ditto $(APP_BUNDLE) "$(INSTALL_DIR)/Plateau.app"; fi
+	codesign --verify --deep "$(INSTALL_DIR)/Plateau.app"
 	@echo "Installed $(INSTALL_DIR)/Plateau.app. The helper wasn't touched."
 
 uninstall-app:
