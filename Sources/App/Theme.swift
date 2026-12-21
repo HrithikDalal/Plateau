@@ -75,6 +75,8 @@ enum Theme {
 
     /// Fill for instrument surfaces: close to the window colour, so it reads cleanly over the
     /// translucent menu-bar window whatever the desktop behind it.
+    /// The popover's opaque backdrop (Palette.popoverBackdrop): text never depends on what's behind it.
+    static let backdrop = dynamic { dark, _ in ns(Palette.popoverBackdrop(dark: dark)) }
     static let surfaceFill = Color(nsColor: .controlBackgroundColor).opacity(0.88)
     static let surfaceStroke = primary(0.08)
 

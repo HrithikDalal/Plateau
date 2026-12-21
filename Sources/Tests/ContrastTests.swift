@@ -37,6 +37,20 @@ struct ContrastTests {
         }
     }
 
+    /// The popover's backdrop: muted text and every token's ink read on it, and on a surface over it,
+    /// whatever is behind the menu-bar window.
+    @Test(arguments: [false, true])
+    func textOnThePopoverBackdrop(dark: Bool) {
+        let back = Palette.popoverBackdrop(dark: dark)
+        let surface = (dark ? RGB(hex: 0x1E1E1E) : .white).over(back, alpha: 0.88)
+        for bg in [back, surface] {
+            #expect(RGB.contrast(Palette.muted(dark: dark, increasedContrast: false), bg) >= 4.5, "muted, dark \(dark)")
+            for (name, c) in Palette.allTokens {
+                #expect(RGB.contrast(Palette.ink(c, dark: dark), bg) >= 4.5, "\(name) ink, dark \(dark)")
+            }
+        }
+    }
+
     /// The hero's wash: secondary text sits on the state colour at its strongest wash.
     @Test(arguments: [false, true])
     func mutedTextOnTheHeroWash(dark: Bool) {

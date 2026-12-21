@@ -175,6 +175,8 @@ struct PopoverView: View {
         }
         .padding(Space.l)
         .frame(width: 348)
+        // Opaque, so the glass can't take on a light page behind it and wash out the text.
+        .background(Theme.backdrop)
         .tint(Theme.plateau)
         .environment(\.plateauSimulated, model.isPureSimulation)
     }
