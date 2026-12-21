@@ -880,6 +880,10 @@ checksum below should hold after a merge; check it anyway.
    back: add `"powerMode": true` and its `verifiedOn` stamp, kickstart, and check `--policy`.
    (Whether `lowpowermode` moved with `powermode` decides whether the two rule sets may ever drive the
    same source. Tell me what you saw.)
+   **Done 2026-12-21 ~14:33 (you):** before: AC powermode 2, battery 0 (no separate `lowpowermode` key
+   on this macOS). `sudo pmset -c powermode 1`: AC read 1, battery stayed 0, System Settings showed Low
+   Power on the power adapter. Set back with `-c powermode 2`: AC 2, battery 0 (read back 14:34).
+   Helper untouched.
 
 ### Results (fakes only)
 571 tests in 98 suites pass (20 more runs of the same test binary: all passed). The app and the helper build with 0 warnings, and the strict-concurrency
