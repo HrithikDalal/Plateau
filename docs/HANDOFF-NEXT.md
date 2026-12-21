@@ -190,6 +190,15 @@ at 16:23:57.** Run from `/var/tmp/plateau-verify-4`, checksum `ed89e31c…`, the
   for the next percent (a notice, no error, no retry, given up after 90 s past the change or 15 min),
   and still puts back a Top up lift macOS hadn't taken yet.
 
+**Rerun 2026-12-21 15:34–15:37 IST: PASS.** Run with the installed helper (checksum `e1313831…`,
+source `4bd0e3b3…`). The check refuses while the helper service runs (two root processes must not change
+the limit at once), so: quit Plateau, `sudo launchctl bootout system/com.plateau.helper`, the check,
+then `sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist`. Raised to 90%:
+macOS took it in 0 s, charging 5384 mA. Restored mid-charge: macOS took 80% at the next percent (81%),
+82 s later; charging stopped. CHLT `50 05 05` → `5a 05 05` → `50 05 00`. An independent 10 s recorder
+agreed (90% at 15:35:03, charging 15:35:13, 80% at 15:36:34, stopped 15:37:34). Afterwards: helper back
+with its policy, record none, limit 80%. Not covered: writing 100% (Top up, calibration).
+
 ### Recovery card (any stage from here on)
 | If… | Do this |
 |---|---|
