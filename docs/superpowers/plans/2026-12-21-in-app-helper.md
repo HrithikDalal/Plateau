@@ -21,7 +21,8 @@
 - The helper protocol, socket permissions, policy-file rules and rollback record stay as they are (spec, Constraints).
 - No new network access, no new dependencies, Command Line Tools build only. Target `arm64-apple-macos14`.
 - No free text reaches the root shell: the app passes only its own script path, a fixed action name, the 64-hex SHA-256 and the fixed flag `--accept-leftovers`.
-- Every password prompt names the action (fixed copy in Task 3).
+- macOS 27 ignores `with prompt`: the dialog is Apple's own ("Allow administrator access for a script started by …?" plus an "Apple could not verify this script" warning). So the app says what it's about to do in its own window before the dialog (`AdminRequest.prompt` is that in-app line), and the source has no `with prompt`.
+- The root command runs with a clean environment: `/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root /bin/zsh -f …`. The spike showed `do shell script` as root inherits the user's PATH (user-writable folders before `/usr/bin`). `plateau-admin.sh` also sets and exports that PATH as its first line.
 - Nothing in tests touches `/Library`, runs `osascript`, `sudo` or `launchctl`. Script tests use `--dry-run`.
 - Screen wording follows `docs/design-language.md`: sentence case, plain verbs, no "the other app".
 - Commits: no Claude attribution of any kind. Commit on `main` in `~/Documents/Skydive/Plateau`; afterwards fast-forward `helper-next` (`git -C ~/Documents/Skydive/Plateau-helper-next merge --ff-only main`).
@@ -49,6 +50,20 @@ Already checked, no password needed: every root check in `Sources/Helper` and `s
   Record: what stdout and stderr show, the effective and real user IDs (expected 0 and 0), PATH, whether the prompt text shows, and how a non-zero exit comes back (expected: osascript exits 1, and stderr names the exit status and the output).
 - [ ] **Step 2: Owner runs it again and presses Cancel.** Record osascript's exit status and stderr. Expected: status 1, and stderr containing `(-128)`.
 - [ ] **Step 3: Write down what was seen** in `docs/HANDOFF-NEXT.md`. If anything differs from the expectations in Tasks 2 and 3 (the exit-line approach, the `-128` match, the uids), change those tasks before starting them.
+
+**Done 2026-12-21. Seen on macOS 27.3:**
+- euid and ruid are both 0.
+- Success: osascript exits 0, and stdout comes back while stderr is dropped.
+- Failure (`exit 3`): osascript exits 1, the stderr is `0:196: execution error: err\n (3)`, and stdout is lost.
+- Cancel: osascript exits 1, and the stderr is `0:196: execution error: User cancelled. (-128)`.
+- The prompt text was not shown. The dialog read "Allow administrator access for a script started by "zsh"?" with "Apple could not verify this script is free of malware…".
+- PATH was the user's full PATH, with `~/.bun/bin`, `~/.local/bin` and `/opt/homebrew/bin` before `/usr/bin`.
+
+Plan changes from this:
+- The clean environment (Global Constraints).
+- No `with prompt`.
+- The exit-line approach is confirmed, because stdout is lost on a non-zero exit.
+- The README shows the dialog and explains the warning.
 
 ---
 
@@ -127,7 +142,7 @@ extension BuildInfo {
 - [ ] **Step 2: Run it to see it fail.** Run: `zsh -f scripts/test-admin.sh`. Expected: it fails at the first case, because the placeholder exits 2 with no output.
 
 - [ ] **Step 3: Write `plateau-admin.sh`.**
-  - Start with `#!/bin/zsh -f`, `set -u` and `exec 2>&1`. Put the usage in a header comment.
+  - Start with `#!/bin/zsh -f`, then `PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH`, `set -u` and `exec 2>&1`. Put the usage in a header comment.
   - `HERE=${0:A:h}`.
   - Validate arguments exactly as in Interfaces. The checksum matches `^[0-9a-f]{64}$`.
   - Run the wrapped script with `/bin/zsh -f` (never by its exec bit, so a quarantine flag or a missing `x` doesn't matter), and capture its status.
@@ -190,13 +205,14 @@ extension BuildInfo {
 
 - [ ] **Step 1: Write the failing tests** in `AdminPromptTests.swift`:
   - `shellQuotingSurvivesSpacesAndQuotes`: `shellQuoted("/Volumes/My Disk/it's \"x\"\\y/Plateau.app")` equals `'/Volumes/My Disk/it'\''s "x"\y/Plateau.app'`.
-  - `sourceIsOneFixedCommand`: for path `/A B/plateau-admin.sh`, request `AdminRequest(arguments: ["install", "ab…"(64)], prompt: "Plateau wants to \"x\"")`. The source equals:
-    `do shell script "/bin/zsh -f '/A B/plateau-admin.sh' 'install' 'ab…'" with prompt "Plateau wants to \"x\"" with administrator privileges without altering line endings`
+  - `sourceIsOneFixedCommand`: for path `/A "B"/plateau-admin.sh`, request `AdminRequest(arguments: ["install", "ab…"(64)], prompt: "anything")`. The source equals:
+    `do shell script "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root /bin/zsh -f '/A \"B\"/plateau-admin.sh' 'install' 'ab…'" with administrator privileges without altering line endings`
+    The prompt isn't part of the source.
     Inside the AppleScript string literal, `\` becomes `\\` and `"` becomes `\"`, after shell quoting.
   - `parseFinished`: status 0, stdout `"line one\nline two\nplateau-admin-exit: 3\n"`, so the outcome is `.finished(status: 3, output: "line one\nline two")`.
-  - `parseCancelled`: status 1, stderr `"0:120: execution error: User canceled. (-128)"`, so the outcome is `.cancelled`. A second case uses stderr `"0:120: execution error: Benutzer hat abgebrochen. (-128)"` and must also give `.cancelled`. Match the `(-128)` error number only, never the English words, because macOS translates them.
+  - `parseCancelled`: status 1, stderr `"0:196: execution error: User cancelled. (-128)"` (as seen in the spike), so the outcome is `.cancelled`. A second case uses stderr `"0:120: execution error: Benutzer hat abgebrochen. (-128)"` and must also give `.cancelled`. Match the `(-128)` error number only, never the English words, because macOS translates them.
   - `parseMissingExitLine`: status 0 and stdout without the exit line, so the outcome is `.couldNotRun` with text containing "didn't finish".
-  - `parseOtherError`: status 1 with other stderr, so the outcome is `.couldNotRun(<that stderr, trimmed>)`.
+  - `parseOtherError`: status 1, stderr `"0:196: execution error: err\n (3)"` (as seen in the spike), so the outcome is `.couldNotRun(<that stderr, trimmed>)`. plateau-admin.sh never exits non-zero, so this only happens when the script didn't run.
   - `runnerUnavailableReasons`:
     - `helperFolder: nil` gives "This copy of Plateau doesn't carry its helper. Use the app from the release zip or from make app."
     - A temporary folder that's missing any of the five files gives the same text.
@@ -254,7 +270,7 @@ extension BuildInfo {
   - `stopped` when not connected and `helperFilesInstalled()` is true.
   - `notInstalled` otherwise.
   - The real `helperFilesInstalled` checks for `/Library/LaunchDaemons/com.plateau.helper.plist`. The real `adminRunner` is `OsascriptAdminRunner(helperFolder: Bundle.main.resourceURL?.appendingPathComponent("Helper"), compiledSHA256: BuildInfo.helperSHA256)`, made only in `.normal` launch mode with nil hooks. Follow the `loginItem` pattern at AppModel.swift:1283.
-- Requests and prompts (exact copy):
+- Requests and the in-app line shown before macOS's password dialog (exact copy; `prompt` is shown by the Helper section while the action waits, not passed to macOS):
 
   | Action | Arguments | Prompt |
   |---|---|---|
@@ -334,7 +350,7 @@ extension BuildInfo {
     - unused: today's "Not used by the simulator"
   - One primary button for each state: notInstalled gets **Install helper**, differentCode gets **Update helper**, stopped gets **Start helper**. Running gets **Remove helper** as a secondary button. Stopped also shows **Remove helper** as a secondary button.
   - The button is disabled with `helperActionBlocker` shown as a caption below it.
-  - While an action runs, the button area shows a small progress indicator and "Waiting for your password, then working… This can take up to a minute."
+  - While an action runs, the button area shows a small progress indicator, the action's `prompt` line, and "macOS asks for your password next. Its dialog warns that Apple couldn't check the script: that's expected for an app shared without an Apple Developer ID. This can take up to a minute."
   - **Remove helper** first asks with a confirmation dialog: title "Remove Plateau's helper?", message "Plateau undoes every hardware change, then removes the helper and its settings for charge control. Your Plateau settings and history stay.", buttons **Remove** (destructive) and **Cancel**.
 
 - [ ] **Step 2: Show the result.** Under the button, `helperActionResult.text`, in the warning style when `isProblem` is true. Then one button for each offer:
@@ -361,7 +377,7 @@ extension BuildInfo {
 - Modify: `Resources/Info.plist` (0.2.0, build 3)
 
 - [ ] **Step 1: README.**
-  - Installing becomes: open Hardware & Safety, click **Install helper**, enter your password in macOS's prompt.
+  - Installing becomes: open Hardware & Safety, click **Install helper**, enter your password in macOS's prompt. Show that dialog (screenshot, taken in Task 7) and explain its "Apple could not verify this script" warning: Plateau isn't signed with a paid Apple Developer ID, the script is `Plateau.app/Contents/Resources/Helper/plateau-admin.sh`, and anyone can read it.
   - Updating becomes: after replacing the app, click **Update helper** when the page offers it.
   - Removing becomes the **Remove helper** button. The `--user-data` Terminal command stays, for those who also want their settings gone.
   - Switching features on stays the Terminal steps for now. Say plainly that a later version moves that into the app.
