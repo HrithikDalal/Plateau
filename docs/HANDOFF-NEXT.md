@@ -865,14 +865,15 @@ works. So either build and run the app from this worktree while trying the branc
 build both from the merged commit. Main doesn't change `Sources/Core`, `Hardware` or `Helper`, so the
 checksum below should hold after a merge; check it anyway.
 
-1. **Reinstall the helper from this branch (every switch off).**
+1. **Reinstall the helper from this branch.** (Pins updated 2026-12-21 for the log and record fixes after 6c;
+   the run below was with `e1313831…`, source `4bd0e3b3…`. A reinstall keeps the policy file.)
    ```sh
    cd ~/Documents/Skydive/Plateau-helper-next
    git status --short                         # must print nothing
    make all
-   shasum -a 256 build/com.plateau.helper     # expect e13138317c0476b4e9c9a800d6665158913317639589b1b35e4b31753245ad58
-   build/com.plateau.helper --version         # expect helper source 4bd0e3b32d041e968c041caa7a3e33af9628a1c5, protocol 3
-   sudo scripts/install-helper.sh e13138317c0476b4e9c9a800d6665158913317639589b1b35e4b31753245ad58
+   shasum -a 256 build/com.plateau.helper     # expect 90d82dd3930ba6aae8a44b891bbaac500958d4a31b3e4f362ed9105aefefd2fd
+   build/com.plateau.helper --version         # expect helper source 628dc8c40f3098ddba2ade016648c900f2b8bfcf, protocol 3
+   sudo scripts/install-helper.sh 90d82dd3930ba6aae8a44b891bbaac500958d4a31b3e4f362ed9105aefefd2fd
    ```
    Then run the same checks as step 4 above: socket `root:admin` 0660; `--policy` "No policy file";
    start-up lines only in the log; `--record` none. Open `build/Plateau.app` **from this worktree**:
