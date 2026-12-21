@@ -599,6 +599,15 @@ final class SMCController {
             undoOwnWrite(back: before, wasRecorded: wasRecorded, previousWritten: previousWritten)
             throw error
         }
+        // Back to exactly what macOS had before Plateau's first change: nothing is left to put back, so
+        // the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
+        if state.macOSLimitOriginal == want {
+            try? mutate { s in
+                s.dirty.remove(.macOSLimit)
+                s.macOSLimitOriginal = nil
+                s.macOSLimitWritten = nil
+            }
+        }
     }
 
     /// Puts back what the preferences held just before a failed `setMacOSLimit`, and the record with it.

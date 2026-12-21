@@ -24,6 +24,10 @@ final class HelperService {
     private var repeats = RepeatLimiter()
     /// A fallback that keeps failing would otherwise log every 15 s watchdog tick, and the log isn't rotated.
     private func log(_ s: String) { if let line = repeats.admit(s, now: clock()) { sink(line) } }
+    /// A setting the app asked for and the helper made: always written, never held back as a repeat.
+    /// Stepping 85, 90, 95, 90, 85 must log all five, so the log's last value is the real one (seen on
+    /// 2026-12-21: the limiter held back the last two and the log ended at 95%).
+    private func logChange(_ s: String) { sink(s) }
     /// Names another program that may be controlling charging (the other app's app), or nil. While it names
     /// one, the helper changes nothing but defaults: two controllers would fight over the same keys.
     private let otherController: () -> String?
@@ -157,7 +161,7 @@ final class HelperService {
             if let other = otherController() { return reply(ok: false, error: "Not changed while \(other)") }
             do {
                 try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
-                log("macOS charge limit set to \(percent)%")
+                logChange("macOS charge limit set to \(percent)%")
                 return reply()
             } catch HelperError.changedElsewhere {
                 log("macOS charge limit changed elsewhere; not set to \(percent)%")
@@ -256,7 +260,7 @@ final class HelperService {
     /// The reply to an Energy Mode run; each change made is logged (a root change of a system setting).
     func energyModeReply(_ mode: EnergyMode, _ scope: PowerSourceScope, _ outcome: Result<Int32, Error>) -> HelperResponse {
         switch outcome {
-        case .success(0): log("Energy Mode set to \(mode.title) for the \(scope.rawValue)")
+        case .success(0): logChange("Energy Mode set to \(mode.title) for the \(scope.rawValue)")
         case .success(let status): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) exited \(status)")
         case .failure(let e): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) failed: \(e)")
         }

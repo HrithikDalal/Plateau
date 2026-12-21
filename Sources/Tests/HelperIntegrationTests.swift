@@ -865,6 +865,37 @@ struct AppHelperWiringTests {
         #expect(mac.chargerOff, "resumed at the full wake")
     }
 
+    /// Seen on 2026-12-21: stepping the limit 85, 90, 95, 90, 85 within a minute logged only the first
+    /// three, so the log ended at 95% while macOS held 85%. Every change is logged, in order.
+    @Test func everyMacOSLimitChangeIsLoggedInOrder() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let logs = LogBox()
+        let service = HelperService(controller: makeController(FakeSMC.thisMac(), policy: WritePolicy(macOSChargeLimit: true),
+                                                               level: BatteryLevel(), dir: tempDir(), macOSLimit: prefs),
+                                    now: t0, setLowPowerMode: { _, _ in 1 }, log: { logs.lines.append($0) })
+        var now = t0
+        for v in [85, 90, 95, 90, 85] {
+            now += 10
+            #expect(service.process(HelperRequest(command: .setMacOSLimit, macOSLimit: v), now: now).ok)
+        }
+        #expect(prefs.values.limit == 85)
+        let set = logs.lines.filter { $0.hasPrefix("macOS charge limit set to") }
+        #expect(set == [85, 90, 95, 90, 85].map { "macOS charge limit set to \($0)%" }, "\(set)")
+    }
+
+    /// Seen on 2026-12-21: 85% and back to the original 80% left "outstanding changes: macoslimit".
+    @Test func settingTheOriginalLimitAgainClearsTheRecord() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = makeController(FakeSMC.thisMac(), policy: WritePolicy(macOSChargeLimit: true),
+                                 level: BatteryLevel(), dir: tempDir(), macOSLimit: prefs)
+        try? ctl.setMacOSLimit(85)
+        #expect(ctl.outstandingChanges == ["macoslimit"])
+        try? ctl.setMacOSLimit(80)
+        #expect(prefs.values.limit == 80)
+        #expect(ctl.outstandingChanges.isEmpty, "\(ctl.outstandingChanges)")
+        #expect(!ctl.macOSLimitChanged)
+    }
+
     @Test func quittingSwitchesTheChargerBackOn() {
         let mac = FakeMac()
         let model = start(mac)
