@@ -85,7 +85,7 @@ HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 # login item is compiled in so the model links, but tests always pass a fake through AppHooks.
 # Every AppModel*.swift file is compiled in by pattern, so a new part of the model is tested without
 # being listed here.
-APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift Sources/App/PaletteExtras.swift
+APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/AdminPrompt.swift Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift Sources/App/PaletteExtras.swift
 
 $(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
 	swiftc -target $(TARGET) -swift-version 5 -parse-as-library -module-name PlateauTests \
