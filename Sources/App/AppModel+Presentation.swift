@@ -29,9 +29,15 @@ extension AppModel {
     /// What the views draw as switched off: the helper's confirmation, except when Plateau has asked for
     /// the charger back and the reading shows it charging the battery. That reading confirms it is on,
     /// whatever the unanswered reply says (code r6 UI M2).
+    /// A reading taken after the charger was asked back that shows it plugged in and the battery not
+    /// draining confirms it too: the usual case, a discharge ending at the limit with the battery resting.
+    /// Only a reading from after the ask: an older one may predate the charger going off (code r7 UI M1).
     var chargerShownOff: Bool {
         guard chargerHeldOff else { return false }
-        if requested.adapterEnabled, let s = snapshot, s.isPluggedIn, s.isCharging || s.amperageMA > 50 { return false }
+        if requested.adapterEnabled, let s = snapshot, s.isPluggedIn {
+            if s.isCharging || s.amperageMA > 50 { return false }
+            if let asked = chargerOnAskedAt, s.timestamp > asked, s.amperageMA > -100 { return false }
+        }
         return true
     }
 

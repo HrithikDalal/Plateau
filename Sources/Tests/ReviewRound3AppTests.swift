@@ -648,3 +648,33 @@ struct ReviewRound6UIMinorTests {
         #expect("Plug in first".lowercasedFirst == "plug in first")
     }
 }
+
+@Suite("Review round 7: UI")
+@MainActor
+struct ReviewRound7UITests {
+    /// M1: a charger asked back on is confirmed by a later reading with the battery resting, not only charging.
+    @Test func aRestingBatteryConfirmsTheChargerAskedBack() {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        _ = model.startDischarge(to: 50)
+        mac.amperageMA = -900                      // draining while the charger is off
+        mac.run(10, model: model)
+        #expect(model.chargerShownOff)
+        mac.amperageMA = 0                         // as the charger comes back, the battery rests
+        mac.replyDelay = 30                        // replies lost; the helper still acts
+        model.stopDischarge()
+        // A reading from before the ask that happens to say "plugged, resting" (a Mac that reports the
+        // cable while the charger is off) confirms nothing.
+        var old = model.snapshot!
+        old.isPluggedIn = true
+        old.amperageMA = 0
+        old.timestamp = (model.chargerOnAskedAt ?? Date()) - 1
+        model.snapshot = old
+        #expect(model.chargerShownOff, "the reading is from before the ask")
+        mac.run(10, model: model)
+        #expect(!mac.chargerOff && model.chargerHeldOff, "back on, unconfirmed by the helper")
+        #expect(!model.chargerShownOff && model.powerFlowChargerOn, "a later reading, plugged and resting, confirms it")
+    }
+}
