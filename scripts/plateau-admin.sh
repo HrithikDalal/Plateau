@@ -4,12 +4,15 @@
 # Contents/Resources/Helper folder, with a clean environment.
 #
 #   plateau-admin.sh [--dry-run] install <sha256>           install or update the helper carried
-#                                                            beside this script (install-helper.sh)
-#   plateau-admin.sh [--dry-run] remove [--accept-leftovers] remove the helper (uninstall-helper.sh)
+#                                                            beside this script (install-helper.sh),
+#                                                            recording consent to the setup checks
+#   plateau-admin.sh [--dry-run] remove [--accept-leftovers] [--forget]
+#                                                            remove the helper (uninstall-helper.sh);
+#                                                            --forget also removes the checks' results
 #   plateau-admin.sh [--dry-run] start                       start an installed helper that's stopped
 #
 # Nothing else is accepted: the app passes only a fixed action, the 64-hex checksum it was built
-# with, and the fixed flag --accept-leftovers. --dry-run prints what would run and needs no root.
+# with, and the fixed flags --accept-leftovers and --forget. --dry-run prints what would run and needs no root.
 #
 # Output: everything the action prints (errors included), then a last line "plateau-admin-exit: N",
 # where N is the action's exit status (2 for a usage error). The script itself always exits 0,
@@ -26,7 +29,7 @@ SOCK=/var/run/com.plateau.helper.sock
 
 finish() { print -r -- "plateau-admin-exit: $1"; exit 0; }
 usage() {
-  print -r -- "Usage: plateau-admin.sh [--dry-run] install <sha256> | remove [--accept-leftovers] | start"
+  print -r -- "Usage: plateau-admin.sh [--dry-run] install <sha256> | remove [--accept-leftovers] [--forget] | start"
   finish 2
 }
 
@@ -39,11 +42,19 @@ typeset -a CMD
 case $ACTION in
   install)
     (( $# == 1 )) && [[ $1 =~ '^[0-9a-f]{64}$' ]] || usage
-    CMD=(/bin/zsh -f "$HERE/install-helper.sh" --yes --from "$HERE" "$1") ;;
+    CMD=(/bin/zsh -f "$HERE/install-helper.sh" --yes --consent --from "$HERE" "$1") ;;
   remove)
-    if (( $# == 0 )); then CMD=(/bin/zsh -f "$HERE/uninstall-helper.sh")
-    elif (( $# == 1 )) && [[ $1 == --accept-leftovers ]]; then CMD=(/bin/zsh -f "$HERE/uninstall-helper.sh" --accept-leftovers)
-    else usage; fi ;;
+    LEFTOVERS=0 FORGET=0
+    for arg in "$@"; do
+      case $arg in
+        --accept-leftovers) (( LEFTOVERS )) && usage; LEFTOVERS=1 ;;
+        --forget) (( FORGET )) && usage; FORGET=1 ;;
+        *) usage ;;
+      esac
+    done
+    CMD=(/bin/zsh -f "$HERE/uninstall-helper.sh")
+    (( LEFTOVERS )) && CMD+=(--accept-leftovers)
+    (( FORGET )) && CMD+=(--forget) ;;
   start)
     (( $# == 0 )) || usage
     CMD=(launchctl bootstrap system "$PLIST") ;;

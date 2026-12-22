@@ -4,30 +4,36 @@
 #   make helper && shasum -a 256 build/com.plateau.helper     # as yourself: note the checksum
 #   sudo scripts/install-helper.sh <that checksum>
 #
-# Options (the app's Hardware & Safety page uses both, through plateau-admin.sh):
+# Options (the app's Hardware & Safety page uses all three, through plateau-admin.sh):
 #   --yes          don't ask "Continue?" (everything else is printed as usual)
+#   --consent      record the person's agreement to the setup checks (setup-consent.json): the helper
+#                  then checks each feature on this Mac when the app asks, and switches on what passes
 #   --from <dir>   install the helper and launchd file from <dir> (the app bundle's
 #                  Contents/Resources/Helper) instead of build/ and scripts/
 #
 # Installing the helper does NOT enable any hardware write: with no policy file it refuses every
-# write. Enabling a mechanism is a separate, deliberate step (docs/SAFETY.md).
+# write. A feature is switched on only by a pass of its check on this Mac, which the helper runs at the
+# app's request and only with --consent (docs/SAFETY.md).
 #
 # Changes made (all reverted by uninstall-helper.sh):
 #   /Library/PrivilegedHelperTools/com.plateau.helper   (root:wheel 755)
 #   /Library/LaunchDaemons/com.plateau.helper.plist     (root:wheel 644)
 #   /Library/Application Support/Plateau/               (root:wheel 755; state file written on first change)
+#   /Library/Application Support/Plateau/setup-consent.json  (root:wheel 644, with --consent; kept on
+#                                                        removal unless uninstall-helper.sh --forget)
 #   /var/run/com.plateau.helper.sock                     (created by the daemon, root:admin 660)
 #   /var/log/com.plateau.helper.log
 set -euo pipefail
 
 usage() {
-  echo "Usage: sudo scripts/install-helper.sh [--yes] [--from <dir>] <sha256 of the helper>"
+  echo "Usage: sudo scripts/install-helper.sh [--yes] [--consent] [--from <dir>] <sha256 of the helper>"
   exit 1
 }
-YES=0 FROM=""
+YES=0 CONSENT=0 FROM=""
 while (( $# > 0 )); do
   case $1 in
     --yes) YES=1; shift ;;
+    --consent) CONSENT=1; shift ;;
     --from) (( $# >= 2 )) && [[ -n $2 && $2 != --* ]] || usage; FROM=$2; shift 2 ;;
     --*) usage ;;
     *) break ;;
@@ -55,6 +61,9 @@ PLIST=/Library/LaunchDaemons/com.plateau.helper.plist
 SUPPORT="/Library/Application Support/Plateau"
 SOCK=/var/run/com.plateau.helper.sock
 POLICY="$SUPPORT/helper-policy.json"
+CONSENT_FILE="$SUPPORT/setup-consent.json"
+# What --consent agrees to: fixed here, never taken from the app.
+CONSENT_FEATURES=(powerMetrics powerMode adapterControl macOSChargeLimit magsafeLED)
 
 [[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo scripts/install-helper.sh <checksum>"; exit 1; }
 EXPECT=${1:-}
@@ -141,6 +150,13 @@ xattr -c "$DEST"
 install -o root -g wheel -m 644 "$STAGE/plist" "$PLIST"
 install -d -o root -g wheel -m 755 "$SUPPORT"
 chown root:wheel "$SUPPORT"; chmod 755 "$SUPPORT"   # also when it already existed (e.g. from a check)
+if (( CONSENT )); then
+  TMP_CONSENT=$(mktemp "$SUPPORT/.setup-consent.XXXXXX")
+  print -r -- "{\"features\":[\"${(j:",":)CONSENT_FEATURES}\"]}" > "$TMP_CONSENT"
+  chown root:wheel "$TMP_CONSENT"; chmod 644 "$TMP_CONSENT"
+  mv -f "$TMP_CONSENT" "$CONSENT_FILE"
+  echo "Recorded your agreement to the setup checks ($CONSENT_FILE): ${CONSENT_FEATURES[*]}"
+fi
 
 # What's installed is what was checked.
 if [[ $(shasum -a 256 "$DEST" | awk '{print $1}') != "$SUM" ]] || ! cmp -s "$STAGE/plist" "$PLIST"; then

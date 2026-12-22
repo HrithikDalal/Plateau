@@ -67,7 +67,7 @@ final class HelperSetupTests {
 
     @Test func requestsAreFixed() {
         #expect(AppModel.adminRequest(for: .install) == AdminRequest(arguments: ["install", sha],
-            prompt: "Plateau wants to install its helper. It changes charging only for features you switch on."))
+            prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass."))
         #expect(AppModel.adminRequest(for: .update) == AdminRequest(arguments: ["install", sha],
             prompt: "Plateau wants to update its helper to the version this app carries."))
         #expect(AppModel.adminRequest(for: .start) == AdminRequest(arguments: ["start"],
@@ -119,6 +119,24 @@ final class HelperSetupTests {
                                                                isProblem: false, offers: [], offersIssueLink: false, details: nil))
         #expect(mac.sent.count == sentBefore, "no refresh after a cancel")
         #expect(model.helperActionRunning == nil)
+    }
+
+    @Test func installPromptSaysItChecks() {
+        #expect(AppModel.adminRequest(for: .install).prompt == "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
+    }
+
+    @Test func removeAndForgetPassesTheFlag() {
+        #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: false, forget: true)).arguments == ["remove", "--forget"])
+        #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: true, forget: true)).arguments == ["remove", "--accept-leftovers", "--forget"])
+        #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: false, forget: true)).prompt.contains("forget"))
+    }
+
+    @Test func aRefusedRemoveAndForgetKeepsForgetting() {
+        let runner = FakeAdminRunner()
+        let (_, model) = start(runner)
+        model.performHelperAction(.remove(acceptLeftovers: false, forget: true))
+        runner.answer(.finished(status: 3, output: "Rollback incomplete."))
+        #expect(model.helperActionResult?.offers == [.remove(acceptLeftovers: true, forget: true), .start])
     }
 
     @Test func refusedRemovalOffersStartAndRemoveAnyway() {

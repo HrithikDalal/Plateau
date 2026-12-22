@@ -29,7 +29,9 @@ enum HelperSetupState: Equatable {
 /// One root action the Helper section can run, each through macOS's password prompt.
 enum HelperAction: Equatable {
     case install, update, start
-    case remove(acceptLeftovers: Bool)
+    /// `forget`: also remove the checks' results, the policy they wrote and the agreement to them
+    /// (otherwise they're kept, so installing again switches the same features back on).
+    case remove(acceptLeftovers: Bool, forget: Bool = false)
 }
 
 /// What the last helper action came to, in words, with the follow-ups it offers.
@@ -71,18 +73,20 @@ extension AppModel {
         switch action {
         case .install:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to install its helper. It changes charging only for features you switch on.")
+                                prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
         case .update:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
                                 prompt: "Plateau wants to update its helper to the version this app carries.")
         case .start:
             return AdminRequest(arguments: ["start"], prompt: "Plateau wants to start its helper again.")
-        case .remove(acceptLeftovers: false):
-            return AdminRequest(arguments: ["remove"],
-                                prompt: "Plateau wants to remove its helper. It undoes every hardware change first.")
-        case .remove(acceptLeftovers: true):
-            return AdminRequest(arguments: ["remove", "--accept-leftovers"],
-                                prompt: "Plateau wants to remove its helper and leave macOS's Charge Limit or the MagSafe light as they are now.")
+        case .remove(let leftovers, let forget):
+            var arguments = ["remove"]
+            if leftovers { arguments.append("--accept-leftovers") }
+            if forget { arguments.append("--forget") }
+            let what = forget ? "remove its helper and forget which features passed their checks" : "remove its helper"
+            return AdminRequest(arguments: arguments,
+                                prompt: leftovers ? "Plateau wants to \(what) and leave macOS's Charge Limit or the MagSafe light as they are now."
+                                                  : "Plateau wants to \(what). It undoes every hardware change first.")
         }
     }
 
@@ -131,13 +135,14 @@ extension AppModel {
             case .install: text = "Helper installed and running. Charge control stays off until you switch features on."
             case .update: text = "Helper updated and running."
             case .start: text = "Helper running again."
-            case .remove: text = "Helper removed. Every hardware change was undone first."
+            case .remove(_, forget: false): text = "Helper removed. Every hardware change was undone first."
+            case .remove(_, forget: true): text = "Helper removed and its checks forgotten. Every hardware change was undone first."
             }
             return HelperActionResult(text: text, isProblem: false, offers: [], offersIssueLink: false)
-        case .finished(status: 3, let output) where action == .remove(acceptLeftovers: false):
+        case .finished(status: 3, let output) where action == .remove(acceptLeftovers: false, forget: action.forgets):
             return HelperActionResult(
                 text: "The helper wasn't removed: macOS's Charge Limit or the MagSafe light couldn't be put back. Check System Settings → Battery → Charging.",
-                isProblem: true, offers: [.remove(acceptLeftovers: true), .start], offersIssueLink: false, details: output)
+                isProblem: true, offers: [.remove(acceptLeftovers: true, forget: action.forgets), .start], offersIssueLink: false, details: output)
         case .finished(status: 4, let output) where action.isRemove:
             return HelperActionResult(
                 text: "The helper wasn't removed: the charger key reads \"off\" but Plateau recorded no change. Plateau won't override this.",
@@ -167,4 +172,5 @@ extension AppModel {
 
 extension HelperAction {
     var isRemove: Bool { if case .remove = self { return true } else { return false } }
+    var forgets: Bool { if case .remove(_, true) = self { return true } else { return false } }
 }

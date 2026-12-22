@@ -1,7 +1,10 @@
 #!/bin/zsh -f
 # Removes Plateau's root helper after rolling back any hardware change it made.
 #
-#   sudo scripts/uninstall-helper.sh                     remove helper, policy and state; keep the logs
+#   sudo scripts/uninstall-helper.sh                     remove helper and state; keep the logs, the policy,
+#                                                        the agreement to the setup checks and their results,
+#                                                        so installing again switches the same features back on
+#   sudo scripts/uninstall-helper.sh --forget            also remove the policy, the agreement and the results
 #   sudo scripts/uninstall-helper.sh --purge-logs        also remove the logs (daemon log, verify-*.log)
 #   sudo scripts/uninstall-helper.sh --user-data         also remove the app's settings and history
 #                                                        for the user who invoked sudo
@@ -25,13 +28,14 @@ LABEL=com.plateau.helper
 HELPER=/Library/PrivilegedHelperTools/com.plateau.helper
 SUPPORT="/Library/Application Support/Plateau"
 LOG=/var/log/com.plateau.helper.log
-PURGE_LOGS=0 USER_DATA=0 LEFTOVERS=0 CHARGER_WARNING=0
+PURGE_LOGS=0 USER_DATA=0 LEFTOVERS=0 CHARGER_WARNING=0 FORGET=0
 for arg in "$@"; do
   case $arg in
     --purge-logs) PURGE_LOGS=1 ;;
     --user-data) USER_DATA=1 ;;
     --accept-leftovers) LEFTOVERS=1 ;;
     --accept-charger-warning) CHARGER_WARNING=1 ;;
+    --forget) FORGET=1 ;;
     *) echo "Unknown option: $arg"; exit 2 ;;
   esac
 done
@@ -84,31 +88,46 @@ fi
 
 # 3. Remove what install-helper.sh created. Logs are evidence: kept unless asked.
 rm -f "$HELPER" /Library/LaunchDaemons/com.plateau.helper.plist /var/run/com.plateau.helper.sock
-rm -f "$SUPPORT/helper-policy.json" "$SUPPORT/helper-state.json" "$SUPPORT/helper-state.json.lock" \
+rm -f "$SUPPORT/helper-state.json" "$SUPPORT/helper-state.json.lock" \
       "$SUPPORT/helper-state.json.corrupt" "$SUPPORT/helper-running.lock" "$SUPPORT"/helper-state.json.tmp-*(N)
+# The checks' results, the policy they wrote and the agreement stay unless --forget, so installing again
+# switches the same features back on without checking them again.
+if (( FORGET )); then
+  rm -f "$SUPPORT/helper-policy.json" "$SUPPORT"/helper-policy.json.tmp-*(N) "$SUPPORT/setup-consent.json"
+  rm -rf -- "$SUPPORT/checks"
+fi
 if (( PURGE_LOGS )); then
   rm -f "$SUPPORT"/verify-*.log(N) "$LOG"   # (N): no error when there are none
 else
   [[ -e $LOG ]] && echo "Kept: $LOG (--purge-logs removes it)."
 fi
-rmdir "$SUPPORT" 2>/dev/null || echo "Kept: $SUPPORT (verification logs; --purge-logs removes them)."
-echo "Helper, policy and state removed."
+rmdir "$SUPPORT" 2>/dev/null || (( ! FORGET )) || echo "Kept: $SUPPORT (verification logs; --purge-logs removes them)."
+echo "Helper and state removed."
 for copy in /var/tmp/plateau-verify*(N); do echo "Not removed (test copy): $copy"; done
 
-if (( USER_DATA )); then
+remove_user_data() {
   if [[ -z ${SUDO_USER:-} || $SUDO_USER == root ]]; then
     echo "--user-data: run this script with sudo from your own account; app data was not touched."
-    exit 0
+    return
   fi
   # The whole value after "NFSHomeDirectory: " (a home folder may contain spaces).
   USER_HOME=$(dscl . -read /Users/"$SUDO_USER" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
   if [[ -z $USER_HOME || $USER_HOME != /* || ! -d $USER_HOME ]]; then
     echo "--user-data: couldn't find $SUDO_USER's home folder; app data was not touched."
-    exit 0
+    return
   fi
   # As the user, not as root: only what they could delete themselves.
   sudo -u "$SUDO_USER" defaults delete com.plateau.app 2>/dev/null
   sudo -u "$SUDO_USER" defaults delete com.plateau.app.simulation 2>/dev/null
   sudo -u "$SUDO_USER" rm -rf -- "$USER_HOME/Library/Application Support/Plateau"
   echo "App settings and history removed for $SUDO_USER."
+}
+(( USER_DATA )) && remove_user_data
+
+# The last line says what was kept.
+if (( FORGET )); then
+  echo "Removed your checks' results and your agreement to them: installing again checks every feature from the start."
+else
+  echo "Kept your checks' results, so installing again switches the same features back on."
 fi
+exit 0

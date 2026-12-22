@@ -39,19 +39,29 @@ struct HelperSetupControls: View {
                 if let result, running == nil { resultView(result) }
             }
         }
-        .alert(confirmRemove == .remove(acceptLeftovers: true) ? "Remove Plateau's helper anyway?" : "Remove Plateau's helper?",
+        .alert(confirmingAnyway ? "Remove Plateau's helper anyway?" : "Remove Plateau's helper?",
                isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
             Button("Remove", role: .destructive) {
                 if let action = confirmRemove { perform(action) }
                 confirmRemove = nil
             }
+            if confirmRemove?.forgets == false {
+                Button("Remove and forget the checks", role: .destructive) {
+                    perform(.remove(acceptLeftovers: confirmingAnyway, forget: true))
+                    confirmRemove = nil
+                }
+            }
             Button("Cancel", role: .cancel) { confirmRemove = nil }
         } message: {
-            Text(confirmRemove == .remove(acceptLeftovers: true)
-                 ? "Plateau undoes every hardware change it can, then removes the helper and its settings for charge control. macOS's Charge Limit or the MagSafe light stays as it is now. Your Plateau settings and history stay."
-                 : "Plateau undoes every hardware change first, then removes the helper and its settings for charge control. Your Plateau settings and history stay.")
+            Text((confirmingAnyway
+                 ? "Plateau undoes every hardware change it can, then removes the helper. macOS's Charge Limit or the MagSafe light stays as it is now. "
+                 : "Plateau undoes every hardware change first, then removes the helper. ")
+                 + "Your Plateau settings and history stay, and so do your checks' results, so installing again switches the same features back on. Remove and forget the checks to start over.")
         }
     }
+
+    /// The confirmation is for removing although macOS's limit or the light couldn't be put back.
+    private var confirmingAnyway: Bool { if case .remove(true, _)? = confirmRemove { return true } else { return false } }
 
     private var statusLine: String {
         switch state {
@@ -122,8 +132,8 @@ struct HelperSetupControls: View {
                         case .start:
                             Button("Start the helper again") { perform(.start) }.plateauButton(.secondary)
                                 .disabled(startBlocker != nil)
-                        case .remove(acceptLeftovers: true):
-                            Button("Remove anyway") { confirmRemove = .remove(acceptLeftovers: true) }.plateauButton(.secondary)
+                        case .remove(acceptLeftovers: true, _):
+                            Button("Remove anyway") { confirmRemove = offer }.plateauButton(.secondary)
                                 .disabled(blocker != nil)
                         default:
                             EmptyView()

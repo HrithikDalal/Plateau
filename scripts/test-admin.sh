@@ -35,9 +35,12 @@ expect() {
   (( PASSED++ ))
 }
 
-expect "install" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/install-helper.sh --yes --from $DIR $SHA" -- install $SHA
+expect "install" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/install-helper.sh --yes --consent --from $DIR $SHA" -- install $SHA
 expect "remove" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/uninstall-helper.sh" -- remove
 expect "remove --accept-leftovers" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/uninstall-helper.sh --accept-leftovers" -- remove --accept-leftovers
+expect "remove --forget" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/uninstall-helper.sh --forget" -- remove --forget
+expect "remove --accept-leftovers --forget" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/uninstall-helper.sh --accept-leftovers --forget" -- remove --accept-leftovers --forget
+expect "remove --forget --accept-leftovers" "plateau-admin-exit: 0" "would run: /bin/zsh -f $DIR/uninstall-helper.sh --accept-leftovers --forget" -- remove --forget --accept-leftovers
 expect "start" "plateau-admin-exit: 0" "would run: launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist" -- start
 
 expect "install without a checksum" "plateau-admin-exit: 2" "" -- install
@@ -47,6 +50,9 @@ expect "install with shell text" "plateau-admin-exit: 2" "" -- install 'abc;rm -
 expect "install with an extra argument" "plateau-admin-exit: 2" "" -- install $SHA extra
 expect "remove --purge-logs" "plateau-admin-exit: 2" "" -- remove --purge-logs
 expect "remove --user-data" "plateau-admin-exit: 2" "" -- remove --user-data
+expect "remove --bogus" "plateau-admin-exit: 2" "" -- remove --bogus
+expect "remove --forget twice" "plateau-admin-exit: 2" "" -- remove --forget --forget
+expect "remove with three flags" "plateau-admin-exit: 2" "" -- remove --accept-leftovers --forget --forget
 expect "start extra" "plateau-admin-exit: 2" "" -- start extra
 expect "unknown action" "plateau-admin-exit: 2" "" -- frobnicate
 expect "no action" "plateau-admin-exit: 2" "" --
@@ -58,7 +64,7 @@ out=$(/bin/zsh -f "$ADMIN" start 2>&1); st=$?
 (( PASSED++ ))
 
 # install-helper.sh checks its options before the root check.
-for bad in "--from" "--bogus $SHA" "--yes --from"; do
+for bad in "--from" "--bogus $SHA" "--yes --from" "--consent --from"; do
   out=$(/bin/zsh -f "$DIR/install-helper.sh" ${=bad} 2>&1); st=$?
   (( st == 1 )) && [[ $out == *"Usage"* ]] || fail "install-helper.sh $bad: usage and exit 1" "$out"
   (( PASSED++ ))
