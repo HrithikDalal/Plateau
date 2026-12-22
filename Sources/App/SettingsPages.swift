@@ -82,12 +82,12 @@ struct SettingsPage: View {
                                              set: { model.sleepControl.keepDisplayOn = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
-                if model.feature("Prevent sleep until limit")?.hidden != true {
+                if model.feature(.preventSleepUntilLimit)?.hidden != true {
                     Hairline()
                     // Lives here with Keep awake: the same kind of power assertion, held only while charging.
                     SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
-                               feature: model.feature("Prevent sleep until limit")) {
-                        Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
+                               feature: model.feature(.preventSleepUntilLimit)) {
+                        Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: .preventSleepUntilLimit) },
                                                                            set: { model.settings.preventSleepUntilLimit = $0 }))
                             .labelsHidden().toggleStyle(.switch)
                     }
@@ -96,7 +96,7 @@ struct SettingsPage: View {
 
             PageSection(title: "Low Power Mode") {
                 SettingRow(title: "Low Power Mode now", detail: "For the power source in use. Shows the current state; changing it from Plateau has to be allowed first.",
-                           feature: model.feature("Low Power Mode toggle")) {
+                           feature: model.feature(.lowPowerMode)) {
                     Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
                         .labelsHidden().toggleStyle(.switch)
                         .disabled(model.readingLost)   // no reading: neither its state nor the source is known
@@ -135,7 +135,7 @@ struct SettingsPage: View {
                 }
                 Hairline()
                 SettingRow(title: "Switch High Power Mode automatically", detail: highPowerDetail,
-                           feature: model.simulation ? nil : model.feature("High Power Mode rules")) {
+                           feature: model.simulation ? nil : model.feature(.highPowerRules)) {
                     Toggle("Switch High Power Mode automatically",
                            isOn: Binding(get: { model.energyModeRules.enabled && model.canSwitchEnergyMode },
                                          set: { model.energyModeRules.enabled = $0 }))

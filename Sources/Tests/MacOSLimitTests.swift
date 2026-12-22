@@ -886,7 +886,7 @@ struct MacOSLimitAppWiringTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         prefs.powerAgentFollows = false               // macOS picks it up a little later
         let (mac, model) = start(prefs)
-        #expect(model.canSetMacOSLimit && model.feature("Charge limit")?.state == .works)
+        #expect(model.canSetMacOSLimit && model.feature(.chargeLimit)?.state == .works)
         model.setLimit(90)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 90))
         #expect(model.limitInForce == 90, "shown straight away as pending")
@@ -901,7 +901,7 @@ struct MacOSLimitAppWiringTests {
     @Test func heatProtectionSwitchesTheChargerOffOnThisMac() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
-        #expect(model.canUse("Heat protection"))
+        #expect(model.canUse(.heatProtection))
         model.settings.heatProtectionEnabled = true
         model.settings.maxTemperatureC = 35
         mac.level.percent = 60
@@ -917,8 +917,8 @@ struct MacOSLimitAppWiringTests {
     @Test func hiddenFeaturesDontSteerTheRules() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (_, model) = start(prefs)
-        for name in ["Stop charging when sleeping", "Prevent sleep until limit"] {
-            #expect(model.feature(name)?.hidden == true && !model.canUse(name), "\(name)")
+        for id in [FeatureID.stopChargingWhenSleeping, .preventSleepUntilLimit] {
+            #expect(model.feature(id)?.hidden == true && !model.canUse(id), "\(id)")
         }
     }
 
@@ -981,8 +981,8 @@ struct MacOSLimitAppWiringTests {
     @Test func savedSailingDoesNothingWhenPlateauOnlySetsMacOSsLimit() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
-        #expect(model.feature("Charge limit")?.state == .works)
-        #expect(!model.canUse("Sailing mode"))
+        #expect(model.feature(.chargeLimit)?.state == .works)
+        #expect(!model.canUse(.sailing))
         model.settings.sailingEnabled = true
         mac.level.percent = 80
         model.tick()
@@ -1106,7 +1106,7 @@ struct MacOSLimitAppWiringTests {
     @Test func withThePolicyOffOrInTheSimulatorNothingIsSent() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac1, model) = start(prefs, policy: WritePolicy(adapterControl: true))
-        #expect(!model.canSetMacOSLimit && model.feature("Charge limit")?.state == .byMacOS)
+        #expect(!model.canSetMacOSLimit && model.feature(.chargeLimit)?.state == .byMacOS)
         model.setLimit(90)
         #expect(prefs.writes.isEmpty)
         let (mac2, sim) = start(prefs)
@@ -1134,7 +1134,7 @@ struct MacOSLimitLiftTests {
     @Test func topUpLiftsTo100AndUnpluggingPutsTheLimitBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
-        #expect(model.feature("Top Up")?.state == .works)
+        #expect(model.feature(.topUp)?.state == .works)
         let saved = model.settings.chargeLimit
         model.toggleTopUp()
         #expect(prefs.values.limit == 100)

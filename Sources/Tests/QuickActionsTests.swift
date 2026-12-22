@@ -36,7 +36,7 @@ struct QuickActionsTests {
         mac.helperDown = true
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
         model.start()
-        #expect(model.feature("Discharge / automatic discharge")?.state == .needsHelper)
+        #expect(model.feature(.discharge)?.state == .needsHelper)
         #expect(model.dischargeBlocker?.short == "Needs helper")
         #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
     }

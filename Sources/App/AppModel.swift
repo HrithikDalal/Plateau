@@ -450,8 +450,8 @@ final class AppModel {
     /// "not implemented". Corrected here so Core, part of the helper's build ID, stays as installed.
     static func withEnergyFeature(_ list: [FeatureStatus]) -> [FeatureStatus] {
         list.map { f in
-            guard f.name == "Apps using significant energy", f.state == .notImplemented else { return f }
-            return FeatureStatus(name: f.name, state: .approximate,
+            guard f.id == .appEnergy, f.state == .notImplemented else { return f }
+            return FeatureStatus(id: f.id, state: .approximate,
                                  detail: "Each app's energy impact, the score Activity Monitor shows. A relative number, not watts.",
                                  technical: "/usr/bin/top -o power (read-only, no privileges)")
         }
@@ -470,15 +470,20 @@ final class AppModel {
         return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
 
-    func feature(_ name: String) -> FeatureStatus? { features.first { $0.name == name } }
-    func isUsable(_ name: String) -> Bool { feature(name)?.state == .works }
+    func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }
+    func isUsable(_ id: FeatureID) -> Bool { feature(id)?.state == .works }
 
     /// True when the UI should reflect this Mac's real capabilities (normal mode, or the renderer's preview).
     var realCapabilities: Bool { !simulation || previewProbe != nil }
 
     /// Whether a control for this feature can do anything right now.
-    func canUse(_ name: String) -> Bool {
-        guard realCapabilities, let state = feature(name)?.state else { return true }
+    func canUse(_ id: FeatureID) -> Bool { Self.canUse(id, in: features, realCapabilities: realCapabilities) }
+
+    /// The simulator pretends everything works. Otherwise a feature can be used only when its row says
+    /// it works (exactly or approximately); a feature with no row can't be.
+    static func canUse(_ id: FeatureID, in features: [FeatureStatus], realCapabilities: Bool) -> Bool {
+        guard realCapabilities else { return true }
+        guard let state = features.first(where: { $0.id == id })?.state else { return false }
         return state == .works || state == .approximate
     }
 
@@ -487,11 +492,11 @@ final class AppModel {
     /// macOS's limit doesn't count: that only moves where macOS stops, it can't pause below it.
     var canPauseCharging: Bool {
         guard realCapabilities else { return true }
-        return (previewProbe ?? probe).chargeInhibit != nil && canUse("Charge limit")
+        return (previewProbe ?? probe).chargeInhibit != nil && canUse(.chargeLimit)
     }
 
     var isEnforced: Bool {
-        let chargerOffWorks = canUse("Discharge / automatic discharge")
+        let chargerOffWorks = canUse(.discharge)
         if !requested.adapterEnabled && !chargerOffWorks { return false }
         // The charger counts as off only once the helper (or the simulator) confirms it (architect r2
         // MAJOR): a refusal, a write that failed or another user's control all leave
@@ -696,12 +701,12 @@ final class AppModel {
         inForce.chargeLimit = limitInForce
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
-        if !canUse("Sailing mode") { inForce.sailingEnabled = false }
-        if !canUse("Heat protection") { inForce.heatProtectionEnabled = false }
-        if !canUse("Stop charging when sleeping") { inForce.stopChargingWhenSleeping = false }
-        if !canUse("Prevent sleep until limit") { inForce.preventSleepUntilLimit = false }
+        if !canUse(.sailing) { inForce.sailingEnabled = false }
+        if !canUse(.heatProtection) { inForce.heatProtectionEnabled = false }
+        if !canUse(.stopChargingWhenSleeping) { inForce.stopChargingWhenSleeping = false }
+        if !canUse(.preventSleepUntilLimit) { inForce.preventSleepUntilLimit = false }
         // UX r4 M2: a saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
-        if !canUse("Discharge / automatic discharge") { inForce.automaticDischarge = false }
+        if !canUse(.discharge) { inForce.automaticDischarge = false }
         let charging = s.isCharging || s.amperageMA > 50
         let plateauExplains = controller.topUpActive || controller.calibration != nil
             || controller.macOSLimitLiftedFrom != nil || pendingMacOSLimit != nil
@@ -725,7 +730,7 @@ final class AppModel {
         } else {
             enforce(out, now: now)
         }
-        let neededFeature = out.adapterEnabled ? "Charge limit" : "Discharge / automatic discharge"
+        let neededFeature: FeatureID = out.adapterEnabled ? .chargeLimit : .discharge
         updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && isUsable(neededFeature))
         // Judged by the charger Plateau has confirmed off, not by what it asked for.
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
@@ -1263,11 +1268,11 @@ final class AppModel {
     /// Why a kind of notification can't come on this Mac as things stand (nil: it can). Its switch is
     /// kept, so it applies once the feature is available.
     func notificationUnavailable(_ kind: NotificationKind) -> String? {
-        let feature: String
+        let feature: FeatureID
         switch kind {
-        case .topUpDone: feature = "Top Up"
-        case .dischargeDone: feature = "Discharge / automatic discharge"
-        case .calibrationDone: feature = "Calibration"
+        case .topUpDone: feature = .topUp
+        case .dischargeDone: feature = .discharge
+        case .calibrationDone: feature = .calibration
         case .limitReached, .tooWarm, .weakCharger, .helperProblem, .featureChecks: return nil
         }
         if simulation || canUse(feature) { return nil }
@@ -1342,7 +1347,7 @@ final class AppModel {
         // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
         // wouldn't help.
         if readingLost { return [Self.readingLostReason.full] }
-        if !canUse("Calibration") { return [unavailableReason("Calibration").full] }
+        if !canUse(.calibration) { return [unavailableReason(.calibration).full] }
         if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
         if let why = helperBusy { return [why.full] }
         return []
@@ -1389,22 +1394,22 @@ final class AppModel {
     // MARK: Quick actions (the popover's buttons and the menu-bar icon's right-click menu)
 
     /// A feature's state as shown on screen ("Needs helper", "Off: write unverified" …).
-    func stateTitle(_ name: String) -> String? { feature(name).map { $0.title } }
+    func stateTitle(_ id: FeatureID) -> String? { feature(id).map { $0.title } }
 
     /// Why a feature that needs the helper can't run here, from its state: a sentence and a tile caption.
-    func unavailableReason(_ name: String) -> (full: String, short: String) {
-        switch feature(name)?.state {
+    func unavailableReason(_ id: FeatureID) -> (full: String, short: String) {
+        switch feature(id)?.state {
         case .needsHelper?: return ("Needs Plateau's helper, which isn't installed or isn't answering", "Needs helper")
         case .writeDisabled?: return ("Off until the charger control has been checked on this Mac", "Off until checked")
         case .unsupported?: return ("This Mac has no verified way to do this", "Not on this Mac")
-        case let s?: return (feature(name)?.detail ?? s.displayTitle, s.displayTitle)
+        case let s?: return (feature(id)?.detail ?? s.displayTitle, s.displayTitle)
         case nil: return ("Not available", "Unavailable")
         }
     }
 
     /// Why Discharge can't run on this Mac or right now, whatever the charge.
     private var dischargeUnavailable: (full: String, short: String)? {
-        let name = "Discharge / automatic discharge"
+        let name = FeatureID.discharge
         if readingLost { return Self.readingLostReason }
         if !canUse(name) { return unavailableReason(name) }
         // UX r4 M1: not alongside a calibration, which would carry on regardless.
@@ -1435,12 +1440,12 @@ final class AppModel {
     }
     var topUpBlocker: (full: String, short: String)? {
         if readingLost { return Self.readingLostReason }
-        if !canUse("Top Up") {
+        if !canUse(.topUp) {
             // UX r1 M7: the reason follows the feature's state; "no verified way" only where that's true.
-            switch feature("Top Up")?.state {
-            case .needsHelper?: return unavailableReason("Top Up")
+            switch feature(.topUp)?.state {
+            case .needsHelper?: return unavailableReason(.topUp)
             case .writeDisabled?: return ("Off until lifting the limit has been checked on this Mac", "Off until checked")
-            default: return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle("Top Up") ?? "Unavailable")
+            default: return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle(.topUp) ?? "Unavailable")
             }
         }
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
@@ -1477,14 +1482,14 @@ final class AppModel {
     /// limit", macOS's limit): that page has nothing to say about those.
     func explainingFeature(_ action: QuickAction) -> String? {
         guard let item = quickItems.first(where: { $0.action == action }), item.disabledReason != nil else { return nil }
-        let name: String
+        let name: FeatureID
         switch action {
-        case .discharge: name = "Discharge / automatic discharge"
-        case .topUp: name = "Top Up"
-        case .calibrate: name = "Calibration"
+        case .discharge: name = .discharge
+        case .topUp: name = .topUp
+        case .calibrate: name = .calibration
         case .stopDischarge, .stopTopUp, .stopCalibration: return nil
         }
-        return canUse(name) ? nil : name
+        return canUse(name) ? nil : name.rawValue
     }
 
     enum TileOutcome: Equatable { case ran, explain(feature: String), nothing }
@@ -1653,24 +1658,24 @@ final class AppModel {
         if case .startCalibration = action, !calibrationBlockers.isEmpty {
             return "Skipped: \(calibrationBlockers.joined(separator: "; "))"
         }
-        let needs: String?
+        let needs: FeatureID?
         switch action {
-        case .setChargeLimit(let v): settings.chargeLimit = v; needs = "Charge limit"
-        case .startCalibration: startCalibration(); needs = "Calibration"
+        case .setChargeLimit(let v): settings.chargeLimit = v; needs = .chargeLimit
+        case .startCalibration: startCalibration(); needs = .calibration
         case .topUp:
             if let why = startTopUp() { return "Skipped: \(why.lowercasedFirst)." }
-            needs = "Top Up"
-        case .pauseCharging: pauseChargingNow(); needs = "Charge limit"
+            needs = .topUp
+        case .pauseCharging: pauseChargingNow(); needs = .chargeLimit
         case .dischargeTo(let v):
             if let why = startDischarge(to: v) { return "Skipped: \(why.lowercasedFirst)." }
-            needs = "Discharge / automatic discharge"
+            needs = .discharge
         case .lowPowerMode(let on):
             // Through the helper: logged when it answers, not before (UX r2 R2-1).
             if !simulation && canSwitchLowPowerMode {
                 setLowPowerMode(on) { why in settle?(why.map { "Failed: Low Power Mode wasn't changed: \($0)" } ?? "Done") }
                 return Self.sentToHelperOutcome
             }
-            setLowPowerMode(on); needs = "Low Power Mode toggle"
+            setLowPowerMode(on); needs = .lowPowerMode
         }
         if let needs, !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
         return "Done"
@@ -1700,19 +1705,19 @@ final class AppModel {
         // Top up and discharge pass the same check as their buttons: where the feature can't be used
         // here, a run is skipped (not logged as run).
         switch action {
-        case .topUp where !canUse("Top Up"):
-            return "As things stand this would be skipped: \(unavailableReason("Top Up").full.lowercasedFirst)."
-        case .dischargeTo where !canUse("Discharge / automatic discharge"):
-            return "As things stand this would be skipped: \(unavailableReason("Discharge / automatic discharge").full.lowercasedFirst)."
+        case .topUp where !canUse(.topUp):
+            return "As things stand this would be skipped: \(unavailableReason(.topUp).full.lowercasedFirst)."
+        case .dischargeTo where !canUse(.discharge):
+            return "As things stand this would be skipped: \(unavailableReason(.discharge).full.lowercasedFirst)."
         default: break
         }
-        let needs: String?
+        let needs: FeatureID?
         switch action {
-        case .setChargeLimit, .pauseCharging: needs = "Charge limit"
-        case .startCalibration: needs = "Calibration"
-        case .topUp: needs = "Top Up"
-        case .dischargeTo: needs = "Discharge / automatic discharge"
-        case .lowPowerMode: needs = "Low Power Mode toggle"
+        case .setChargeLimit, .pauseCharging: needs = .chargeLimit
+        case .startCalibration: needs = .calibration
+        case .topUp: needs = .topUp
+        case .dischargeTo: needs = .discharge
+        case .lowPowerMode: needs = .lowPowerMode
         }
         if let needs, !isUsable(needs) {
             let state = feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"

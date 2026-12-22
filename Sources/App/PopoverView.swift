@@ -83,7 +83,7 @@ struct ModeBannerView: View {
     /// Whether a banner shows at all: pretend data, or nothing Plateau can change.
     @MainActor static func isShown(_ model: AppModel, asNormal: Bool = false) -> Bool {
         model.isPureSimulation || (model.previewProbe != nil && !asNormal)
-            || (!model.canUse("Charge limit") && !model.canUse("Discharge / automatic discharge"))
+            || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
     var body: some View {
@@ -93,7 +93,7 @@ struct ModeBannerView: View {
         } else if model.previewProbe != nil && !asNormal {
             ModeBanner(symbol: "flask", title: "Preview of this Mac", color: Theme.dusk,
                        message: "This Mac's real hardware findings with pretend battery readings. Nothing is controlled.")
-        } else if !model.canUse("Charge limit") && !model.canUse("Discharge / automatic discharge") {
+        } else if !model.canUse(.chargeLimit) && !model.canUse(.discharge) {
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: model.limitHeldByMacOS
                            ? "macOS's own Charge Limit is set to \(model.limitInForce)%. Plateau reads the battery and changes nothing."
@@ -271,7 +271,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.m) {
             limitRow
             PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                         sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
+                         sailingFloor: model.settings.sailingEnabled && model.canUse(.sailing) && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                          color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                          range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                 .frame(height: 52)
@@ -346,7 +346,7 @@ struct PopoverView: View {
         let dischargeWhy = model.dischargeBlocker
         let topUpWhy = model.topUpBlocker
         let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
-            (full, !model.canUse("Calibration") ? model.unavailableReason("Calibration").short : "macOS's limit is on")
+            (full, !model.canUse(.calibration) ? model.unavailableReason(.calibration).short : "macOS's limit is on")
         }
         return HStack(spacing: Space.s) {
             // A running automatic discharge can be stopped here too (UX r2: the r1 fix reached only the

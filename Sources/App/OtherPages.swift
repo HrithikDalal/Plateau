@@ -298,7 +298,7 @@ struct HistoryPage: View {
     private var span: String { range <= 3_600 ? "last hour" : range <= 86_400 ? "last 24 hours" : "last week" }
 
     /// Heat protection is switched on and can act here (or in the simulator).
-    private var heatRuns: Bool { model.settings.heatProtectionEnabled && model.canUse("Heat protection") }
+    private var heatRuns: Bool { model.settings.heatProtectionEnabled && model.canUse(.heatProtection) }
 
     private var heatNote: String? {
         heatRuns ? "Above the dashed line, heat protection stops charging." : nil

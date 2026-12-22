@@ -260,7 +260,7 @@ struct OverviewPage: View {
                         .accessibilityLabel(model.spokenReadout(s, compact: false)
                                             + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                                     sailingFloor: model.settings.sailingEnabled && model.canUse("Sailing mode") && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
+                                     sailingFloor: model.settings.sailingEnabled && model.canUse(.sailing) && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                                      color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                             .frame(height: 56)

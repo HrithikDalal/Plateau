@@ -25,8 +25,8 @@ struct PresentationTests {
     @Test func aSwitchForAFeatureThatCantRunShowsOff() {
         let mac = FakeMac(policy: .disabled)
         let model = start(mac)
-        #expect(!model.shownOn(true, feature: "Sailing mode"))
-        #expect(!model.shownOn(false, feature: "Sailing mode"))
+        #expect(!model.shownOn(true, feature: .sailing))
+        #expect(!model.shownOn(false, feature: .sailing))
     }
 
     @Test func theSimulatorProperIsNotThePreview() {
@@ -129,7 +129,7 @@ struct PresentationTests {
         mac.charging = true
         let model = start(mac)               // no macOS limit, no way to pause: the battery charges to 100%
         mac.run(10, model: model)
-        #expect(!model.canUse("Charge limit") && !model.limitHeldByMacOS)
+        #expect(!model.canUse(.chargeLimit) && !model.limitHeldByMacOS)
         #expect(model.timeToFullMeaningful)
     }
 

@@ -24,13 +24,13 @@ struct ReviewRound1AppTests {
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
         model.start()
         mac.run(10, model: model)
-        #expect(model.feature("Top Up")?.state == .writeDisabled)
+        #expect(model.feature(.topUp)?.state == .writeDisabled)
         #expect(model.topUpBlocker?.full == "Off until lifting the limit has been checked on this Mac")
     }
 
     @Test func topUpWithNoWayToPauseSaysSo() {
         let (_, model) = start(policy: WritePolicy(adapterControl: true))
-        #expect(model.feature("Top Up")?.state == .unsupported)
+        #expect(model.feature(.topUp)?.state == .unsupported)
         #expect(model.topUpBlocker?.full.hasPrefix("Plateau has no verified way to pause charging here") == true)
     }
 

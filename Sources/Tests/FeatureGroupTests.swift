@@ -6,15 +6,15 @@ import Testing
 @Suite("Hardware & Safety groups")
 struct FeatureGroupTests {
     let features: [FeatureStatus] = [
-        FeatureStatus(name: "Battery monitoring", state: .works, detail: "Reads it.", technical: "IOKit"),
-        FeatureStatus(name: "Power flow", state: .approximate, detail: "Estimated.", technical: "PSTR"),
-        FeatureStatus(name: "Discharge / automatic discharge", state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHIE"),
-        FeatureStatus(name: "Charge limit", state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHTE"),
-        FeatureStatus(name: "Sailing mode", state: .unsupported, detail: "Needs a pause.", technical: "No key"),
-        FeatureStatus(name: "Top Up", state: .unsupported, detail: "Nothing to lift.", technical: "No key"),
-        FeatureStatus(name: "Prevent sleep until limit", state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
-        FeatureStatus(name: "Control while asleep / powered off", state: .unsupported, detail: "Nothing runs.", label: "Not possible"),
-        FeatureStatus(name: "Apps using significant energy", state: .notImplemented, detail: "No public way."),
+        FeatureStatus(id: .batteryMonitoring, state: .works, detail: "Reads it.", technical: "IOKit"),
+        FeatureStatus(id: .powerFlow, state: .approximate, detail: "Estimated.", technical: "PSTR"),
+        FeatureStatus(id: .discharge, state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHIE"),
+        FeatureStatus(id: .chargeLimit, state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHTE"),
+        FeatureStatus(id: .sailing, state: .unsupported, detail: "Needs a pause.", technical: "No key"),
+        FeatureStatus(id: .topUp, state: .unsupported, detail: "Nothing to lift.", technical: "No key"),
+        FeatureStatus(id: .preventSleepUntilLimit, state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
+        FeatureStatus(id: .asleepControl, state: .unsupported, detail: "Nothing runs.", label: "Not possible"),
+        FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "No public way."),
     ]
 
     @Test func groupsComeInOrderAndEveryFeatureAppearsOnce() {
@@ -24,7 +24,7 @@ struct FeatureGroupTests {
     }
 
     @Test func hiddenRowsAreLeftOut() {
-        let g = FeatureGrouping.groups(features + [FeatureStatus(name: "Stop charging when sleeping", state: .unsupported,
+        let g = FeatureGrouping.groups(features + [FeatureStatus(id: .stopChargingWhenSleeping, state: .unsupported,
                                                                  detail: "Nothing to do here.", hidden: true)], simulated: false)
         #expect(!g.flatMap(\.rows).map(\.name).contains("Stop charging when sleeping"))
     }

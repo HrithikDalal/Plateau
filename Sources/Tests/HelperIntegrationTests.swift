@@ -705,7 +705,7 @@ struct AppHelperWiringTests {
         model.start()
         #expect(reads == 1)
         #expect(model.macOSLimit == 80)
-        #expect(model.feature("Charge limit")?.state == .byMacOS)
+        #expect(model.feature(.chargeLimit)?.state == .byMacOS)
         mac.run(55, model: model)
         #expect(reads == 1, "not re-read within a minute")
         mac.run(10, model: model)

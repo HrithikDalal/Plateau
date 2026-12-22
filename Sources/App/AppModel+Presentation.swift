@@ -131,7 +131,7 @@ extension AppModel {
     /// Top up, calibration's charge, or a limit nothing holds (the battery charges past it).
     var timeToFullMeaningful: Bool {
         limitInForce >= 100 || requested.mode == .topUp || requested.mode == .calibrating
-            || !(canUse("Charge limit") || limitHeldByMacOS)
+            || !(canUse(.chargeLimit) || limitHeldByMacOS)
     }
 
     /// The mode to show: Plateau's when it's enforced and true, otherwise what the battery is physically doing.
@@ -165,7 +165,7 @@ extension AppModel {
 
     /// The switch shows a feature's setting only while the feature can run here; otherwise it shows off.
     /// Display only: the saved setting is kept for when the feature becomes available.
-    func shownOn(_ value: Bool, feature name: String) -> Bool { value && canUse(name) }
+    func shownOn(_ value: Bool, feature id: FeatureID) -> Bool { value && canUse(id) }
 }
 
 /// Which way energy moves through the battery, for the gauge's drifting highlight.

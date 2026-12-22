@@ -207,6 +207,6 @@ struct MacOSLimitAppTests {
         let mac = FakeMac()
         let model = start(mac) { SystemChargeLimit(.none) }
         #expect(!model.limitHeldByMacOS && model.limitInForce == 60)
-        #expect(model.feature("Charge limit")?.state == .unsupported)
+        #expect(model.feature(.chargeLimit)?.state == .unsupported)
     }
 }

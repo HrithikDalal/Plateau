@@ -41,22 +41,22 @@ struct PowerViewsTests {
     @Test func highPowerRowFollowsItsSwitchAndTheHelper() {
         let off = FakeMac(policy: WritePolicy(adapterControl: true))
         let m1 = start(off)
-        #expect(m1.feature("High Power Mode rules")?.state == .writeDisabled)
+        #expect(m1.feature(.highPowerRules)?.state == .writeDisabled)
         #expect(!m1.canSwitchEnergyMode)
 
         let on = FakeMac(policy: WritePolicy(powerMode: true))
         let m2 = start(on)
-        #expect(m2.feature("High Power Mode rules")?.state == .works)
+        #expect(m2.feature(.highPowerRules)?.state == .works)
         #expect(m2.canSwitchEnergyMode)
         on.helperDown = true
         on.run(30, model: m2)
-        #expect(m2.feature("High Power Mode rules")?.state != .works)
+        #expect(m2.feature(.highPowerRules)?.state != .works)
     }
 
     @Test func powerByComponentFollowsItsSwitch() {
         let m1 = start(FakeMac(policy: WritePolicy(adapterControl: true)))
-        #expect(m1.feature("Per-component power breakdown (SoC/display/USB)")?.state == .writeDisabled)
+        #expect(m1.feature(.powerBreakdown)?.state == .writeDisabled)
         let m2 = start(FakeMac(policy: WritePolicy(powerMetrics: true)))
-        #expect(m2.feature("Per-component power breakdown (SoC/display/USB)")?.state == .approximate)
+        #expect(m2.feature(.powerBreakdown)?.state == .approximate)
     }
 }
