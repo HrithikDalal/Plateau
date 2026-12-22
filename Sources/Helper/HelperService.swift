@@ -88,8 +88,41 @@ final class HelperService {
 
     static let otherUserInControl = "Another user's Plateau is controlling the battery right now."
 
+    /// What a request comes to once it has been decided on the daemon's queue: its reply, or an Energy
+    /// Mode change to make off the queue (`pmset` can take over a second).
+    enum Step { case reply(HelperResponse), energyMode(EnergyMode, PowerSourceScope) }
+
+    /// The one route every request takes, in the daemon and in tests. `onQueue` runs a block on the
+    /// queue that owns the helper's state: the request is decided there and its reply is built there,
+    /// but an Energy Mode change's `pmset` runs between the two, off the queue, so the watchdog, the
+    /// battery floor, sleep handling and the SIGTERM rollback never wait for it.
+    func handle(_ req: HelperRequest, from uid: UInt32?, now: @escaping () -> Date, onQueue: (() -> Step) -> Step) -> HelperResponse {
+        switch onQueue({ self.begin(req, from: uid, now: now()) }) {
+        case .reply(let reply): return reply
+        case .energyMode(let mode, let scope):
+            let outcome = Result { try setEnergyMode(mode, scope) }
+            guard case .reply(let reply) = onQueue({ .reply(self.energyModeReply(mode, scope, outcome)) }) else {
+                return HelperResponse(ok: false, error: "Energy Mode reply missing")
+            }
+            return reply
+        }
+    }
+
+    /// `handle` with no queue to hop to: for tests, and anything already on the state queue.
     /// `uid` is the caller's user ID from the socket (nil when unknown, as in single-user tests).
     func process(_ req: HelperRequest, from uid: UInt32? = nil, now: Date) -> HelperResponse {
+        handle(req, from: uid, now: { now }, onQueue: { $0() })
+    }
+
+    private func begin(_ req: HelperRequest, from uid: UInt32?, now: Date) -> Step {
+        guard req.command == .setEnergyMode else { return .reply(decide(req, from: uid, now: now)) }
+        switch energyModeGate(req, uid: uid, now: now) {
+        case .refuse(let why): return .reply(pmsetReply(.failure(HelperError.unsupported(why))))
+        case .run(let mode, let scope): return .energyMode(mode, scope)
+        }
+    }
+
+    private func decide(_ req: HelperRequest, from uid: UInt32?, now: Date) -> HelperResponse {
         // A holder whose app went quiet past the heartbeat timeout loses control, and what it held is
         // undone first, exactly as the watchdog would: another user's request must never quietly
         // inherit, or keep alive, a state nobody is supervising.
@@ -181,11 +214,8 @@ final class HelperService {
                 return reply(ok: false, error: "\(error)")
             }
         case .setEnergyMode:
-            switch energyModeGate(req, isOtherUser: isOtherUser) {
-            case .refuse(let why): return reply(ok: false, error: why)
-            case .run(let mode, let scope):
-                return energyModeReply(mode, scope, Result { try setEnergyMode(mode, scope) })
-            }
+            // Never reached: `begin` takes Energy Mode requests itself, since their work runs off the queue.
+            return reply(ok: false, error: "Energy Mode requests go through handle")
         case .powerSample:
             // Read-only, so anyone allowed on the socket may ask, but only with the policy switch on.
             guard controller.policy.powerMetrics else { return reply(ok: false, error: Self.powerMetricsDisabled) }
@@ -331,9 +361,9 @@ final class HelperService {
     // MARK: Energy Mode (High Power and Low Power), in two halves
 
     /// `pmset` can take a while or hang, and the daemon's safeguards (watchdog, battery floor, sleep,
-    /// SIGTERM rollback) share one queue. So the daemon checks the request on that queue with
-    /// `energyModeGate`, runs `pmset` off it with a time limit, and builds the reply with
-    /// `energyModeReply`. `process` does all three in a row, for tests and anything without a queue.
+    /// SIGTERM rollback) share one queue. So `handle` checks the request on that queue with
+    /// `energyModeGate`, runs `pmset` off it with a time limit, and builds the reply on it with
+    /// `energyModeReply`.
 
     enum EnergyModeGate: Equatable { case refuse(String), run(EnergyMode, PowerSourceScope) }
     static let energyModeDisabled = "Energy Mode changes are disabled in the write policy"

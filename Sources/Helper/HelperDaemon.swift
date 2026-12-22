@@ -92,24 +92,14 @@ final class HelperDaemon {
     private let helperLog = HelperLog()
     private func log(_ s: String) { helperLog.line(s) }
 
-    /// Every request is decided on `queue`. An Energy Mode change is checked there, but `pmset` runs
-    /// off it, so the watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it.
+    /// Every request is decided on `queue`, by the route the tests drive too (`HelperService.handle`).
     private static func handle(_ req: HelperRequest, uid: uid_t?, service: HelperService, queue: DispatchQueue) -> HelperResponse {
-        if req.command == .setEnergyMode {
-            switch queue.sync(execute: { service.energyModeGate(req, uid: uid, now: MonotonicClock.now()) }) {
-            case .refuse(let why):
-                return queue.sync { service.pmsetReply(.failure(HelperError.unsupported(why))) }
-            case .run(let mode, let scope):
-                let outcome = Result { try runPmsetEnergyMode(mode, scope) }
-                return queue.sync { service.energyModeReply(mode, scope, outcome) }
-            }
-        }
-        return queue.sync { service.process(req, from: uid, now: MonotonicClock.now()) }
+        service.handle(req, from: uid, now: { MonotonicClock.now() }, onQueue: { work in queue.sync(execute: work) })
     }
 
     // MARK: Setup checks
 
-    /// The five setup checks, each run on its own thread with its own controller (its own SMC
+    /// The four setup checks, each run on its own thread with its own controller (its own SMC
     /// connection, the same rollback record on disk), as the supervised CLI checks run in their own
     /// process. The Mac is kept from idle sleep while one runs; a forced sleep stops it (HelperService).
     private static func makeSetupRunner() -> SetupCheckRunner {
@@ -138,26 +128,9 @@ final class HelperDaemon {
                     allowNoLimit: SetupFeature.noLimitFormApproved)
                 return awake("macOS charge limit") { SetupCheckOutcome(MacOSLimitVerification(env: env).run()) }
             },
-            .powerMode: { stop, log in
-                if let why = stop.reason { return .stopped(why) }
-                let check = PowerModeVerification(
-                    read: { PowerModeVerification.readLive(timeout: pmsetTimeout) },
-                    set: Self.runPmsetEnergyMode)
-                let (passed, detail) = check.run()
-                log(detail)
-                return passed ? .passed(evidence: "Energy Mode \(detail), \(ISO8601DateFormatter().string(from: Date()))") : .failed(detail)
-            },
-            .powerMetrics: { stop, log in
-                if let why = stop.reason { return .stopped(why) }
-                do {
-                    let sample = PowerMetrics.parse(try PowerMetrics.run())
-                    log("powermetrics: CPU \(sample?.cpuMilliwatts.map { "\(Int($0)) mW" } ?? "none"), GPU \(sample?.gpuMilliwatts.map { "\(Int($0)) mW" } ?? "none")")
-                    guard let sample, PowerSampleCheck.passed(sample) else { return .failed("powermetrics gave no CPU and GPU power reading") }
-                    return .passed(evidence: "powermetrics sample with CPU and GPU power, \(ISO8601DateFormatter().string(from: Date()))")
-                } catch {
-                    return .failed("powermetrics failed: \(error)")
-                }
-            },
+            .powerMode: SetupChecks.energyMode(read: { PowerModeVerification.readLive(timeout: pmsetTimeout) },
+                                               set: Self.runPmsetEnergyMode),
+            .powerMetrics: SetupChecks.powerSample(sample: { PowerMetrics.parse(try PowerMetrics.run()) }),
         ]
         return SetupCheckRunner(store: SetupStore(), checks: checks, stamp: MachineIdentity.current.stamp,
                                 helperSource: BuildInfo.helperShort, clock: Date.init,

@@ -135,4 +135,45 @@ struct PowerModeVerificationTests {
         let reading = PowerModeVerification.readLive(timeout: 5)
         #expect(reading?.charger != nil && reading?.battery != nil)
     }
+
+    // MARK: The checks as the helper runs them (architecture audit 4: out of the daemon's wiring)
+
+    static let at = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func theEnergyModeCheckAsTheHelperRunsIt() {
+        let fake = FakeEnergyModes(charger: .high, battery: .automatic)
+        var lines: [String] = []
+        let check = SetupChecks.energyMode(read: { fake.reading }, set: fake.check().set, now: { Self.at })
+        let passed = check(StopRequest()) { lines.append($0) }
+        guard case .passed(let evidence) = passed else { Issue.record("\(passed)"); return }
+        #expect(evidence.hasPrefix("Energy Mode set Low Power on the charger and on the battery"))
+        #expect(evidence.hasSuffix(ISO8601DateFormatter().string(from: Self.at)))
+        #expect(lines.count == 1 && fake.sets.count == 4)
+
+        // Asked to stop before it began: nothing is set.
+        let stopped = StopRequest()
+        stopped.request("the Mac is going to sleep")
+        let untouched = FakeEnergyModes(charger: .high, battery: .automatic)
+        #expect(SetupChecks.energyMode(read: { untouched.reading }, set: untouched.check().set, now: { Self.at })(stopped) { _ in }
+                == .stopped("the Mac is going to sleep"))
+        #expect(untouched.sets.isEmpty)
+
+        let unreadable = SetupChecks.energyMode(read: { nil }, set: { _, _ in 0 }, now: { Self.at })(StopRequest()) { _ in }
+        #expect(unreadable == .failed("Energy Mode couldn't be read for both sources"))
+    }
+
+    @Test func thePowerSampleCheckAsTheHelperRunsIt() {
+        func run(_ sample: @escaping () throws -> PowerSample?) -> SetupCheckOutcome {
+            SetupChecks.powerSample(sample: sample, now: { Self.at })(StopRequest()) { _ in }
+        }
+        guard case .passed(let evidence) = run({ PowerSample(cpuMilliwatts: 900, gpuMilliwatts: 40, aneMilliwatts: 0, ageSeconds: 0) }) else {
+            Issue.record("a sample with CPU and GPU power passes"); return
+        }
+        #expect(evidence.hasPrefix("powermetrics sample with CPU and GPU power"))
+        #expect(run({ PowerSample(cpuMilliwatts: 900, gpuMilliwatts: nil, aneMilliwatts: nil, ageSeconds: 0) })
+                == .failed("powermetrics gave no CPU and GPU power reading"))
+        #expect(run({ nil as PowerSample? }) == .failed("powermetrics gave no CPU and GPU power reading"))
+        struct Broke: Error, CustomStringConvertible { var description: String { "timed out" } }
+        #expect(run({ throw Broke() }) == .failed("powermetrics failed: timed out"))
+    }
 }

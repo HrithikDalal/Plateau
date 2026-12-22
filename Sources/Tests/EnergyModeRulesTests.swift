@@ -159,6 +159,33 @@ struct EnergyModeServiceTests {
                 == .run(.low, .battery))
     }
 
+    /// Architecture audit 4: the daemon carries a request out through `handle`, the same code `process`
+    /// runs. The decision and the reply happen on the daemon's queue; `pmset` runs off it, so the
+    /// watchdog and the rollback never wait for it.
+    @Test func theDaemonsRouteRunsPmsetOffItsQueue() {
+        let ctl = SMCController(smc: FakeSMC.thisMac(), probe: HardwareProber.probe(smc: FakeSMC.thisMac()),
+                                policy: WritePolicy(powerMode: true), policyNote: "test",
+                                store: HelperStateStore(path: NSTemporaryDirectory() + "plateau-route-\(UUID().uuidString).json", requireRootOwner: false),
+                                batteryPercent: { 80 })
+        var onQueue = false, trace: [String] = []
+        let s = HelperService(controller: ctl, now: t0, setEnergyMode: { m, _ in trace.append("pmset \(m.title) \(onQueue ? "on" : "off") the queue"); return 0 })
+        let queue: (() -> HelperService.Step) -> HelperService.Step = { work in
+            onQueue = true
+            defer { onQueue = false }
+            trace.append("queue")
+            return work()
+        }
+        let r = s.handle(HelperRequest(command: .setEnergyMode, energyMode: .low, energyModeSource: .battery), from: 501, now: { t0 }, onQueue: queue)
+        #expect(r.ok && r.policy?.powerMode == true)
+        #expect(trace == ["queue", "pmset Low Power off the queue", "queue"])
+        // A refusal, and every other command, is one visit to the queue and runs nothing.
+        trace = []
+        let refused = s.handle(HelperRequest(command: .setEnergyMode, energyMode: .low), from: 501, now: { t0 }, onQueue: queue)
+        #expect(!refused.ok && refused.error == "Missing power source")
+        #expect(s.handle(HelperRequest(command: .status), from: 501, now: { t0 }, onQueue: queue).ok)
+        #expect(trace == ["queue", "queue"])
+    }
+
     @Test func anotherUsersPlateauCantChangeIt() {
         let calls = Calls()
         let s = make(WritePolicy(adapterControl: true, powerMode: true), calls: calls)
