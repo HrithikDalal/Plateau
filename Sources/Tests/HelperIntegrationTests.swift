@@ -274,6 +274,16 @@ struct HelperServiceTests {
         #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 30).ok)
     }
 
+    /// Security audit L4: "keep the limit after quitting" with nothing held on the hardware isn't
+    /// holding anything, so it doesn't lock the other user out.
+    @Test func anInstructionForLaterAloneHoldsNothing() {
+        let smc = FakeSMC.thisMac()
+        let s = make(smc)
+        #expect(s.process(HelperRequest(command: .apply, state: AppliedState(holdOnDisconnect: true)), from: 501, now: t0).ok)
+        #expect(s.holder == nil)
+        #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 502, now: t0 + 1).ok)
+    }
+
     @Test func anUnidentifiedCallerCannotChangeWhatAUserHolds() {
         let smc = FakeSMC.thisMac()
         let s = make(smc)

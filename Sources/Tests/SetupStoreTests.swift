@@ -22,6 +22,19 @@ struct SetupStoreTests {
         try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: policyPath))
     }
 
+    /// Security audit L1: a mechanism counts only with a pass from the current version of its check on
+    /// this Mac and build. Today's records (version 1) keep counting, so no live check has to run again.
+    @Test func aMechanismCountsOnlyWithAPassFromTheCurrentCheck() throws {
+        try store.save(CheckRecord(feature: .adapterControl, result: .passed, stamp: stamp, checkVersion: 1,
+                                   helperSource: "x", finishedAt: Date()))
+        try store.save(CheckRecord(feature: .powerMode, result: .passed, stamp: stamp, checkVersion: 0,
+                                   helperSource: "x", finishedAt: Date()))
+        var p = WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)
+        let off = p.restrict(toChecks: { store.passes($0, stamp: stamp) })
+        #expect(Set(off) == ["macOSChargeLimit", "powerMode"])
+        #expect(p.adapterControl && !p.macOSChargeLimit && !p.powerMode)
+    }
+
     /// Kiln review (minor 3): the check's thread and the service queue both read, change and rewrite the
     /// policy. Changes made at the same moment must all land, and no write may fail on a shared temp name.
     @Test func changesFromSeveralThreadsAllLand() throws {

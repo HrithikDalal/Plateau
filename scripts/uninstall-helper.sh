@@ -96,8 +96,10 @@ fi
 
 # 3. Remove what install-helper.sh created. Logs are evidence: kept unless asked.
 rm -f "$HELPER" /Library/LaunchDaemons/com.plateau.helper.plist /var/run/com.plateau.helper.sock
+# helper-state.json.lock and helper-running.lock are the locks' names before they moved into locks/.
 rm -f "$SUPPORT/helper-state.json" "$SUPPORT/helper-state.json.lock" \
       "$SUPPORT/helper-state.json.corrupt" "$SUPPORT/helper-running.lock" "$SUPPORT"/helper-state.json.tmp-*(N)
+rm -rf -- "$SUPPORT/locks"
 # The checks' results, the policy they wrote and the agreement stay unless --forget, so installing again
 # switches the same features back on without checking them again.
 if (( FORGET )); then

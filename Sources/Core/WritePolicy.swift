@@ -124,6 +124,14 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         return stale
     }
 
+    /// Turns off every enabled mechanism that has a setup check but no pass from the current version of
+    /// it (`passed`), so a pass from an older check (or a hand-edited policy) doesn't count. Returns their names.
+    public mutating func restrict(toChecks passed: (SetupFeature) -> Bool) -> [String] {
+        let failing = SetupFeature.allCases.filter { isEnabled($0.rawValue) && !passed($0) }.map(\.rawValue)
+        for name in failing { disable(name) }
+        return failing
+    }
+
     public static let disabled = WritePolicy()
     public static let path = "/Library/Application Support/Plateau/helper-policy.json"
     public static let statePath = "/Library/Application Support/Plateau/helper-state.json"

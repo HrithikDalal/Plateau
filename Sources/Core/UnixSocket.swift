@@ -70,13 +70,24 @@ public enum UnixSocket {
         return data
     }
 
-    /// Writes all of `data` plus a newline. Returns false if the peer went away or timed out.
+    /// Writes all of `data` plus a newline. Returns false if the peer went away or timed out. With
+    /// `within`, the whole write must finish in that many seconds (a caller reading one byte at a time
+    /// can't keep a connection slot for long).
     @discardableResult
-    public static func writeMessage(_ fd: Int32, _ data: Data) -> Bool {
+    public static func writeMessage(_ fd: Int32, _ data: Data, within: Double? = nil) -> Bool {
         var out = data
         out.append(0x0A)
         var sent = 0
+        let end = within.map { DispatchTime.now().uptimeNanoseconds + UInt64($0 * 1e9) }
         while sent < out.count {
+            if let end {
+                let now = DispatchTime.now().uptimeNanoseconds
+                guard now < end else { return false }
+                let left = end - now
+                var tv = timeval(tv_sec: Int(left / 1_000_000_000), tv_usec: Int32((left % 1_000_000_000) / 1_000))
+                if tv.tv_sec == 0 && tv.tv_usec == 0 { tv.tv_usec = 1 }
+                setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            }
             let n = out.withUnsafeBytes { write(fd, $0.baseAddress! + sent, out.count - sent) }
             if n < 0 && errno == EINTR { continue }
             if n <= 0 { return false }

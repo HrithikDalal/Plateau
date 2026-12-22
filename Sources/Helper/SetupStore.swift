@@ -33,6 +33,9 @@ final class SetupStore {
         return try? Self.decoder.decode(CheckRecord.self, from: data)
     }
 
+    /// A pass on this Mac and build by the current version of `f`'s check.
+    func passes(_ f: SetupFeature, stamp: String) -> Bool { record(f)?.stillCounts(stamp: stamp) == true }
+
     func status(running: RunningCheck?) -> SetupStatus {
         let agreed = consent()?.features ?? []
         return SetupStatus(running: running, features: SetupFeature.allCases.map {

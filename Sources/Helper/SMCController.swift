@@ -91,7 +91,12 @@ enum PolicyLoader {
             if folderMustBeRoot && !FileTrust.folderIsTrusted(path) {
                 return (.disabled, "Policy folder isn't root-owned, or others can write to it: ignored, writes disabled.")
             }
-            return WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
+            var (policy, note) = WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
+            // Security audit L1: and only with a pass from the current version of the feature's check.
+            let checks = SetupStore(folder: (path as NSString).deletingLastPathComponent, requireRoot: folderMustBeRoot)
+            let unchecked = policy.restrict(toChecks: { checks.passes($0, stamp: identity.stamp) })
+            if !unchecked.isEmpty { note += " No pass from the current check: \(unchecked.joined(separator: ", ")) off." }
+            return (policy, note)
         }
     }
 }
@@ -197,7 +202,10 @@ struct HelperStateStore {
     /// How long `update` waits for another process to finish its change.
     var lockTimeout: TimeInterval = 2
 
-    var lockPath: String { path + ".lock" }
+    /// In the root-only `locks` folder (`LockFile`), not beside the record where any account could open it.
+    var lockPath: String {
+        LockFile.folder(beside: path) + "/" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension + ".lock"
+    }
     /// Where an unreadable record is kept for inspection before it is replaced.
     var corruptCopyPath: String { path + ".corrupt" }
 
@@ -289,7 +297,7 @@ struct HelperStateStore {
 
     private func lock() throws -> Int32 {
         do { try ensureDirectory() } catch { throw HelperError.stateNotRecorded("\(error)") }
-        let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
+        let fd = LockFile.open(lockPath)
         guard fd >= 0 else { throw HelperError.stateNotRecorded("can't open \(lockPath): \(String(cString: strerror(errno)))") }
         let deadline = Date().addingTimeInterval(lockTimeout)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
@@ -303,18 +311,44 @@ struct HelperStateStore {
     }
 }
 
+/// Lock files live in `locks/`, a folder only its owner (root, in production) can enter: anyone who can
+/// open a lock file can hold it (flock works on a read-only descriptor), and could then stop the daemon
+/// starting or freeze the rollback record (security audit H1). The old names beside the record
+/// (`helper-state.json.lock`, `helper-running.lock`) are no longer used: a descriptor someone already
+/// holds on one of them still works, so new names are what count. Uninstall removes the old files.
+enum LockFile {
+    static func folder(beside path: String) -> String {
+        ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent("locks")
+    }
+
+    /// Opens (creating if needed) a lock file, mode 0600, after making sure its folder is a real
+    /// directory owned by this process's user that nobody else can enter. Returns -1 with errno set.
+    static func open(_ path: String) -> Int32 {
+        let dir = (path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: (dir as NSString).deletingLastPathComponent,
+                                                 withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+        if mkdir(dir, 0o700) != 0 && errno != EEXIST { return -1 }
+        var st = stat()
+        guard lstat(dir, &st) == 0 else { return -1 }
+        guard st.st_mode & S_IFMT == S_IFDIR else { errno = ENOTDIR; return -1 }
+        guard st.st_uid == geteuid() else { errno = EPERM; return -1 }
+        if st.st_mode & 0o077 != 0, chmod(dir, 0o700) != 0 { return -1 }
+        let fd = Darwin.open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return -1 }
+        fchmod(fd, 0o600)
+        return fd
+    }
+}
+
 /// A lock the daemon holds for as long as it runs. `--verify-*` takes it too, without waiting, so a
 /// supervised check never runs beside the daemon, even one that has stopped answering its socket.
 enum ServiceLock {
-    static let path = (WritePolicy.statePath as NSString).deletingLastPathComponent + "/helper-running.lock"
+    static let path = LockFile.folder(beside: WritePolicy.statePath) + "/helper-running.lock"
 
     /// Takes the lock without waiting. Returns the open descriptor (keep it open to hold the lock),
     /// or nil if another process holds it or it can't be opened.
     static func tryHold(path: String = ServiceLock.path) -> Int32? {
-        let dir = (path as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o755])
-        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
+        let fd = LockFile.open(path)
         guard fd >= 0 else { return nil }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }
         return fd
@@ -327,10 +361,7 @@ enum ServiceLock {
     /// Like `tryHold`, but tells "another process holds it" from "it couldn't be opened at all". The
     /// daemon stays off only in the first case; a broken lock file must not stop its start-up rollback.
     static func attempt(path: String = ServiceLock.path) -> Attempt {
-        let dir = (path as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o755])
-        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o644)
+        let fd = LockFile.open(path)
         guard fd >= 0 else { return .unavailable(String(cString: strerror(errno))) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             let e = errno

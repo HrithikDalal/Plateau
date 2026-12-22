@@ -334,6 +334,19 @@ struct HelperSocketHardeningTests {
         #expect(r.ok, "slots come back once the idle callers time out")
     }
 
+    /// Security audit L3: a reply bigger than the socket's buffer, to a caller that never reads it,
+    /// gives up after the reply's overall deadline, not only after each write's own timeout.
+    @Test func aReplyNobodyReadsGivesUpByItsDeadline() throws {
+        var pair: [Int32] = [0, 0]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        defer { close(pair[0]); close(pair[1]) }
+        UnixSocket.setTimeouts(pair[0], seconds: 3)
+        let start = Date()
+        let ok = UnixSocket.writeMessage(pair[0], Data(repeating: 0x41, count: 4_000_000), within: 0.3)
+        #expect(!ok)
+        #expect(Date().timeIntervalSince(start) < 1.5)
+    }
+
     /// A caller trickling a byte every half second still gets cut off after 2 s in all.
     @Test func aTricklingCallerIsCutOffAfterTwoSecondsInAll() throws {
         let server = HelperSocketServer(path: path, mode: 0o600, authorize: { _ in true },

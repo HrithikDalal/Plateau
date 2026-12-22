@@ -150,6 +150,8 @@ final class HelperSocketServer: @unchecked Sendable {
             }
         }
         UnixSocket.setTimeouts(fd, seconds: Self.readTimeoutSeconds)
-        if let out = try? JSONEncoder().encode(response) { UnixSocket.writeMessage(fd, out) }
+        if let out = try? JSONEncoder().encode(response) {
+            UnixSocket.writeMessage(fd, out, within: Double(Self.readTimeoutSeconds))
+        }
     }
 }

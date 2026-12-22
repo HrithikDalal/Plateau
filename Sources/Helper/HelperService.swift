@@ -151,7 +151,8 @@ final class HelperService {
             do {
                 let refused = try controller.apply(state)
                 requested = state
-                holder = controller.current == .safeDefault ? nil : uid
+                // Holding means something on the hardware: "keep the limit after quitting" alone isn't.
+                holder = controller.current.sameHardware(as: .safeDefault) ? nil : uid
                 lastContact = now
                 // A request that was waiting behind the sleep notification: make sure again, whatever it
                 // asked for, that the charger is on before the Mac sleeps.

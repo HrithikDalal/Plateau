@@ -86,7 +86,13 @@ final class HelperDaemon {
         dispatchMain()
     }
 
-    private func log(_ s: String) { fputs("[plateau-helper] \(s)\n", stderr) }
+    private var linesLogged = 0
+    private func log(_ s: String) {
+        // Called from the daemon's queues; the count only spaces out the size checks.
+        linesLogged &+= 1
+        if linesLogged % LogCap.checkEvery == 1 { fflush(stderr); LogCap.trim(STDERR_FILENO) }
+        fputs("[plateau-helper] \(s)\n", stderr)
+    }
 
     /// Every request is decided on `queue`. A Low Power Mode change is checked there, but `pmset` runs
     /// off it, so the watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it.

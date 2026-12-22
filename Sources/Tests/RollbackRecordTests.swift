@@ -137,12 +137,31 @@ struct RollbackRecordSharingTests {
     @Test func noSwitchOffWhileTheRecordIsLocked() throws {
         let smc = FakeSMC.thisMac(); let store = tempStore(lockTimeout: 0.2)
         try store.save(HelperState())
-        let fd = open(store.lockPath, O_RDWR | O_CREAT, 0o644)
+        let fd = LockFile.open(store.lockPath)
         #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
         defer { flock(fd, LOCK_UN); close(fd) }
         let ctl = controller(smc, store)
         #expect(throws: HelperError.self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
         #expect(smc.writes.isEmpty, "no switch-off without recording it first")
+    }
+
+    /// Security audit H1: a lock any account can open, it can also hold (flock works on a read-only
+    /// descriptor), which would stop the daemon starting or freeze the record. The locks live in a
+    /// folder only root can enter, under new names (a descriptor open on an old file still works).
+    @Test func theLocksLiveInAFolderOnlyItsOwnerCanEnter() throws {
+        let store = tempStore()
+        let dir = (store.path as NSString).deletingLastPathComponent
+        try store.update { _ in }
+        #expect(store.lockPath == dir + "/locks/helper-state.lock")
+        func mode(_ p: String) -> Int { ((try? FileManager.default.attributesOfItem(atPath: p)[.posixPermissions]) as? Int) ?? -1 }
+        #expect(mode(dir + "/locks") == 0o700)
+        #expect(mode(store.lockPath) == 0o600)
+        #expect(!FileManager.default.fileExists(atPath: store.path + ".lock"), "not the old, world-readable name")
+        #expect(ServiceLock.path == "/Library/Application Support/Plateau/locks/helper-running.lock")
+        let running = dir + "/locks/running.lock"
+        try? FileManager.default.removeItem(atPath: dir + "/locks")
+        if let fd = ServiceLock.tryHold(path: running) { ServiceLock.release(fd) } else { Issue.record("not held") }
+        #expect(mode(dir + "/locks") == 0o700 && mode(running) == 0o600)
     }
 
     @Test func theServiceLockAllowsOneHolder() throws {
