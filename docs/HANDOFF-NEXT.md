@@ -818,6 +818,19 @@ means heat.
   - Decide whose name goes on the licence. LICENSE still names you as the copyright holder, and the
     kit's rule is that your name never appears in the brand. A licence holder has legal
     meaning, so this is yours to choose.
+- **2026-12-22:** the About credits no longer repeat "made by Kiln" (the copyright line says it). The
+  kiln mark in `docs/brand` and the banner's badge follow the kit's updated mark; the kit's wordmark
+  didn't change.
+
+**First-launch helper offer (2026-12-22, app only; design in
+`docs/superpowers/specs/2026-12-22-first-launch-helper-prompt-design.md`).** The first time Plateau
+opens on a Mac without the helper, it opens the dashboard with a sheet, "Set up the charge controller".
+**Install helper** goes to Hardware & Safety's Helper section and starts the same Install there;
+**Not now** closes it. Either answer is saved (`helperPromptAnswered` in Plateau's state) and it's not
+offered again; a Mac that already has a helper never sees it, even after removing the helper. It
+says honestly that installing changes nothing yet; stage 2 rewords it to a one-step setup that ends
+with a working limit. Your Mac has the helper, so you'll only see it in `docs/screenshots/helper-prompt.png`
+(to see it live you'd need a Mac, or user account, without the helper).
 
 ### 7. Uninstall with a change on record (10 min, root)
 During Top up (macOS at 100%), run `sudo scripts/uninstall-helper.sh`. Expect it to put 80% back before

@@ -237,6 +237,9 @@ enum SnapshotRenderer {
         render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-unreadable", to: url)
         model.batteryReadFailing = false
         model.snapshot = kept
+        // The first-launch offer to install the helper, as its sheet shows over the dashboard.
+        render(HelperPromptSheet(install: {}, skip: {}), model: model, width: 480, name: "helper-prompt", to: url)
+        render(HelperPromptSheet(install: {}, skip: {}), model: model, width: 480, name: "helper-prompt-dark", to: url, dark: true)
         print("Rendered snapshots to \(url.path)")
     }
 

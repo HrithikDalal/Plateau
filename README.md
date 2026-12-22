@@ -116,6 +116,13 @@ Every test should pass. Don't install if any fail. If /Applications isn't writab
 
 ### First run
 
+- The first time Plateau opens, it offers to set up the charge controller (its helper). Click
+  **Install helper** to do it now (see [Install the helper](#1-install-the-helper)), or **Not now**
+  to skip it. It isn't offered again: you'll find it later on the **Hardware & Safety** page, or by
+  clicking **No helper** at the bottom of the menu-bar window.
+
+  <p align="center"><img src="docs/screenshots/helper-prompt.png" width="480" alt="Set up the charge controller: what the helper is, that installing changes nothing yet, and where to find it later, with Not now and Install helper buttons"></p>
+
 - The battery readout appears in the menu bar. Click it for the popover; **Dashboard** opens the full
   window.
 - To start Plateau when you log in, turn on **Open at login** in Settings.
@@ -134,7 +141,8 @@ and the evidence behind each feature.
 
 ### 1. Install the helper
 
-Open the dashboard's **Hardware & Safety** page and click **Install helper** in the Helper section.
+Click **Install helper** in the popup Plateau shows the first time it opens, or open the dashboard's
+**Hardware & Safety** page and click **Install helper** in the Helper section. Both run the same install.
 
 <p align="center"><img src="docs/screenshots/helper-not-installed.png" width="560" alt="The Helper section: Not installed, with an Install helper button"></p>
 

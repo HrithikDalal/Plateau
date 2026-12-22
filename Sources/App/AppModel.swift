@@ -377,6 +377,10 @@ final class AppModel {
     /// `performHelperAction`), and what the last one came to.
     var helperActionRunning: HelperAction?
     var helperActionResult: HelperActionResult?
+    /// The first-launch offer to install the helper (see AppModel+HelperPrompt.swift): showing now,
+    /// and whether it's been answered or made moot by a helper already being there. Saved: it's offered once.
+    var helperPromptShowing = false
+    var helperPromptAnswered = false
     @ObservationIgnored private var adminRunnerCache: AdminRunner??
     /// Runs root actions through macOS's password prompt: the real one only in the real app.
     var adminRunner: AdminRunner? {
@@ -508,6 +512,7 @@ final class AppModel {
                 observeSleep()
             }
             refreshHelper(force: true)
+            offerHelperOnFirstLaunch()
         }
         refreshLoginItem()
         tick()
@@ -1810,6 +1815,8 @@ final class AppModel {
         /// True while Plateau has set the charger's Energy Mode to High; nil otherwise (so older state
         /// and state that never used it encode as before).
         var energyModeSetHigh: Bool?
+        /// True once the first-launch helper offer was answered (or a helper was found); nil before.
+        var helperPromptAnswered: Bool?
         /// 1 from 2026-12-20. Absent in state saved before then.
         var schema: Int?
         static let currentSchema = 1
@@ -1855,6 +1862,7 @@ final class AppModel {
             notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
             energyModeRules = s.energyModeRules ?? EnergyModeRules()
             energyModeSetHigh = s.energyModeSetHigh ?? false
+            helperPromptAnswered = s.helperPromptAnswered ?? false
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
             realHistory = h
@@ -1871,6 +1879,7 @@ final class AppModel {
                        notificationSettings: notificationSettings, notificationPlanner: notificationPlanner,
                        energyModeRules: energyModeRules == EnergyModeRules() ? nil : energyModeRules,
                        energyModeSetHigh: energyModeSetHigh ? true : nil,
+                       helperPromptAnswered: helperPromptAnswered ? true : nil,
                        schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
@@ -1930,6 +1939,7 @@ extension AppModel.Stored {
         notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
         energyModeRules = (try? c.decodeIfPresent(EnergyModeRules.self, forKey: .energyModeRules)) ?? nil
         energyModeSetHigh = (try? c.decodeIfPresent(Bool.self, forKey: .energyModeSetHigh)) ?? nil
+        helperPromptAnswered = (try? c.decodeIfPresent(Bool.self, forKey: .helperPromptAnswered)) ?? nil
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
     }
 }

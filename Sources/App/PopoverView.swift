@@ -23,6 +23,11 @@ struct MenuBarLabel: View {
                                              simulated: model.isPureSimulation))
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
+        // The first-launch helper offer is a sheet on the dashboard; this label is the one view that
+        // exists at launch, so it opens the window.
+        .onChange(of: model.helperPromptShowing, initial: true) { _, showing in
+            if showing { openDashboard(openWindow) }
+        }
     }
 }
 

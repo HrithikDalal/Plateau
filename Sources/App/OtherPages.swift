@@ -367,6 +367,7 @@ struct HardwarePage: View {
                         .help(guide.path)
                 }
             }
+            .id(DashboardNavigation.helperID)
 
             PageSection(title: "Builds") {
                 VStack(alignment: .leading, spacing: Space.xs) {

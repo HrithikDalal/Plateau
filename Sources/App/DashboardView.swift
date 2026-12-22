@@ -125,7 +125,11 @@ final class DashboardNavigation {
     /// The row just scrolled to, tinted so the eye finds it, until another row is asked for or the page
     /// is left (UX r1 M3: two seconds was easy to miss).
     var highlightedFeature: String?
+    /// Scroll Hardware & Safety to its Helper section once the page shows; cleared after use.
+    var focusHelper = false
 
+    /// The scroll id of Hardware & Safety's Helper section.
+    static let helperID = "section:helper"
     /// The scroll id of a feature's row on Hardware & Safety.
     static func rowID(_ feature: String) -> String { "feature:" + feature }
     /// The scroll id of a group on Hardware & Safety: its heading, where the reason its rows share is.
@@ -181,6 +185,7 @@ struct DashboardView: View {
                     .navigationTitle(page.rawValue)
                     .onAppear { scrollToFocus(proxy) }
                     .onChange(of: nav.focusFeature) { scrollToFocus(proxy) }
+                    .onChange(of: nav.focusHelper) { scrollToFocus(proxy) }
                     .onChange(of: page) {
                         if page != .hardware { nav.highlightedFeature = nil }
                         scrollToFocus(proxy)
@@ -189,6 +194,15 @@ struct DashboardView: View {
         }
         .frame(minWidth: 880, minHeight: 600)
         .tint(Theme.plateau)
+        // First launch on a Mac without the helper: offer it once. Escape counts as "Not now".
+        .sheet(isPresented: Binding(get: { model.helperPromptShowing },
+                                    set: { if !$0 && model.helperPromptShowing { model.answerHelperPrompt(install: false) } })) {
+            HelperPromptSheet(install: {
+                page = .hardware
+                nav.focusHelper = true
+                model.answerHelperPrompt(install: true)
+            }, skip: { model.answerHelperPrompt(install: false) })
+        }
     }
 }
 
@@ -197,6 +211,13 @@ extension DashboardView {
     /// reason the group's rows share. Waits a moment so a window that has only just opened is laid out
     /// first, then tints the row (and Hardware & Safety moves VoiceOver to it).
     func scrollToFocus(_ proxy: ScrollViewProxy) {
+        if page == .hardware, nav.focusHelper {
+            nav.focusHelper = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(DashboardNavigation.helperID, anchor: .top) }
+            }
+            return
+        }
         guard page == .hardware, let feature = nav.focusFeature else { return }
         nav.focusFeature = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
