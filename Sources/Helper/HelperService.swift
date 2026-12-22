@@ -415,6 +415,8 @@ final class HelperService {
     @discardableResult
     func watchdogTick(now: Date) -> [WatchdogAction] {
         guard let controller else { return [] }
+        // A check that ended since the last request ran with its own controller: see what it left.
+        syncPolicy()
         var acted: [WatchdogAction] = []
         // The app went quiet during a check: stop it (it restores first). Not waited for here, so the
         // service keeps answering; the rollback below only repeats the check's own restore.
@@ -487,6 +489,7 @@ final class HelperService {
     @discardableResult
     func willSleep() -> Bool {
         stopSetupCheck(why: "the Mac went to sleep", waitingUpTo: Self.checkStopWaitOnSleep)
+        syncPolicy()   // what the stopped check left on record
         guard let controller else { return true }
         let wasOff = !controller.current.adapterEnabled
         for attempt in 1...Self.sleepRetries {
@@ -505,6 +508,7 @@ final class HelperService {
     @discardableResult
     func terminate(why: String) -> Bool {
         stopSetupCheck(why: why, waitingUpTo: Self.checkStopWaitOnTerminate)
+        syncPolicy()   // what the stopped check left on record
         requested = .safeDefault
         holder = nil
         guard let controller else { return true }

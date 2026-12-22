@@ -268,6 +268,28 @@ struct SetupCheckRunnerTests {
         #expect(r.applied?.adapterEnabled == false, "the record says the charger may still be off")
     }
 
+    /// Final review I4: with no request after the check, the watchdog still sees what it left on record,
+    /// so a lost app's fallback (and the floor) act on the charger the check couldn't put back.
+    @Test func theWatchdogSeesWhatACheckLeftOnRecord() {
+        let rig = SetupRig(consent: [.adapterControl])
+        let folder = rig.folder
+        rig.checks[.adapterControl] = { [unowned rig] _, _ in
+            let own = SMCController(smc: rig.smc, probe: HardwareProber.probe(smc: rig.smc), policy: .disabled, policyNote: "check",
+                                    store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
+                                    batteryPercent: { 80 })
+            try? own.recordForVerification(.adapter)       // as if its restore failed
+            rig.smc.keys["CHIE"] = (rig.smc.keys["CHIE"]!.type, [0x08])
+            return .failed("the charger key didn't read back as on")
+        }
+        rig.deferStart = true                                // ends on its own thread, after the reply
+        let svc = rig.service()
+        _ = svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0)
+        rig.pending.removeFirst()()
+        let acted = svc.watchdogTick(now: setupT0.addingTimeInterval(HelperIPC.heartbeatTimeout + 1))
+        #expect(acted.contains(.heartbeatLost))
+        #expect(rig.smc.keys["CHIE"]?.1 == [0x00], "the charger is back on")
+    }
+
     @Test func progressKeepsTheLast200Lines() {
         let rig = SetupRig(consent: [.powerMode])
         rig.checks[.powerMode] = { _, log in for i in 1...250 { log("line \(i)") }; return .failed("no") }
