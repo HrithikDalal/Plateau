@@ -271,6 +271,9 @@ struct MacOSLimitVerification {
     /// looking normal, so any such reading ends the phase.
     private enum Response { case seen(Int), notSeen(Int?), unplugged, stopped(String) }
 
+    /// Why a restore watch ended when the charger was unplugged: the preferences are back, macOS takes
+    /// them once it's plugged in again.
+    static let unpluggedWhileRestoring = "the charger was unplugged"
     static let unpluggedNote = "the charger was unplugged during the check, so the battery's current says nothing about macOS's limit"
 
     static func describeLast(_ ma: Int?) -> String { ma.map { "last fresh reading \($0) mA" } ?? "no fresh gauge reading" }
@@ -347,7 +350,7 @@ struct MacOSLimitVerification {
                 lastLogAt = waited
             }
             if !reading.isUnknown, last == limit { return .seen(waited, trigger.flatMap { $0.at > 0 ? $0.what : nil }) }
-            if let b, !b.isPluggedIn { return .unconfirmed(last, "the charger was unplugged") }
+            if let b, !b.isPluggedIn { return .unconfirmed(last, Self.unpluggedWhileRestoring) }
             if trigger == nil, let b {
                 if let p = basePercent, b.percent != p {
                     trigger = (waited, "the battery went from \(p)% to \(b.percent)%")

@@ -33,6 +33,10 @@ extension SetupCheckOutcome {
         case .inconclusive(let why): self = why == MacOSLimitVerification.unpluggedNote ? Self.unplugged : .failed(why)
         case .interrupted(let why): self = .stopped(why)
         case .restoreFailed(let why): self = .failed("macOS's limit couldn't be put back (\(why)); Plateau keeps it on record to restore")
+        // Unplugged while macOS takes the original back: the preferences already hold it, and on battery
+        // macOS reports no limit, so following it would only end as "late". A condition, tried again.
+        case .restoreUnconfirmed(let why) where why.hasPrefix(MacOSLimitVerification.unpluggedWhileRestoring):
+            self = Self.unplugged
         case .restoreNotApplied(let why), .restoreUnconfirmed(let why): self = .restoring(why)
         }
     }

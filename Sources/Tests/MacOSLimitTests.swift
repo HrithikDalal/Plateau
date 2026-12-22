@@ -796,6 +796,9 @@ struct MacOSLimitVerificationTests {
         let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count >= 2 { b.plugged = false } })
         #expect(r.outcome == .restoreUnconfirmed("the charger was unplugged; macOS still reported 90%") && r.exitCode == 5)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+        // Final review I5: as a setup check this is "plug in the charger", tried again later, never a
+        // failure (on battery macOS reports no limit, so following it would end as "late").
+        #expect(SetupCheckOutcome(r) == SetupCheckOutcome.unplugged)
     }
 }
 
