@@ -191,6 +191,59 @@ struct HeatTests {
         #expect(!c.step(snap(50, temp: 37), settings: s, now: t0 + 602).allowCharging)
     }
 
+    /// Macs with no pause switch (Mac16,7): heat protection switches the charger off instead, so the Mac
+    /// runs from the battery and the charge stops.
+    @Test func withoutAPauseSwitchHeatSwitchesTheChargerOff() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        let hot = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true)
+        #expect(!hot.adapterEnabled && !hot.allowCharging && hot.mode == .heatPaused)
+        #expect(hot.reason == "Battery at 36.0 °C is above 35 °C: running from the battery until it cools")
+        // With the charger off the battery reads as discharging: the pause holds for its window.
+        #expect(!c.step(snap(59, plugged: false, temp: 34, amps: -2000), settings: s, now: t0 + 120,
+                        chargerHeldOff: true, heatByCharger: true).adapterEnabled)
+        // After the window and cooled: the charger comes back on.
+        #expect(c.step(snap(59, plugged: false, temp: 33, amps: -2000), settings: s, now: t0 + 301,
+                       chargerHeldOff: true, heatByCharger: true).adapterEnabled)
+    }
+
+    /// Under macOS's limit the battery can sit not charging (78% at an 80% limit): switching the charger
+    /// off then would only drain it.
+    @Test func withoutAPauseSwitchHeatActsOnlyOnARealCharge() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        let held = c.step(snap(78, temp: 36, amps: 0), settings: s, now: t0, heatByCharger: true)
+        #expect(held.adapterEnabled && held.mode != .heatPaused)
+    }
+
+    @Test func withoutAPauseSwitchHeatNeverDrainsALowBattery() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(c.step(snap(20, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        // A pause that reaches the floor ends.
+        let c2 = Harness()
+        #expect(!c2.step(snap(25, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        #expect(c2.step(snap(20, plugged: false, temp: 36, amps: -2000), settings: s, now: t0 + 60,
+                        chargerHeldOff: true, heatByCharger: true).adapterEnabled)
+    }
+
+    @Test func withoutAPauseSwitchSleepBringsTheChargerBack() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(!c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        c.setSleepPending(true)
+        #expect(c.step(snap(60, plugged: false, temp: 36, amps: -2000), settings: s, now: t0 + 30,
+                       chargerHeldOff: true, heatByCharger: true).adapterEnabled)
+    }
+
+    /// Heat wins over macOS charging past its limit on purpose.
+    @Test func withoutAPauseSwitchHeatWinsOverMacOSChargingToFull() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        let out = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, macOSChargingToFull: true, heatByCharger: true)
+        #expect(!out.adapterEnabled && out.mode == .heatPaused)
+    }
+
     @Test func extendsPauseWhileStillHot() {
         let h = HeatHarness()
         #expect(h.shouldPause(temperature: 40, threshold: 35, enabled: true, now: t0))
@@ -285,7 +338,12 @@ final class Harness {
         get { c[keyPath: kp] }
         set { c[keyPath: kp] = newValue }
     }
-    func step(_ s: BatterySnapshot, settings: ChargeSettings, now: Date) -> ControlOutput { c.step(s, settings: settings, now: now) }
+    func step(_ s: BatterySnapshot, settings: ChargeSettings, now: Date, chargerHeldOff: Bool = false,
+              macOSChargingToFull: Bool = false, heatByCharger: Bool = false) -> ControlOutput {
+        c.step(s, settings: settings, now: now, chargerHeldOff: chargerHeldOff, macOSChargingToFull: macOSChargingToFull,
+               heatByCharger: heatByCharger)
+    }
+    func setSleepPending(_ on: Bool) { c.sleepPending = on }
     func startDischarge(to t: Int, current: BatterySnapshot) throws { try c.startDischarge(to: t, current: current) }
     func startTopUp() { c.startTopUp() }
     func startCalibration(now: Date) { c.startCalibration(now: now) }

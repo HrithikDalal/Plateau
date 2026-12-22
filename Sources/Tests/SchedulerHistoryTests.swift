@@ -111,8 +111,8 @@ struct FeatureMatrixTests {
         let limit = m.first { $0.name == "Charge limit" }
         #expect(limit?.state == .byMacOS)
         #expect(limit?.detail.contains("80%") == true)
-        #expect(state(m, "Sailing mode") == .unsupported, "macOS's limit doesn't give Plateau a way to pause charging")
-        #expect(state(m, "Heat protection") == .unsupported)
+        #expect(state(m, "Sailing mode") == .byMacOS, "macOS holds the battery under its limit without charging")
+        #expect(state(m, "Heat protection") == .needsHelper, "the charger switch can stop the charge")
         #expect(state(m, "Keep limit when app is closed") == .byMacOS, "macOS's limit outlives Plateau")
         #expect(state(m, "Top Up") == .unsupported, "nothing Plateau may lift while setting the limit is off")
     }
@@ -121,17 +121,39 @@ struct FeatureMatrixTests {
         let policy = WritePolicy(adapterControl: true, macOSChargeLimit: true)
         let on = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy, macOSLimit: 80)
         #expect(state(on, "Charge limit") == .works && state(on, "Top Up") == .works)
-        #expect(state(on, "Sailing mode") == .unsupported && state(on, "Heat protection") == .unsupported)
+        #expect(state(on, "Sailing mode") == .byMacOS && state(on, "Heat protection") == .works)
+        #expect(on.first { $0.name == "Heat protection" }?.detail.contains("not yet tried on this Mac") == true)
+        let noCharger = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
+                                               policy: WritePolicy(macOSChargeLimit: true), macOSLimit: 80)
+        #expect(state(noCharger, "Heat protection") == .writeDisabled, "it needs the charger switch's check")
         let off = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, policy: policy, macOSLimit: 80)
         #expect(state(off, "Charge limit") == .needsHelper && state(off, "Top Up") == .needsHelper)
+    }
+
+    /// Without a pause switch, the rows nothing can do here aren't listed, and stay unusable, so a
+    /// saved setting for one never steers anything.
+    @Test func withoutAPauseSwitchTheRowsNothingCanDoAreHidden() {
+        let hiddenHere: Set<String> = ["Stop charging when sleeping", "Prevent sleep until limit", "Control while asleep / powered off"]
+        for helper in [false, true] {
+            let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper,
+                                           policy: helper ? WritePolicy(adapterControl: true, macOSChargeLimit: true) : .disabled,
+                                           macOSLimit: 80)
+            #expect(Set(m.filter(\.hidden).map(\.name)) == hiddenHere)
+            #expect(m.filter(\.hidden).allSatisfy { $0.state == .unsupported })
+        }
+        // No limit from macOS either: sailing has nothing to stand on.
+        let none = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false)
+        #expect(none.first { $0.name == "Sailing mode" }?.hidden == true)
+        var probe = thisMac
+        probe.chargeInhibit = .chte
+        #expect(FeatureMatrix.evaluate(probe: probe, helperConnected: true).filter(\.hidden).isEmpty)
     }
 
     @Test func badgesSayNotPossibleAndNotNeededWhereTheGeneralWordsWouldMislead() {
         let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
         func title(_ n: String) -> String? { m.first { $0.name == n }?.title }
-        #expect(title("Control while asleep / powered off") == "Not possible")
-        #expect(title("Prevent sleep until limit") == "Not needed here", "without a pause key there's nothing to stay awake for")
-        #expect(title("Sailing mode") == "No verified way here", "other unsupported rows keep the general words")
+        #expect(title("Sailing mode") == "Held by macOS")
+        #expect(title("Top Up") == "No verified way here", "other unsupported rows keep the general words")
         var probe = thisMac
         probe.chargeInhibit = .chte
         let held = FeatureMatrix.evaluate(probe: probe, helperConnected: true)

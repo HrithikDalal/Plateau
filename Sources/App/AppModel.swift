@@ -711,8 +711,11 @@ final class AppModel {
             || macOSLimitAwaitingNextPercent != nil || chargerHeldOff
         macOSFullCharge.update(macOSLimit: limitHeldByMacOS ? macOSLimit : nil, percent: s.percent,
                                pluggedIn: s.isPluggedIn, charging: charging, plateauExplains: plateauExplains, now: now)
+        // No pause switch: heat protection stops the charge with the charger switch (the simulator can pause).
+        let heatByCharger = !simulation && probe.chargeInhibit == nil && inForce.heatProtectionEnabled
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff,
-                                  macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging)
+                                  macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging,
+                                  heatByCharger: heatByCharger)
         requested = out
         if !simulation { manageMacOSLimitLift() }
 
@@ -916,8 +919,8 @@ final class AppModel {
                 : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
             n.append("macOS's Charge Limit is still lifted from Top up or calibration. Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
         }
-        // On battery nothing is charging, so there's nothing to pause.
-        if !out.allowCharging && !macOSPauses && effectivelyPluggedIn {
+        // On battery nothing is charging, so there's nothing to pause; nor with the charger asked off.
+        if !out.allowCharging && out.adapterEnabled && !macOSPauses && effectivelyPluggedIn {
             if probe.chargeInhibit == nil && limitHeldByMacOS {
                 n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
             } else if probe.chargeInhibit == nil {

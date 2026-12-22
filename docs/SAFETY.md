@@ -26,8 +26,14 @@ No root was used and no key was written.
 **Consequence for this Mac:** there's no SMC key Plateau can use to pause charging. The charge limit
 itself is **held by macOS** (§1a): Plateau reads it, shows it as "Held by macOS" and plans around it,
 and since macOS's limit outlives Plateau, "keep the limit after quitting" is held by macOS too.
-Sailing, heat protection and stop-charging-on-sleep need a pause *below* that limit, which Plateau has
-no verified way to do; the app says so on screen. Top up and calibration's charge steps work by
+Stop-charging-on-sleep needs a pause *below* that limit, which Plateau has no verified way to do, so the
+app doesn't list it here. Sailing is held by macOS: its limit lets the battery sit a point or two under
+without charging (seen 2026-12-22 at 78–79% under 80%). Heat protection uses the charger switch instead
+(`CHIE`, §4): above the threshold, and only while the battery is really charging (100 mA or more), the
+charger goes off so the Mac runs from the battery, for at least 5 minutes at a time; never at 20% or
+below, and the usual rules bring the charger back before sleep, when Plateau quits or crashes, and when
+the helper starts. It is allowed by the charger switch's check (`adapterControl`) but **not yet tried on
+this Mac** with a real hot battery. Top up and calibration's charge steps work by
 **lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
 `--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
 because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
@@ -340,7 +346,8 @@ These commands write an **unverified** key: the adapter test keeps the charger o
 **What the adapter test proves, and what it doesn't.** A PASS shows only that `CHIE` = `08` switches
 the charger off on this Mac and `00` switches it back on. That would enable discharge, automatic
 discharge and the discharge steps of calibration. It says **nothing** about pausing charging, so the
-charge limit, sailing, Top up, heat protection and stop-charging-on-sleep stay unavailable either way.
+charge limit, sailing, Top up and stop-charging-on-sleep stay unavailable either way. Heat protection
+uses it to stop the charge by running from the battery (§1).
 
 **Before you start:** quit any other battery app (it could change the same thing during the check); the
 Plateau helper service not running (the check refuses beside it); charger connected; battery

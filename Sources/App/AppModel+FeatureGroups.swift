@@ -78,7 +78,7 @@ enum FeatureGrouping {
 
     /// `names`: on-screen names by matrix key, so a feature is called one thing everywhere.
     static func groups(_ features: [FeatureStatus], simulated: Bool, names: [String: String] = [:]) -> [FeatureGroup] {
-        let byKind = Dictionary(grouping: features) { kind($0, simulated: simulated) }
+        let byKind = Dictionary(grouping: features.filter { !$0.hidden }) { kind($0, simulated: simulated) }
         return Kind.allCases.compactMap { k -> FeatureGroup? in
             guard let members = byKind[k], !members.isEmpty else { return nil }
             let h = heading(k)

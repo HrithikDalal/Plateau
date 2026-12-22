@@ -41,6 +41,7 @@ These need Plateau's helper, which you install from the app with one click and y
 - **Discharge:** run the Mac from the battery while it's plugged in, down to a target, then switch back
   to the charger. **Automatic discharge** does this whenever the battery is above the limit.
 - **Calibration:** charge to 100%, run down to 10%, charge to 100% again, then return to the limit.
+- **Heat protection:** stop charging while the battery is too warm, for at least 5 minutes at a time.
 
 <p align="center"><img src="docs/screenshots/popover-discharging.png" width="300" alt="The popover while discharging to 80%"></p>
 
@@ -64,9 +65,12 @@ These need Plateau's helper, which you install from the app with one click and y
 - The **Hardware & Safety** page shows what your Mac supports, what's switched off, and why.
 - A **simulator** lets you try every feature on pretend readings.
 
-Some features depend on the Mac. **Sailing, heat protection, stop charging on sleep and limits below
-80%** need a way to pause charging below macOS's own limit, and recent Apple silicon Macs don't offer
-one. Plateau shows these as unavailable rather than pretending.
+Some features depend on the Mac. Recent Apple silicon Macs have no way to pause charging below macOS's
+own limit, so there:
+- **Sailing** is done by macOS: its limit lets the battery sit a little under the limit without charging.
+- **Heat protection** switches the charger off instead, so the Mac runs from the battery until it cools
+  (never at 20% or below, and the charger comes back on before sleep).
+- **Stop charging on sleep** and **limits below 80%** aren't possible, and Plateau doesn't list them.
 
 ## What you need
 

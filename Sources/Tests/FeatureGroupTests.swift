@@ -23,6 +23,12 @@ struct FeatureGroupTests {
         #expect(g.flatMap(\.rows).map(\.name).sorted() == features.map(\.name).sorted())
     }
 
+    @Test func hiddenRowsAreLeftOut() {
+        let g = FeatureGrouping.groups(features + [FeatureStatus(name: "Stop charging when sleeping", state: .unsupported,
+                                                                 detail: "Nothing to do here.", hidden: true)], simulated: false)
+        #expect(!g.flatMap(\.rows).map(\.name).contains("Stop charging when sleeping"))
+    }
+
     @Test func aSharedExplanationAndKeyLineAreSaidOnce() {
         let g = FeatureGrouping.groups(features, simulated: false)
         let helper = g[1]

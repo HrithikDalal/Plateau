@@ -861,6 +861,30 @@ struct MacOSLimitAppWiringTests {
         #expect(model.lastActionMessage == nil)
     }
 
+    @Test func heatProtectionSwitchesTheChargerOffOnThisMac() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        #expect(model.canUse("Heat protection"))
+        model.settings.heatProtectionEnabled = true
+        model.settings.maxTemperatureC = 35
+        mac.level.percent = 60
+        mac.charging = true
+        mac.amperageMA = 3000
+        mac.temperatureC = 36
+        mac.run(10, model: model)
+        #expect(mac.chargerOff)
+        #expect(model.requested.mode == .heatPaused)
+        #expect(!model.notices.contains { $0.contains("pause charging") }, "the charger being off is the pause")
+    }
+
+    @Test func hiddenFeaturesDontSteerTheRules() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (_, model) = start(prefs)
+        for name in ["Stop charging when sleeping", "Prevent sleep until limit"] {
+            #expect(model.feature(name)?.hidden == true && !model.canUse(name), "\(name)")
+        }
+    }
+
     @Test func belowEightyIsClampedToMacOSsLowest() {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let (mac, model) = start(prefs)

@@ -42,6 +42,10 @@ public struct ChargeController: Codable, Equatable, Sendable {
 
     /// Lowest level a discharge (manual, automatic or scheduled) may aim for.
     public static let minimumDischargeTarget = 10
+    /// Heat protection on the charger switch never runs the battery down to this or below.
+    public static let heatChargerFloor = 20
+    /// At least this many mA into the battery counts as a real charge for heat protection on the charger.
+    public static let heatChargingMA = 100
 
     public enum CommandError: Error, Equatable, CustomStringConvertible {
         case dischargeTargetNotBelowCurrent
@@ -87,11 +91,15 @@ public struct ChargeController: Codable, Equatable, Sendable {
     ///   battery to its target (never below the floor), then the charger is switched back on.
     /// - Parameter macOSChargingToFull: macOS is charging past its own limit on purpose
     ///   (`MacOSFullChargeWatch`). Automatic discharge waits instead of undoing it, and the reason says so.
+    /// - Parameter heatByCharger: this Mac has no pause switch, so heat protection stops the charge by
+    ///   switching the charger off (the Mac runs from the battery). Only on a real charge, never at
+    ///   `heatChargerFloor` or below, and the guard below brings the charger back for sleep.
     public mutating func step(_ reading: BatterySnapshot, settings: ChargeSettings, now: Date,
-                              chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false) -> ControlOutput {
+                              chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false,
+                              heatByCharger: Bool = false) -> ControlOutput {
         var s = reading
         if chargerHeldOff && !s.isPluggedIn { s.isPluggedIn = true }
-        var out = decide(s, settings: settings, now: now, macOSChargingToFull: macOSChargingToFull)
+        var out = decide(s, settings: settings, now: now, macOSChargingToFull: macOSChargingToFull, heatByCharger: heatByCharger)
         // Never request running from battery on the charger while asleep (nothing can supervise it)
         // or at/below the discharge floor. Discharge and calibration resume on wake.
         if !out.adapterEnabled && (sleepPending || s.percent <= Self.minimumDischargeTarget - 1) {
@@ -103,7 +111,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
     }
 
     private mutating func decide(_ s: BatterySnapshot, settings: ChargeSettings, now: Date,
-                                 macOSChargingToFull: Bool = false) -> ControlOutput {
+                                 macOSChargingToFull: Bool = false, heatByCharger: Bool = false) -> ControlOutput {
         // 1. Calibration overrides everything else (heat protection and sailing are paused).
         if var run = calibration {
             let out = run.step(s, limit: settings.chargeLimit, now: now)
@@ -175,12 +183,27 @@ public struct ChargeController: Codable, Equatable, Sendable {
             mode = .sleepPaused
             reason = "Charging paused for sleep"
         }
-        if allow && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
-                                     enabled: settings.heatProtectionEnabled, now: now) {
-            allow = false
-            mode = .heatPaused
+        // On the charger switch a pause starts only on a real charge (under macOS's limit the battery can
+        // sit not charging) and above the floor; once started, its window holds while the battery drains.
+        let heatMayStart = !heatByCharger || heat.pausedUntil != nil
+            || (s.percent > Self.heatChargerFloor && (s.isCharging || s.amperageMA >= Self.heatChargingMA))
+        if allow && heatMayStart && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
+                                                     enabled: settings.heatProtectionEnabled, now: now) {
             let t = s.temperatureC.map { String(format: "%.1f", $0) } ?? "?"
-            reason = "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C"
+            if heatByCharger {
+                if s.isPluggedIn && s.percent > Self.heatChargerFloor {
+                    // Heat wins over macOS charging past its limit, and over the limit's own words.
+                    return ControlOutput(allowCharging: false, adapterEnabled: false,
+                                         led: settings.magsafeIndicatesLimit ? .orange : .system, preventSleep: false,
+                                         mode: .heatPaused,
+                                         reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery until it cools")
+                }
+                heat.phase = .idle      // at the floor: the charger stays on
+            } else {
+                allow = false
+                mode = .heatPaused
+                reason = "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C"
+            }
         }
 
         if macOSChargingToFull && s.isPluggedIn && limit < 100 {

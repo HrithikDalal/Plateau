@@ -82,13 +82,15 @@ struct SettingsPage: View {
                                              set: { model.sleepControl.keepDisplayOn = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
-                Hairline()
-                // Lives here with Keep awake: the same kind of power assertion, held only while charging.
-                SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
-                           feature: model.feature("Prevent sleep until limit")) {
-                    Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
-                                                                       set: { model.settings.preventSleepUntilLimit = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
+                if model.feature("Prevent sleep until limit")?.hidden != true {
+                    Hairline()
+                    // Lives here with Keep awake: the same kind of power assertion, held only while charging.
+                    SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
+                               feature: model.feature("Prevent sleep until limit")) {
+                        Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: "Prevent sleep until limit") },
+                                                                           set: { model.settings.preventSleepUntilLimit = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
                 }
             }
 

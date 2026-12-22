@@ -51,20 +51,26 @@ struct ChargeControlPage: View {
                     }
                 }
                 Hairline()
-                SettingRow(title: "Sailing", detail: model.limitHeldByMacOS
-                           ? "macOS decides when charging resumes below its own limit. Reports say it waits for about a 5% drop; that hasn't been checked on this Mac."
-                           : model.settings.sailingEnabled
-                           ? "After reaching the limit, wait until the battery drops below \(model.settings.sailingFloor)% before charging again."
-                           : "After reaching the limit, wait for a small drop before charging again, instead of topping up constantly.",
-                           feature: f("Sailing mode")) {
-                    HStack(spacing: Space.s) {
-                        let sailingOn = model.shownOn(model.settings.sailingEnabled, feature: "Sailing mode")
-                        Text("\(model.settings.sailingRange)% band").font(TypeScale.smallValue)
-                            .foregroundStyle(sailingOn ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.muted))
-                        Stepper("Sailing band", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
-                            .disabled(!sailingOn)
-                        Toggle("Sailing", isOn: Binding(get: { sailingOn }, set: { model.settings.sailingEnabled = $0 }))
-                            .labelsHidden().toggleStyle(.switch)
+                if f("Sailing mode")?.state == .byMacOS {
+                    // Seen on this Mac 2026-12-22: 78–79% under an 80% limit, not charging.
+                    SettingRow(title: "Sailing", detail: "Always on here: macOS's own Charge Limit lets the battery sit a little under the limit without charging again straight away. macOS decides how far.",
+                               feature: f("Sailing mode")) { EmptyView() }
+                } else if f("Sailing mode")?.hidden != true {
+                    SettingRow(title: "Sailing", detail: model.limitHeldByMacOS
+                               ? "macOS decides when charging resumes below its own limit. Reports say it waits for about a 5% drop; that hasn't been checked on this Mac."
+                               : model.settings.sailingEnabled
+                               ? "After reaching the limit, wait until the battery drops below \(model.settings.sailingFloor)% before charging again."
+                               : "After reaching the limit, wait for a small drop before charging again, instead of topping up constantly.",
+                               feature: f("Sailing mode")) {
+                        HStack(spacing: Space.s) {
+                            let sailingOn = model.shownOn(model.settings.sailingEnabled, feature: "Sailing mode")
+                            Text("\(model.settings.sailingRange)% band").font(TypeScale.smallValue)
+                                .foregroundStyle(sailingOn ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.muted))
+                            Stepper("Sailing band", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
+                                .disabled(!sailingOn)
+                            Toggle("Sailing", isOn: Binding(get: { sailingOn }, set: { model.settings.sailingEnabled = $0 }))
+                                .labelsHidden().toggleStyle(.switch)
+                        }
                     }
                 }
             }
@@ -120,7 +126,9 @@ struct ChargeControlPage: View {
 
             PageSection(title: "Heat") {
                 SettingRow(title: "Heat protection",
-                           detail: "Stop charging when the battery is warmer than the threshold. It stays stopped for at least 5 minutes, then charges for at least 5 minutes once it cools."
+                           detail: (model.realCapabilities && (model.previewProbe ?? model.probe).chargeInhibit == nil
+                               ? "Stop charging when the battery is warmer than the threshold, by switching the charger off: the Mac runs from the battery, never below \(ChargeController.heatChargerFloor)%. It stays stopped for at least 5 minutes, then charges for at least 5 minutes once it cools."
+                               : "Stop charging when the battery is warmer than the threshold. It stays stopped for at least 5 minutes, then charges for at least 5 minutes once it cools.")
                                + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),
                            feature: f("Heat protection")) {
                     HStack(spacing: Space.s) {
@@ -136,13 +144,15 @@ struct ChargeControlPage: View {
             }
 
             PageSection(title: "Sleep and quitting") {
-                SettingRow(title: "Stop charging when sleeping", detail: "Stop charging just before the Mac sleeps, so it doesn't charge to 100% overnight.",
-                           feature: f("Stop charging when sleeping")) {
-                    Toggle("Stop charging when sleeping", isOn: Binding(get: { model.shownOn(model.settings.stopChargingWhenSleeping, feature: "Stop charging when sleeping") },
-                                                                        set: { model.settings.stopChargingWhenSleeping = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
+                if f("Stop charging when sleeping")?.hidden != true {
+                    SettingRow(title: "Stop charging when sleeping", detail: "Stop charging just before the Mac sleeps, so it doesn't charge to 100% overnight.",
+                               feature: f("Stop charging when sleeping")) {
+                        Toggle("Stop charging when sleeping", isOn: Binding(get: { model.shownOn(model.settings.stopChargingWhenSleeping, feature: "Stop charging when sleeping") },
+                                                                            set: { model.settings.stopChargingWhenSleeping = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
+                    Hairline()
                 }
-                Hairline()
                 if f("Keep limit when app is closed")?.state == .byMacOS {
                     SettingRow(title: "Keep the limit after quitting", detail: "Always on here: macOS's own Charge Limit keeps working after Plateau quits.",
                                feature: f("Keep limit when app is closed")) { EmptyView() }
