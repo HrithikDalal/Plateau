@@ -31,6 +31,10 @@ struct SetupScreenTests {
         #expect(w(state(.adapterControl), running: running, now: dec22.addingTimeInterval(130)) == "Checking… 2 of 5 minutes")
         #expect(w(state(.adapterControl), waiting: "Waiting: plug in the charger") == "Waiting: plug in the charger")
         #expect(w(state(.macOSChargeLimit, .restoring)) == "Putting your limit back")
+        // Final review: a pass whose feature the policy doesn't have on (an LED answer that never came, a
+        // policy removed by hand) isn't "On".
+        #expect(SetupRow.words(state(.magsafeLED, .passed), running: nil, waiting: nil, now: dec22.addingTimeInterval(3600),
+                               stamp: stampNow, on: false) == "Off: check it again to switch it on")
         // Another feature's check running doesn't change this row.
         #expect(w(state(.powerMode, .passed), running: running) == "On, checked 22 Dec")
     }

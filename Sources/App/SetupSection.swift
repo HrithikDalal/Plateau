@@ -29,7 +29,8 @@ struct SetupSection: View {
         let now = model.currentDate()
         let waiting = SetupScheduler.waiting(for: f, battery: model.snapshot, macOSLimit: model.systemLimit)
         let words = SetupRow.words(s, running: setup.running, waiting: waiting, now: now,
-                                   awaitingAnswer: f == .magsafeLED && model.awaitingLEDAnswer(now: now))
+                                   awaitingAnswer: f == .magsafeLED && model.awaitingLEDAnswer(now: now),
+                                   on: model.policy.allows(f))
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(SetupRow.title(f)).font(TypeScale.heading)
@@ -50,7 +51,8 @@ struct SetupSection: View {
         } else if setup.running == nil, s.consented {
             if f == .magsafeLED, model.awaitingLEDAnswer(now: now) {
                 Button("Answer") { model.ledSheetShowing = true }.plateauButton(.primary)
-            } else if r?.switchedOffByYou == true {
+            } else if r?.switchedOffByYou == true
+                        || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !model.policy.allows(f)) {
                 Button("Check and switch on") { check(f) }.plateauButton(.secondary)
             } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, model.policy.allows(f) {
                 Button("Switch off") { model.switchOff(f) }.plateauButton(.quiet)

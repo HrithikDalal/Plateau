@@ -32,9 +32,9 @@ enum SetupRow {
 
     /// The row's state in words. `waiting` is the scheduler's (`SetupScheduler.waiting`), shown for a
     /// check that hasn't run, or will run again; `awaitingAnswer` is the LED's passed sequence that
-    /// the person hasn't answered yet.
+    /// the person hasn't answered yet; `on` is whether the helper's policy has the feature on.
     static func words(_ s: SetupFeatureState, running: RunningCheck?, waiting: String?, now: Date,
-                      stamp: String = MachineIdentity.current.stamp, awaitingAnswer: Bool = false) -> String {
+                      stamp: String = MachineIdentity.current.stamp, awaitingAnswer: Bool = false, on: Bool = true) -> String {
         let f = s.feature
         if let running, running.feature == f {
             guard let total = expectedMinutes(f) else { return "Checking…" }
@@ -47,7 +47,8 @@ enum SetupRow {
         switch r.result {
         case .passed:
             if r.stillCounts(stamp: stamp) {
-                return awaitingAnswer ? "Waiting: your answer about the MagSafe light" : "On, checked \(shortDate(r.finishedAt))"
+                if awaitingAnswer { return "Waiting: your answer about the MagSafe light" }
+                return on ? "On, checked \(shortDate(r.finishedAt))" : "Off: check it again to switch it on"
             }
             return r.stamp != stamp ? "macOS was updated: checking again" : "Plateau's check changed: checking again"
         case .failed:
