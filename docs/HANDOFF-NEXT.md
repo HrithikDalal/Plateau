@@ -145,7 +145,7 @@ ended the process (the first "quit" had closed the dashboard window, which leave
 running, as designed); no power assertion was left behind.
 
 ### 3. `--verify-macos-limit` (5–10 min, root, first write of macOS's preferences)
-Preconditions: battery 80–85% on the charger and not charging, step 0 clean, helper not installed.
+Preconditions: battery 77–85% on the charger and not charging, step 0 clean, helper not installed.
 ```sh
 make helper
 build/com.plateau.helper --version            # "helper source <id>": the same as

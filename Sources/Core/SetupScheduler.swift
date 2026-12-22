@@ -17,9 +17,10 @@ public struct SetupScheduler: Sendable {
     public static let offerGap: TimeInterval = 3600
     /// The charger check's floor (`AdapterVerification.minimumPercent` in the helper).
     public static let chargerCheckMinimumPercent = 30
-    /// The limit-on form raises macOS's limit by this much and needs the battery at most `headroom`
-    /// above the limit (`MacOSLimitVerification.raiseBy`/`headroom` in the helper).
-    public static let raiseBy = 10, headroom = 5
+    /// The limit-on form raises macOS's limit by this much and needs the battery at most `underLimit`
+    /// points under the limit (macOS holds it there without charging) and at most `headroom` above it
+    /// (`MacOSLimitVerification.raiseBy`/`underLimit`/`headroom` in the helper).
+    public static let raiseBy = 10, underLimit = 3, headroom = 5
     /// The no-limit form (`MacOSLimitVerification.noLimitMinimumPercent`, `chargingMA`).
     public static let noLimitMinimumPercent = 85, chargingMA = 100
 
@@ -94,8 +95,8 @@ public struct SetupScheduler: Sendable {
             guard let limit = macOSLimit.effectiveLimit else { return "Waiting: a reading of macOS's charge limit" }
             guard limit + raiseBy <= 100 else { return "Waiting: macOS's limit needs to be \(100 - raiseBy)% or lower" }
             guard battery.isPluggedIn else { return "Waiting: plug in the charger" }
-            guard (limit...(limit + headroom)).contains(battery.percent) else {
-                return "Waiting: the battery needs to be between \(limit)% and \(limit + headroom)%"
+            guard ((limit - underLimit)...(limit + headroom)).contains(battery.percent) else {
+                return "Waiting: the battery needs to be between \(limit - underLimit)% and \(limit + headroom)%"
             }
             guard battery.amperageMA < chargingMA else { return "Waiting: the battery to stop charging" }
             return nil

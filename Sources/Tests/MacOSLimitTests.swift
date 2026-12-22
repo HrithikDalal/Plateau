@@ -418,6 +418,37 @@ struct MacOSLimitVerificationTests {
         #expect(lines.contains("preferences restored and read back"))
     }
 
+    /// macOS holds a battery a point or two under its limit without charging. From there the battery
+    /// rightly charges on up to the limit after the restore, so the wait for it to stop grows with
+    /// each point it started under (this Mac charges about a point every 85 s; the fake, every 180 s).
+    @Test func aStartUnderTheLimitPassesOnceChargingReachesIt() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs, secondsPerPercent: 180)
+        bat.percent = 77
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(r.outcome == .pass)
+        #expect(lines.contains("waiting for the charging to stop (up to 780 s) …"))
+        #expect(bat.percent == 80 && !bat.charging)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+    }
+
+    @Test func fromUnderTheLimitChargingThatNeverStopsIsStillInconclusive() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery(prefs)
+        bat.percent = 78
+        bat.keepsCharging = true
+        let (r, _, ctl) = run(prefs, battery: bat)
+        #expect(r.outcome == .inconclusive("the original limit is back, but the battery was still charging 600 s later (last fresh reading 1500 mA)"))
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+    }
+
+    @Test func fromTheLimitTheStopWaitIsUnchanged() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (r, lines, _) = run(prefs)
+        #expect(r.outcome == .pass)
+        #expect(lines.contains("waiting for the charging to stop (up to 240 s) …"))
+    }
+
     @Test func chargingThatDoesntStopAfterTheRestoreIsInconclusive() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let bat = FakeLimitBattery(prefs)
@@ -679,8 +710,8 @@ struct MacOSLimitVerificationTests {
             ("limit too high", { p, _ in p.values = MCLValues(featureState: 1, limit: 95); p.reported = 95 },
              "macOS's limit is 95%; the check needs it at 90% or below so it can raise it by 10"),
             ("unplugged", { _, b in b.plugged = false }, "plug in the charger first"),
-            ("below the limit", { _, b in b.percent = 78 },
-             "battery at 78%: it needs to be at macOS's limit (80%) or above, so charging is expected to stop again once the limit is restored"),
+            ("too far below the limit", { _, b in b.percent = 76 },
+             "battery at 76%: it needs to be at 77% or above (at most 3 points under macOS's 80% limit), so charging is expected to stop again once the limit is restored"),
             ("too full", { _, b in b.percent = 86 },
              "battery at 86%: it needs to be at 85% or below so charging is expected to start at a 90% limit"),
             ("already charging", { _, b in b.charging = true; b.clock += 60 },

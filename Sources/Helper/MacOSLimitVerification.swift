@@ -6,8 +6,9 @@ import Foundation
 /// Order of events:
 ///  1. Preconditions, nothing written: the preferences are reachable, no Plateau change is outstanding,
 ///     macOS's current limit can be read (`pmset -g battlimit`) and lives in the two preference keys,
-///     the charger is connected, the battery isn't charging, sits at or above macOS's limit and at least
-///     `headroom` points below the target (80–85% for an 80% limit), and the gauge reports when it refreshed.
+///     the charger is connected, the battery isn't charging, sits at most `underLimit` points under macOS's
+///     limit (macOS holds it there without charging) and at least `headroom` points below the target
+///     (77–85% for an 80% limit), and the gauge reports when it refreshed.
 ///  2. Target = the current limit + `raiseBy` (90% for an 80% limit). The gap is wide on purpose: macOS
 ///     reportedly resumes charging only about 5 points below its limit.
 ///  3. Record the original values on disk, write the target, read the preferences back.
@@ -19,7 +20,8 @@ import Foundation
 ///     (or once charging stops): seen on this Mac on 2026-12-18 (about 4 minutes), and described in
 ///     `batt`'s pkg/powerui. So this watch lasts until one of those happens plus `restoreGraceSeconds`,
 ///     capped at `restoreCapSeconds`.
-///  7. Watch the battery again until a fresh refresh shows it no longer charging.
+///  7. Watch the battery again until a fresh refresh shows it no longer charging: up to `chargeWaitSeconds`,
+///     plus `secondsPerPointUnder` for each point the battery started under the limit.
 ///
 /// Every reading in steps 5 and 7 must have the charger connected; one that doesn't ends that step as
 /// INCONCLUSIVE (the restore in step 6 still runs).
@@ -103,6 +105,12 @@ struct MacOSLimitVerification {
     static let noLimitMinimumPercent = 85
     /// The battery must be at least this many points below the target, so charging is expected to start.
     static let headroom = 5
+    /// How far under macOS's limit the battery may start: macOS holds it a point or two under without
+    /// charging. From there it charges on up to the limit after the restore, so the wait for that
+    /// charging to stop grows by `secondsPerPointUnder` for each point it started under.
+    static let underLimit = 3
+    /// About twice the 85 s a point this Mac took at 3.7 A on 2026-12-21.
+    static let secondsPerPointUnder = 180
     /// How long to wait for each charging response: about four gauge refreshes.
     static let chargeWaitSeconds = 240
     /// At least this many mA into the battery counts as charging; at most `notChargingMA` as not charging.
@@ -158,8 +166,8 @@ struct MacOSLimitVerification {
         }
         switch form {
         case .limitOn:
-            guard let beforeLimit, battery.percent >= beforeLimit else {
-                return refused("battery at \(battery.percent)%: it needs to be at macOS's limit (\(beforeLimit.map { "\($0)%" } ?? "none")) or above, so charging is expected to stop again once the limit is restored")
+            guard let beforeLimit, battery.percent >= beforeLimit - Self.underLimit else {
+                return refused("battery at \(battery.percent)%: it needs to be at \(beforeLimit.map { "\($0 - Self.underLimit)% or above (at most \(Self.underLimit) points under macOS's \($0)% limit)" } ?? "macOS's limit or above"), so charging is expected to stop again once the limit is restored")
             }
             guard battery.percent <= target - Self.headroom else {
                 return refused("battery at \(battery.percent)%: it needs to be at \(target - Self.headroom)% or below so charging is expected to start at a \(target)% limit")
@@ -176,6 +184,9 @@ struct MacOSLimitVerification {
             }
         }
         if let why = env.stop.reason { return refused("stopped before anything was written (\(why))") }
+        // Started under the limit: after the restore the battery charges on up to it before stopping.
+        let pointsUnder = form == .limitOn ? max(0, (beforeLimit ?? 0) - battery.percent) : 0
+        let restoreWait = Self.chargeWaitSeconds + pointsUnder * Self.secondsPerPointUnder
 
         // What the response to the change and to the restore look like in each form.
         let charges: (String, (Int) -> Bool) = ("raised", { $0 >= Self.chargingMA })
@@ -254,11 +265,11 @@ struct MacOSLimitVerification {
         }
         // The charging must answer the restore too: stop under the original limit, or start again with none.
         if outcome == .pass {
-            env.log("waiting for the charging to \(restoreWord) (up to \(Self.chargeWaitSeconds) s) …")
-            switch observe(restorePhase, until: restoreSeen) {
+            env.log("waiting for the charging to \(restoreWord) (up to \(restoreWait) s) …")
+            switch observe(restorePhase, for: restoreWait, until: restoreSeen) {
             case .seen(let ma): env.log("\(form == .noLimit ? "charging" : "not charging"): \(ma) mA on a fresh gauge reading")
             case .notSeen(let last):
-                outcome = .inconclusive("the original \(form == .noLimit ? "state (no limit)" : "limit") is back, but the battery \(form == .noLimit ? "hadn't started charging again" : "was still charging") \(Self.chargeWaitSeconds) s later (\(Self.describeLast(last)))")
+                outcome = .inconclusive("the original \(form == .noLimit ? "state (no limit)" : "limit") is back, but the battery \(form == .noLimit ? "hadn't started charging again" : "was still charging") \(restoreWait) s later (\(Self.describeLast(last)))")
             case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
             case .stopped(let why): outcome = .interrupted(why)
             }
@@ -281,10 +292,10 @@ struct MacOSLimitVerification {
     /// Reads the battery once a second until a settled fresh gauge refresh (see
     /// `AdapterVerification.settledFresh`) has a current that `matches`, the time runs out, or a stop
     /// arrives. Only refreshes at least 10 s after this phase began count, so an old current can't decide it.
-    private func observe(_ phase: String, until matches: (Int) -> Bool) -> Response {
+    private func observe(_ phase: String, for seconds: Int = Self.chargeWaitSeconds, until matches: (Int) -> Bool) -> Response {
         let began = env.now()
         var samples: [AdapterVerification.Sample] = []
-        for _ in 0..<Self.chargeWaitSeconds {
+        for _ in 0..<seconds {
             if let why = env.stop.reason { return .stopped(why) }
             if let b = env.readBattery() {
                 let at = env.now()

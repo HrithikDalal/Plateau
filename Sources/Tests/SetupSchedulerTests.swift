@@ -65,8 +65,11 @@ struct SetupSchedulerTests {
 
     @Test func limitOnFormConditions() {
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(82), macOSLimit: limit(80)) == nil)
-        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(95), macOSLimit: limit(80)) == "Waiting: the battery needs to be between 80% and 85%")
-        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(78), macOSLimit: limit(80)) == "Waiting: the battery needs to be between 80% and 85%")
+        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(95), macOSLimit: limit(80)) == "Waiting: the battery needs to be between 77% and 85%")
+        // macOS holds a battery a point or two under its limit without charging: that still counts.
+        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(78), macOSLimit: limit(80)) == nil)
+        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(77), macOSLimit: limit(80)) == nil)
+        #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(76), macOSLimit: limit(80)) == "Waiting: the battery needs to be between 77% and 85%")
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(82, plugged: false), macOSLimit: limit(80)) == "Waiting: plug in the charger")
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(82, ma: 500), macOSLimit: limit(80)) != nil, "charging: no response to tell apart")
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(96), macOSLimit: limit(95)) != nil, "a limit above 90% can't be raised by 10")

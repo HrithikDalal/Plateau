@@ -408,8 +408,10 @@ sudo launchctl kickstart -k system/com.plateau.helper
 **It stops with nothing written unless the preferences hold exactly the limit macOS reports** (state 1,
 same percentage): otherwise restoring them might not restore the limit, and the printed values are the
 finding. It also stops unless the charger is connected, the battery isn't charging, and the battery sits
-between macOS's limit and 5 points above it (80–85% for an 80% limit), so a charging response is expected
-to start and then stop again. Then:
+between 3 points under macOS's limit and 5 points above it (77–85% for an 80% limit), so a charging
+response is expected to start and then stop again. Under the limit counts because macOS holds a battery a
+point or two under its limit without charging (seen on this Mac on 2026-12-22: 78–79% at an 80% limit).
+Then:
 
 1. It records the values and raises the limit by 10 (80% → 90%), wide enough that macOS's reported habit
    of resuming only about 5 points below its limit doesn't get in the way. It watches `battlimit` for up
@@ -421,10 +423,12 @@ to start and then stop again. Then:
    change or once charging stops (seen on this Mac on 2026-12-18: about 4 minutes; `batt` describes the
    same). So the watch lasts until one of those happens plus 60 s, capped at 10 minutes, and logs only
    when something changes.
-4. It waits up to 4 minutes for the charging to stop.
+4. It waits up to 4 minutes for the charging to stop, plus 3 minutes for each point the battery started
+   under the limit: from there it rightly charges on up to the limit first (about 85 s a point on this
+   Mac).
 
-Usually about 6–8 minutes, at most about 19. The charger stays on throughout; the battery gains a point or
-two. Idle sleep is blocked while it runs; a forced sleep (lid) stops the check, which restores the values
+Usually about 6–8 minutes (a few more from under the limit), at most about 28. The charger stays on
+throughout; the battery gains a point or two, or up to the limit from under it. Idle sleep is blocked while it runs; a forced sleep (lid) stops the check, which restores the values
 first.
 
 **What a PASS proves.** That writing these preferences as root changes macOS's own limit on this Mac,
@@ -434,8 +438,8 @@ doesn't cover writing 100% (Top up and calibration first do that live, in mornin
 the limit macOS resumes, or limits below 80%, which Plateau refuses.
 
 **Before you start:** quit any other battery app (it may set the same limit); the
-Plateau helper service not running; charger connected; battery at 80–85% and not charging (with the 80%
-limit holding, it sits at 80%); no Plateau change on record (`build/com.plateau.helper --record` shows
+Plateau helper service not running; charger connected; battery at 77–85% and not charging (with the 80%
+limit holding, it sits at 78–80%); no Plateau change on record (`build/com.plateau.helper --record` shows
 "outstanding changes: none"). Every battery reading while it waits must show the charger connected: an
 unplug, even a brief one, ends that wait as INCONCLUSIVE (the values are still restored).
 
