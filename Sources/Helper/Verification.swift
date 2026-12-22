@@ -190,9 +190,15 @@ enum Verification {
         _ = sources
         env.log("")
         switch report.outcome {
+        case .pass where report.form == .noLimit:
+            env.log("Result: PASS (no-limit form). macOS took an \(MacOSLimitVerification.noLimitTarget)% limit from the preferences and the charging stopped;")
+            env.log("with the original values restored, macOS reported no limit again and the battery charged again.")
+            fallthrough
         case .pass:
-            env.log("Result: PASS. macOS took the raised limit from the preferences and the battery started charging;")
-            env.log("with the original values restored, macOS reported the original limit and the charging stopped.")
+            if report.form != .noLimit {
+                env.log("Result: PASS (limit-on form). macOS took the raised limit from the preferences and the battery started charging;")
+                env.log("with the original values restored, macOS reported the original limit and the charging stopped.")
+            }
             env.log("This proves that Plateau can set macOS's limit and that macOS charges by it. Writing 100% (Top up,")
             env.log("calibration) and how far below the limit macOS resumes charging are not covered.")
             env.log("To let Plateau set it, add to \(WritePolicy.path) (root-owned, mode 644):")

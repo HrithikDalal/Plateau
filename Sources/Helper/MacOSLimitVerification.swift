@@ -47,7 +47,15 @@ struct MacOSLimitVerification {
         var now: () -> TimeInterval = { Date().timeIntervalSince1970 }
         /// Called once the preferences are back as recorded (or nothing was written), so a held sleep can go ahead.
         var onRestored: () -> Void = {}
+        /// Whether the no-limit form may run when macOS reports no limit (the CLI: yes; the helper's
+        /// setup checks: only once `SetupFeature.noLimitFormApproved`).
+        var allowNoLimit: Bool = true
     }
+
+    /// Which check runs, picked from what macOS reports at the start: a limit on (raise it by
+    /// `raiseBy`, expect charging to start, put it back, expect it to stop) or none (set
+    /// `noLimitTarget`, expect charging to stop, remove it, expect charging to start again).
+    enum Form: String, Sendable { case limitOn, noLimit }
 
     enum Outcome: Equatable {
         case refused(String)
@@ -67,6 +75,7 @@ struct MacOSLimitVerification {
     struct Report {
         var outcome: Outcome
         var target: Int?
+        var form: Form?
         var exitCode: Int32 {
             switch outcome {
             case .pass: return 0
@@ -89,6 +98,9 @@ struct MacOSLimitVerification {
     static let pollSeconds: TimeInterval = 2
     /// How far above the current limit the check sets macOS's.
     static let raiseBy = 10
+    /// The no-limit form sets this limit, and needs the battery at `noLimitMinimumPercent` or above.
+    static let noLimitTarget = 80
+    static let noLimitMinimumPercent = 85
     /// The battery must be at least this many points below the target, so charging is expected to start.
     static let headroom = 5
     /// How long to wait for each charging response: about four gauge refreshes.
@@ -112,34 +124,67 @@ struct MacOSLimitVerification {
         if case .unknown(let why) = before.reading { return Report(outcome: .refused("can't read macOS's current limit (\(why))")) }
         let original = prefs.read()
         let beforeLimit = before.effectiveLimit
-        let target = (beforeLimit ?? 100) + Self.raiseBy
+        let form: Form
+        if case .none = before.reading { form = .noLimit } else { form = .limitOn }
+        func refused(_ why: String) -> Report { Report(outcome: .refused(why), form: form) }
+        let target = form == .noLimit ? Self.noLimitTarget : (beforeLimit ?? 100) + Self.raiseBy
         env.log("macOS reports: \(before.summary) \(Self.describe(before))")
         env.log("preferences now: MCLFeatureState \(original.featureState.map(String.init) ?? "absent"), mclLimitValue \(original.limit.map(String.init) ?? "absent")")
         env.log("CHLT before: \(env.readCHLT() ?? "unreadable")")
-        // Restoring "exactly" only restores macOS's limit if these two keys are where that limit lives.
-        // If they don't match what macOS reports, the limit comes from somewhere else: stop here.
-        guard original.featureState == 1, let beforeLimit, original.limit == beforeLimit else {
-            return Report(outcome: .refused("the preferences don't hold the limit macOS reports (\(beforeLimit.map { "\($0)%" } ?? "no limit")), so restoring them might not restore it. The values above are the finding"))
+        switch form {
+        case .limitOn:
+            // Restoring "exactly" only restores macOS's limit if these two keys are where that limit lives.
+            // If they don't match what macOS reports, the limit comes from somewhere else: stop here.
+            guard original.featureState == 1, let beforeLimit, original.limit == beforeLimit else {
+                return refused("the preferences don't hold the limit macOS reports (\(beforeLimit.map { "\($0)%" } ?? "no limit")), so restoring them might not restore it. The values above are the finding")
+            }
+            guard target <= 100 else {
+                return refused("macOS's limit is \(beforeLimit)%; the check needs it at \(100 - Self.raiseBy)% or below so it can raise it by \(Self.raiseBy)")
+            }
+        case .noLimit:
+            guard env.allowNoLimit else {
+                return refused("macOS has no charge limit set; this check needs one at \(100 - Self.raiseBy)% or below (System Settings → Battery)")
+            }
+            guard original.featureState != 1 else {
+                return refused("the preferences don't hold the limit macOS reports (no limit), so restoring them might not restore it. The values above are the finding")
+            }
         }
-        guard target <= 100 else {
-            return Report(outcome: .refused("macOS's limit is \(beforeLimit)%; the check needs it at \(100 - Self.raiseBy)% or below so it can raise it by \(Self.raiseBy)"))
-        }
-        guard let battery = env.readBattery() else { return Report(outcome: .refused("battery unreadable")) }
+        env.log("form: \(form == .noLimit ? "no limit on: set \(target)%, expect charging to stop, remove it, expect it back" : "limit on: raise to \(target)%, expect charging, put it back, expect it to stop")")
+        guard let battery = env.readBattery() else { return refused("battery unreadable") }
         env.log("battery: \(battery.percent)%, plugged=\(battery.isPluggedIn ? "yes" : "no"), current \(battery.amperageMA) mA")
-        guard battery.isPluggedIn else { return Report(outcome: .refused("plug in the charger first")) }
+        guard battery.isPluggedIn else { return refused("plug in the charger first") }
         guard battery.gaugeUpdatedAt != nil else {
-            return Report(outcome: .refused("the battery gauge doesn't report when it last refreshed, so fresh readings couldn't be told from old ones"))
+            return refused("the battery gauge doesn't report when it last refreshed, so fresh readings couldn't be told from old ones")
         }
-        guard battery.percent >= beforeLimit else {
-            return Report(outcome: .refused("battery at \(battery.percent)%: it needs to be at macOS's limit (\(beforeLimit)%) or above, so charging is expected to stop again once the limit is restored"))
+        switch form {
+        case .limitOn:
+            guard let beforeLimit, battery.percent >= beforeLimit else {
+                return refused("battery at \(battery.percent)%: it needs to be at macOS's limit (\(beforeLimit.map { "\($0)%" } ?? "none")) or above, so charging is expected to stop again once the limit is restored")
+            }
+            guard battery.percent <= target - Self.headroom else {
+                return refused("battery at \(battery.percent)%: it needs to be at \(target - Self.headroom)% or below so charging is expected to start at a \(target)% limit")
+            }
+            guard battery.amperageMA < Self.chargingMA else {
+                return refused("the battery is already charging (\(battery.amperageMA) mA), so the check couldn't tell a response apart")
+            }
+        case .noLimit:
+            guard battery.percent >= Self.noLimitMinimumPercent else {
+                return refused("battery at \(battery.percent)%: it needs to be at \(Self.noLimitMinimumPercent)% or above so charging is expected to stop at a \(target)% limit")
+            }
+            guard battery.amperageMA >= Self.chargingMA else {
+                return refused("the battery isn't charging (\(battery.amperageMA) mA), so the check couldn't tell a response apart")
+            }
         }
-        guard battery.percent <= target - Self.headroom else {
-            return Report(outcome: .refused("battery at \(battery.percent)%: it needs to be at \(target - Self.headroom)% or below so charging is expected to start at a \(target)% limit"))
-        }
-        guard battery.amperageMA < Self.chargingMA else {
-            return Report(outcome: .refused("the battery is already charging (\(battery.amperageMA) mA), so the check couldn't tell a response apart"))
-        }
-        if let why = env.stop.reason { return Report(outcome: .refused("stopped before anything was written (\(why))")) }
+        if let why = env.stop.reason { return refused("stopped before anything was written (\(why))") }
+
+        // What the response to the change and to the restore look like in each form.
+        let charges: (String, (Int) -> Bool) = ("raised", { $0 >= Self.chargingMA })
+        let stops: (String, (Int) -> Bool) = ("restored", { $0 <= Self.notChargingMA })
+        let (changePhase, changeSeen) = form == .noLimit ? ("lowered", stops.1) : charges
+        let (restorePhase, restoreSeen) = form == .noLimit ? ("restored", charges.1) : stops
+        let changeWord = form == .noLimit ? "stop" : "start"
+        let restoreWord = form == .noLimit ? "start again" : "stop"
+        func shown(_ l: Int?) -> String { l.map { "\($0)%" } ?? "no limit" }
 
         env.log("setting macOS's Charge Limit to \(target)% …")
         var outcome: Outcome
@@ -150,67 +195,67 @@ struct MacOSLimitVerification {
             case .seen(let after):
                 env.log("macOS now reports \(target)% (after about \(Int(after)) s)")
                 env.log("CHLT at \(target)%: \(env.readCHLT() ?? "unreadable")")
-                env.log("waiting for the battery to start charging (up to \(Self.chargeWaitSeconds) s) …")
-                switch observe("raised", until: { $0 >= Self.chargingMA }) {
+                env.log("waiting for the battery to \(changeWord) charging (up to \(Self.chargeWaitSeconds) s) …")
+                switch observe(changePhase, until: changeSeen) {
                 case .seen(let ma):
                     outcome = .pass
-                    env.log("charging: \(ma) mA on a fresh gauge reading")
+                    env.log("\(form == .noLimit ? "not charging" : "charging"): \(ma) mA on a fresh gauge reading")
                 case .notSeen(let last):
-                    outcome = .inconclusive("macOS reported \(target)%, but the battery didn't start charging within \(Self.chargeWaitSeconds) s (\(Self.describeLast(last)))")
+                    outcome = .inconclusive("macOS reported \(target)%, but the battery didn't \(changeWord) charging within \(Self.chargeWaitSeconds) s (\(Self.describeLast(last)))")
                 case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
                 case .stopped(let why): outcome = .interrupted(why)
                 }
-            case .notSeen(let last): outcome = .inconclusive("macOS still reports \(last.map { "\($0)%" } ?? "no limit") after \(Int(Self.settleSeconds)) s")
+            case .notSeen(let last): outcome = .inconclusive("macOS still reports \(shown(last)) after \(Int(Self.settleSeconds)) s")
             case .stopped(let why): outcome = .interrupted(why)
             }
         } catch {
             outcome = .inconclusive("the write wasn't confirmed: \(error)")
         }
+        func report(_ o: Outcome) -> Report { Report(outcome: o, target: target, form: form) }
 
         let changed = hold.map { ctl.macOSLimitHold != $0 || prefs.read() != original } ?? ctl.macOSLimitChanged
         guard changed else {
             env.log("nothing was written, so there is nothing to restore")
             env.onRestored()
-            return Report(outcome: outcome, target: target)
+            return report(outcome)
         }
         env.log("restoring the original values …")
         let restored = hold.map { ctl.putBackMacOSLimit(original, keeping: $0) } ?? ctl.restoreMacOSLimit(force: true)
         guard restored == .restored else {
             env.log("RESTORE FAILED: the preferences didn't read back as recorded. Run --reset now; see docs/SAFETY.md §4.")
-            return Report(outcome: .restoreFailed("preferences not restored"), target: target)
+            return report(.restoreFailed("preferences not restored"))
         }
         env.log("preferences restored and read back")
         env.onRestored()
-        env.log("waiting for macOS to report \(beforeLimit)% again (while charging it takes a lower limit at the battery's next percent; up to \(Int(Self.restoreCapSeconds)) s) …")
-        func shown(_ l: Int?) -> String { l.map { "\($0)%" } ?? "no limit" }
+        env.log("waiting for macOS to report \(shown(beforeLimit)) again (while charging it takes a lower limit at the battery's next percent; up to \(Int(Self.restoreCapSeconds)) s) …")
         switch watchRestore(until: beforeLimit) {
         case .seen(let after, let trigger):
-            env.log("macOS reports \(beforeLimit)% again (after about \(Int(after)) s\(trigger.map { "; \($0)" } ?? ""))")
+            env.log("macOS reports \(shown(beforeLimit)) again (after about \(Int(after)) s\(trigger.map { "; \($0)" } ?? ""))")
             env.log("CHLT after: \(env.readCHLT() ?? "unreadable")")
         case .notApplied(let last, let trigger):
-            env.log("The preferences are back as recorded, but macOS still reports \(shown(last)), not the original \(beforeLimit)%, \(Int(Self.restoreGraceSeconds)) s after \(trigger).")
+            env.log("The preferences are back as recorded, but macOS still reports \(shown(last)), not the original \(shown(beforeLimit)), \(Int(Self.restoreGraceSeconds)) s after \(trigger).")
             env.log("Set it in System Settings → Battery. --reset won't help: the preferences already hold the original and the record is cleared.")
-            return Report(outcome: .restoreNotApplied("macOS still reports \(shown(last)) after \(trigger)"), target: target)
+            return report(.restoreNotApplied("macOS still reports \(shown(last)) after \(trigger)"))
         case .unconfirmed(let last, let why):
-            env.log("The preferences are back as recorded (\(beforeLimit)%); macOS still reported \(shown(last)) when the watch ended (\(why)).")
+            env.log("The preferences are back as recorded (\(shown(beforeLimit))); macOS still reported \(shown(last)) when the watch ended (\(why)).")
             env.log("macOS should take it at the battery's next percent change. Check with --macos-limit; if it still shows \(shown(last)) after that, set it in System Settings → Battery.")
-            return Report(outcome: .restoreUnconfirmed("\(why); macOS still reported \(shown(last))"), target: target)
+            return report(.restoreUnconfirmed("\(why); macOS still reported \(shown(last))"))
         case .stopped(let why, let last):
-            env.log("Stopped while waiting: the preferences hold \(beforeLimit)% again; macOS last reported \(shown(last)). It should take \(beforeLimit)% at the battery's next percent change; check with --macos-limit.")
-            return Report(outcome: .interrupted(why), target: target)
+            env.log("Stopped while waiting: the preferences hold \(shown(beforeLimit)) again; macOS last reported \(shown(last)). It should take \(shown(beforeLimit)) at the battery's next percent change; check with --macos-limit.")
+            return report(.interrupted(why))
         }
-        // The charging must stop again under the original limit.
+        // The charging must answer the restore too: stop under the original limit, or start again with none.
         if outcome == .pass {
-            env.log("waiting for the charging to stop (up to \(Self.chargeWaitSeconds) s) …")
-            switch observe("restored", until: { $0 <= Self.notChargingMA }) {
-            case .seen(let ma): env.log("not charging: \(ma) mA on a fresh gauge reading")
+            env.log("waiting for the charging to \(restoreWord) (up to \(Self.chargeWaitSeconds) s) …")
+            switch observe(restorePhase, until: restoreSeen) {
+            case .seen(let ma): env.log("\(form == .noLimit ? "charging" : "not charging"): \(ma) mA on a fresh gauge reading")
             case .notSeen(let last):
-                outcome = .inconclusive("the original limit is back, but the battery was still charging \(Self.chargeWaitSeconds) s later (\(Self.describeLast(last)))")
+                outcome = .inconclusive("the original \(form == .noLimit ? "state (no limit)" : "limit") is back, but the battery \(form == .noLimit ? "hadn't started charging again" : "was still charging") \(Self.chargeWaitSeconds) s later (\(Self.describeLast(last)))")
             case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
             case .stopped(let why): outcome = .interrupted(why)
             }
         }
-        return Report(outcome: outcome, target: target)
+        return report(outcome)
     }
 
     /// `unplugged`: a reading in the phase had the charger disconnected. A drain then reads as "not
@@ -273,7 +318,7 @@ struct MacOSLimitVerification {
     /// since the start, if it wasn't charging), `unconfirmed` at the cap or on an unplugged reading, and
     /// `stopped` on a stop: the preferences are already restored, so a stop needn't wait.
     /// Logs only when something changes, plus once a minute.
-    private func watchRestore(until limit: Int) -> RestoreWatch {
+    private func watchRestore(until limit: Int?) -> RestoreWatch {
         var waited: TimeInterval = 0
         let first = env.readBattery()
         let basePercent = first?.percent

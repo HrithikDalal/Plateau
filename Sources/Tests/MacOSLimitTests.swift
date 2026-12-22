@@ -292,7 +292,7 @@ final class FakeLimitBattery {
     /// Seconds of charging per percent point; nil: the percent never changes.
     var secondsPerPercent: TimeInterval?
     private var chargedFor: TimeInterval = 0
-    private var gaugeAmp = 0
+    var gaugeAmp = 0
 
     init(_ prefs: FakeMacOSLimit) {
         self.prefs = prefs
@@ -335,7 +335,7 @@ final class FakeLimitBattery {
 struct MacOSLimitVerificationTests {
     func run(_ prefs: FakeMacOSLimit, dir: String = limitDir(), stopAfterWrites: Int? = nil,
              stopWhenCharging: Bool = false, battery: FakeLimitBattery? = nil, chlt: Bool = false,
-             reading: (() -> SystemChargeLimit)? = nil,
+             reading: (() -> SystemChargeLimit)? = nil, allowNoLimit: Bool = true,
              onWait: ((FakeLimitBattery) -> Void)? = nil) -> (MacOSLimitVerification.Report, [String], SMCController) {
         let ctl = limitController(prefs, policy: .disabled, dir: dir)
         let stop = StopRequest()
@@ -351,7 +351,7 @@ struct MacOSLimitVerificationTests {
             },
             stop: stop, log: { lines.append($0) },
             readCHLT: { chlt ? String(format: "%02x 05 05", prefs.reported ?? 0) : nil },
-            readBattery: { bat.reading() }, now: { bat.clock })
+            readBattery: { bat.reading() }, now: { bat.clock }, allowNoLimit: allowNoLimit)
         return (MacOSLimitVerification(env: env).run(), lines, ctl)
     }
 
@@ -496,6 +496,69 @@ struct MacOSLimitVerificationTests {
         #expect(after.macOSLimitOriginal?.limit == 80)
         #expect(after.macOSLimitWritten?.limit == 85)
         #expect(ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty)
+    }
+
+    // MARK: The no-limit form
+
+    /// No limit on: plugged in and charging at `percent`, `ma` into the battery.
+    func noLimitRig(percent: Int = 88, ma: Int = 200) -> (FakeMacOSLimit, FakeLimitBattery) {
+        let prefs = FakeMacOSLimit(state: 0, limit: 80)
+        let bat = FakeLimitBattery(prefs)
+        bat.percent = percent
+        bat.charging = ma >= MacOSLimitVerification.chargingMA
+        bat.gaugeAmp = ma
+        return (prefs, bat)
+    }
+
+    @Test func noLimitPassesWhenChargingStopsThenResumes() {
+        let (prefs, bat) = noLimitRig()
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(r.outcome == .pass && r.form == .noLimit && r.target == 80)
+        #expect(prefs.writes == [MCLValues(featureState: 1, limit: 80), MCLValues(featureState: 0, limit: 80)])
+        #expect(prefs.values == MCLValues(featureState: 0, limit: 80) && prefs.reported == nil)
+        #expect(!ctl.hasOutstandingChanges)
+        #expect(lines.contains("not charging: 0 mA on a fresh gauge reading"))
+        #expect(lines.contains("charging: 1500 mA on a fresh gauge reading"))
+    }
+
+    @Test func noLimitRefusesBelow85() {
+        let (prefs, bat) = noLimitRig(percent: 84)
+        let (r, _, _) = run(prefs, battery: bat)
+        guard case .refused(let why) = r.outcome else { Issue.record("expected refused, got \(r.outcome)"); return }
+        #expect(why.contains("85%"))
+        #expect(prefs.writes.isEmpty)
+    }
+
+    @Test func noLimitRefusesWhenNotCharging() {
+        let (prefs, bat) = noLimitRig(ma: 40)
+        let (r, _, _) = run(prefs, battery: bat)
+        guard case .refused = r.outcome else { Issue.record("expected refused, got \(r.outcome)"); return }
+        #expect(prefs.writes.isEmpty)
+    }
+
+    @Test func noLimitInconclusiveWithoutTheStop() {
+        let (prefs, bat) = noLimitRig()
+        bat.keepsCharging = true
+        let (r, _, ctl) = run(prefs, battery: bat)
+        guard case .inconclusive = r.outcome else { Issue.record("expected inconclusive, got \(r.outcome)"); return }
+        #expect(prefs.values == MCLValues(featureState: 0, limit: 80) && !ctl.hasOutstandingChanges)
+    }
+
+    /// Review Focus 3: an unplug ends the check restore-first, as the unplug note the setup record
+    /// turns into "plug in the charger".
+    @Test func noLimitUnpluggedMidwayRestoresFirst() {
+        let (prefs, bat) = noLimitRig()
+        let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count == 1 { b.plugged = false } })
+        #expect(r.outcome == .inconclusive(MacOSLimitVerification.unpluggedNote))
+        #expect(prefs.values == MCLValues(featureState: 0, limit: 80) && !ctl.hasOutstandingChanges)
+    }
+
+    @Test func noLimitNotOfferedUnlessAllowed() {
+        let (prefs, bat) = noLimitRig()
+        let (r, _, _) = run(prefs, battery: bat, allowNoLimit: false)
+        guard case .refused(let why) = r.outcome else { Issue.record("expected refused, got \(r.outcome)"); return }
+        #expect(why.contains("limit"))
+        #expect(prefs.writes.isEmpty)
     }
 
     @Test func refusesWithAnOutstandingChangeOrAnUnreadableLimit() throws {
