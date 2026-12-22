@@ -85,7 +85,7 @@ extension AppModel {
             if forget { arguments.append("--forget") }
             let what = forget ? "remove its helper and forget which features passed their checks" : "remove its helper"
             return AdminRequest(arguments: arguments,
-                                prompt: leftovers ? "Plateau wants to \(what) and leave macOS's Charge Limit or the MagSafe light as they are now."
+                                prompt: leftovers ? "Plateau wants to \(what) and leave macOS's Charge Limit as it is now."
                                                   : "Plateau wants to \(what). It undoes every hardware change first.")
         }
     }
@@ -143,7 +143,7 @@ extension AppModel {
             return HelperActionResult(text: text, isProblem: false, offers: [], offersIssueLink: false)
         case .finished(status: 3, let output) where action == .remove(acceptLeftovers: false, forget: action.forgets):
             return HelperActionResult(
-                text: "The helper wasn't removed: macOS's Charge Limit or the MagSafe light couldn't be put back. Check System Settings → Battery → Charging.",
+                text: "The helper wasn't removed: macOS's Charge Limit couldn't be put back. Check System Settings → Battery → Charging.",
                 isProblem: true, offers: [.remove(acceptLeftovers: true, forget: action.forgets), .start], offersIssueLink: false, details: output)
         case .finished(status: 4, let output) where action.isRemove:
             return HelperActionResult(

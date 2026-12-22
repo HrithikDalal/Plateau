@@ -11,15 +11,13 @@ public enum SMCKeys {
     // Adapter disable (run from battery while plugged in)
     public static let chie = "CHIE"      // hex_: 08 = adapter off, 00 = adapter on
     public static let ch0i = "CH0I"      // ui8:  01 = adapter off, 00 = adapter on
-    // MagSafe LED
-    public static let aclc = "ACLC"      // ui8: 00 = system, 01 = off, 03 = green, 04 = orange (unverified)
 
     public static let temperatureCandidates = ["TB0T", "TB1T", "TB2T"]
     public static let systemPowerCandidates = ["PSTR"]
     public static let adapterPowerCandidates = ["PDTR"]
 
     public static var allProbed: [String] {
-        [chte, ch0b, ch0c, chie, ch0i, aclc] + temperatureCandidates + systemPowerCandidates + adapterPowerCandidates
+        [chte, ch0b, ch0c, chie, ch0i] + temperatureCandidates + systemPowerCandidates + adapterPowerCandidates
     }
 
     /// Bytes to write for a charge-inhibit state, sized to the key's actual length.
@@ -38,15 +36,6 @@ public enum SMCKeys {
         switch method {
         case .chie: return [enabled ? 0x00 : 0x08]
         case .ch0i: return [enabled ? 0x00 : 0x01]
-        }
-    }
-
-    public static func ledByte(_ led: LEDState) -> UInt8 {
-        switch led {
-        case .system: return 0x00
-        case .off: return 0x01
-        case .green: return 0x03
-        case .orange: return 0x04
         }
     }
 }
@@ -101,7 +90,6 @@ public enum HardwareProber {
         } else if unreadable[SMCKeys.chie] == nil, present[SMCKeys.ch0i] != nil {
             p.adapterControl = .ch0i
         }
-        p.magsafeLED = present[SMCKeys.aclc] != nil
         p.temperatureKeys = SMCKeys.temperatureCandidates.filter { key in
             guard present[key] != nil, let v = smc.readNumber(key) else { return false }
             return v > 0 && v < 90   // plausible battery temperature in °C

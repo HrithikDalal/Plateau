@@ -41,7 +41,6 @@ struct SetupSchedulerTests {
             }
         }
         #expect(seen == [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit])
-        #expect(!seen.contains(.magsafeLED), "the light needs the person; its row asks")
     }
 
     @Test func waitsTwoMinutesOfConditions() {

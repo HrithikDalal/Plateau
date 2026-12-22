@@ -112,7 +112,7 @@ struct EnergyModeRulesTests {
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 140
         #expect(EncodingGoldenTests.canon(r) == #"{"enabled":true,"maxBatteryTemperatureC":40,"minimumChargerWatts":140}"#)
         #expect(EncodingGoldenTests.canon(HelperRequest(command: .setEnergyMode, energyMode: .high, energyModeSource: .charger))
-                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":4}"#)
+                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":5}"#)
     }
 }
 
@@ -145,7 +145,7 @@ struct EnergyModeServiceTests {
         #expect(s.process(HelperRequest(command: .setEnergyMode, energyModeSource: .charger), now: t0).error == "Missing value")
         #expect(calls.all.isEmpty)
         // A mode outside 0-2 doesn't even decode.
-        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":4}"#.utf8))) == nil)
+        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":5}"#.utf8))) == nil)
     }
 
     @Test func allowedItRunsOnceForThatSourceAndReportsFailure() {
@@ -174,7 +174,7 @@ struct EnergyModeServiceTests {
         #expect(!WritePolicy.load(data: Data(#"{"powerMode":true}"#.utf8), ownerUID: 0, mode: 0o644, identity: id).0.powerMode)
         // Off, the new switches aren't written: a fresh policy encodes as before protocol 3.
         #expect(EncodingGoldenTests.canon(WritePolicy())
-                == #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{}}"#)
+                == #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"verifiedOn":{}}"#)
     }
 }
 

@@ -8,14 +8,14 @@
 #   sudo scripts/uninstall-helper.sh --purge-logs        also remove the logs (daemon log, verify-*.log)
 #   sudo scripts/uninstall-helper.sh --user-data         also remove the app's settings and history
 #                                                        for the user who invoked sudo
-#   sudo scripts/uninstall-helper.sh --accept-leftovers  go on if only macOS's Charge Limit or the MagSafe
-#                                                        light couldn't be put back (--reset exit 3)
+#   sudo scripts/uninstall-helper.sh --accept-leftovers  go on if only macOS's Charge Limit couldn't be
+#                                                        put back (--reset exit 3)
 #   sudo scripts/uninstall-helper.sh --accept-charger-warning
 #                                                        go on although the charger key reads "off" with
 #                                                        nothing recorded (--reset exit 4; see SAFETY §5)
 #
-# Exit status: 0 removed; 3 not removed, only macOS's Charge Limit or the MagSafe light couldn't be put
-# back (--accept-leftovers goes on); 4 not removed, the charger key reads "off" with nothing recorded
+# Exit status: 0 removed; 3 not removed, only macOS's Charge Limit couldn't be put back
+# (--accept-leftovers goes on); 4 not removed, the charger key reads "off" with nothing recorded
 # (--accept-charger-warning goes on); 1 any other failure. The app's Hardware & Safety page reads these.
 #
 # The rollback also puts macOS's own Charge Limit back as it was, if Plateau changed it.
@@ -56,20 +56,20 @@ fi
 # 2. Explicit rollback from the on-disk record (covers crashes and --verify runs, and restores macOS's
 #    Charge Limit, which stopping the daemon deliberately leaves alone). Stop on failure.
 #    --reset exits 0 when nothing is left, 1 when the charger or charging is, 3 when only macOS's Charge
-#    Limit or the MagSafe light is, 4 when the charger key reads "off" with nothing recorded.
+#    Limit is, 4 when the charger key reads "off" with nothing recorded.
 STOPPED_NOTE="The helper service is stopped. To start it again: sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist"
 if [[ -x $HELPER ]]; then
   "$HELPER" --reset
   RESET=$?
   if (( RESET == 3 && LEFTOVERS )); then
-    echo "macOS's Charge Limit or the MagSafe light couldn't be put back. The charger and charging are at their defaults."
+    echo "macOS's Charge Limit couldn't be put back. The charger and charging are at their defaults."
     echo "Set the limit you want in System Settings → Battery → Charging."
   elif (( RESET == 4 && CHARGER_WARNING )); then
     echo "Going on although the charger key reads \"off\" with nothing recorded (see the WARNING above)."
   elif (( RESET != 0 )); then
     echo "Rollback incomplete. Nothing was removed, so the helper and its record can still restore the charger."
     echo "Try again with: sudo $HELPER --reset   (then re-run this script)"
-    (( RESET == 3 )) && echo "Only macOS's Charge Limit or the MagSafe light is left: re-run with --accept-leftovers to remove Plateau anyway."
+    (( RESET == 3 )) && echo "Only macOS's Charge Limit is left: re-run with --accept-leftovers to remove Plateau anyway."
     (( RESET == 4 )) && echo "The charger key reads \"off\" but nothing is recorded: see docs/SAFETY.md §5. Re-run with --accept-charger-warning to remove Plateau anyway."
     echo "$STOPPED_NOTE"
     (( RESET == 3 || RESET == 4 )) && exit $RESET

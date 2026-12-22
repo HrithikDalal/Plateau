@@ -32,7 +32,6 @@ struct RollbackRecordGoldenTests {
             (HelperState(), #"{"dirty":[],"schema":1}"#),
             (HelperState(dirty: ["adapter"]), #"{"dirty":["adapter"],"schema":1}"#),
             (HelperState(dirty: ["inhibit"]), #"{"dirty":["inhibit"],"schema":1}"#),
-            (HelperState(dirty: ["led"], ledOriginal: 2), #"{"dirty":["led"],"ledOriginal":2,"schema":1}"#),
             (HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
                          macOSLimitWritten: MCLValues(featureState: 1, limit: 100)),
              #"{"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100},"schema":1}"#),
@@ -55,11 +54,11 @@ struct RollbackRecordGoldenTests {
 
     /// Architect 13: the names are an enum in the code, spelled exactly as before on disk.
     @Test func mechanismNamesAreSpelledAsOnDisk() throws {
-        #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "inhibit", "led", "macoslimit"])
-        #expect(Mechanism.allCases.map(\.description) == ["adapter", "inhibit", "led", "macoslimit"], "log lines unchanged")
+        #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "inhibit", "macoslimit"])
+        #expect(Mechanism.allCases.map(\.description) == ["adapter", "inhibit", "macoslimit"], "log lines unchanged")
         var s = HelperState()
         for m in Mechanism.allCases { s.dirty.insert(m) }
-        #expect(try bytes(s) == #"{"dirty":["adapter","inhibit","led","macoslimit"],"schema":1}"#)
+        #expect(try bytes(s) == #"{"dirty":["adapter","inhibit","macoslimit"],"schema":1}"#)
         #expect(HelperState.assumedFromUnreadable.dirty == ["adapter", "inhibit"])
     }
 
@@ -68,20 +67,21 @@ struct RollbackRecordGoldenTests {
     @Test func anUnknownMechanismNameSurvivesAndCountsAsOutstanding() throws {
         let store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        try Data(#"{"schema":1,"dirty":["led","fan"],"ledOriginal":2}"#.utf8).write(to: URL(fileURLWithPath: store.path))
+        try Data(#"{"schema":1,"dirty":["adapter","fan"]}"#.utf8).write(to: URL(fileURLWithPath: store.path))
         let loaded = store.read()
-        #expect(!loaded.unreadable && loaded.state.dirty == ["led", "fan"] && loaded.state.ledOriginal == 2)
-        try store.update { $0.dirty.remove(.led) }
+        #expect(!loaded.unreadable && loaded.state.dirty == ["adapter", "fan"])
+        try store.update { $0.dirty.remove(.adapter) }
         #expect(store.read().state.dirty == ["fan"])
         #expect(HelperExit.reset(outstanding: ["fan"]) == 1, "an unknown change blocks a clean reset")
-        #expect(HelperExit.reset(outstanding: ["led", "macoslimit"]) == 3)
+        #expect(HelperExit.reset(outstanding: ["fan", "macoslimit"]) == 1)
     }
 
-    /// Records written before this test existed (by hand, from the code at 88ad051) still load the same.
+    /// Records written before this test existed (by hand, from the code at 88ad051) still load the same,
+    /// less the MagSafe light, which was removed: its name and byte are dropped.
     @Test func earlierRecordsDecodeTheSame() throws {
         let earlier = #"{"schema":1,"dirty":["led","adapter"],"ledOriginal":2,"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100}}"#
         let s = try JSONDecoder().decode(HelperState.self, from: Data(earlier.utf8))
-        #expect(s == HelperState(dirty: ["led", "adapter"], ledOriginal: 2,
+        #expect(s == HelperState(dirty: ["adapter"],
                                  macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
                                  macOSLimitWritten: MCLValues(featureState: 1, limit: 100)))
     }

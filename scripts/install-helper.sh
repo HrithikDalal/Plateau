@@ -63,7 +63,7 @@ SOCK=/var/run/com.plateau.helper.sock
 POLICY="$SUPPORT/helper-policy.json"
 CONSENT_FILE="$SUPPORT/setup-consent.json"
 # What --consent agrees to: fixed here, never taken from the app.
-CONSENT_FEATURES=(powerMetrics powerMode adapterControl macOSChargeLimit magsafeLED)
+CONSENT_FEATURES=(powerMetrics powerMode adapterControl macOSChargeLimit)
 
 [[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo scripts/install-helper.sh <checksum>"; exit 1; }
 EXPECT=${1:-}

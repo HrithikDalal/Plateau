@@ -199,7 +199,7 @@ struct RepeatLimiterTests {
 
     /// `holdOnDisconnect` is an instruction: a state that differs only there is already in place.
     @Test func holdOnDisconnectIsNotAHardwareDifference() {
-        let a = AppliedState(allowCharging: true, adapterEnabled: true, led: .system, holdOnDisconnect: true)
+        let a = AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: true)
         #expect(a != .safeDefault && a.sameHardware(as: .safeDefault))
         #expect(!AppliedState(adapterEnabled: false).sameHardware(as: .safeDefault))
         #expect(!AppliedState(allowCharging: false).sameHardware(as: .safeDefault))

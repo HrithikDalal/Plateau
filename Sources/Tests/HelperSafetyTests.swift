@@ -17,7 +17,8 @@ final class FakeSMC: SMCAccess {
 
     init(keys: [String: (type: String, bytes: [UInt8])]) { self.keys = keys }
 
-    /// This development Mac's profile: CHIE + ACLC (value 02), no charge-inhibit key.
+    /// This development Mac's profile: CHIE, no charge-inhibit key, and ACLC (the MagSafe light, value 02),
+    /// which Plateau no longer reads or writes.
     static func thisMac() -> FakeSMC {
         FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "ACLC": ("ui8 ", [0x02]), "TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])])
     }
@@ -56,11 +57,11 @@ struct HelperSafetyTests {
                       store: store ?? self.store, batteryPercent: { battery })
     }
 
-    private let dischargeRequest = AppliedState(allowCharging: false, adapterEnabled: false, led: .green)
+    private let dischargeRequest = AppliedState(allowCharging: false, adapterEnabled: false)
 
     @Test func probeMatchesThisMac() {
         let p = HardwareProber.probe(smc: FakeSMC.thisMac())
-        #expect(p.adapterControl == .chie && p.chargeInhibit == nil && p.magsafeLED)
+        #expect(p.adapterControl == .chie && p.chargeInhibit == nil)
         #expect(p.temperatureKeys == ["TB0T"])
     }
 
@@ -69,7 +70,7 @@ struct HelperSafetyTests {
         let ctl = make(smc, policy: .disabled)
         let refused = try ctl.apply(dischargeRequest)
         #expect(smc.writes.isEmpty)
-        #expect(refused.count == 3)
+        #expect(refused.count == 2)
         #expect(ctl.current == .safeDefault)
     }
 
@@ -123,27 +124,27 @@ struct HelperSafetyTests {
 
     @Test func crashThenRestartRollsBack() throws {
         let smc = FakeSMC.thisMac()
-        let first = make(smc, policy: WritePolicy(adapterControl: true, magsafeLED: true))
-        try first.apply(AppliedState(adapterEnabled: false, led: .orange))
-        #expect(smc.keys["CHIE"]!.bytes == [0x08] && smc.keys["ACLC"]!.bytes == [0x04])
+        let first = make(smc, policy: WritePolicy(adapterControl: true))
+        try first.apply(AppliedState(adapterEnabled: false))
+        #expect(smc.keys["CHIE"]!.bytes == [0x08])
         // "Crash": the first controller is gone; a fresh one (helper restart) rolls back from disk.
         let second = make(smc, policy: .disabled)
         let restored = second.rollBack(why: "startup")
         #expect(smc.keys["CHIE"]!.bytes == [0x00], "adapter back on even though policy is now disabled")
-        #expect(smc.keys["ACLC"]!.bytes == [0x02], "LED restored to the byte read before the first write")
-        #expect(restored.count == 2)
+        #expect(restored.count == 1)
         #expect(second.rollBack(why: "again").isEmpty, "nothing left to roll back")
     }
 
     @Test func failedWriteLeavesRollbackRecord() throws {
         let smc = FakeSMC.thisMac()
-        let ctl = make(smc, policy: WritePolicy(adapterControl: true, magsafeLED: true))
-        smc.failingKeys = ["ACLC"]
-        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false, led: .orange)) }
-        #expect(smc.keys["CHIE"]!.bytes == [0x08], "adapter write happened before the LED failure")
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
+        smc.failingKeys = ["CHIE"]
+        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+        #expect(ctl.hasOutstandingChanges, "recorded before the write was tried")
         smc.failingKeys = []
         ctl.rollBack(why: "apply failed")
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        #expect(!ctl.hasOutstandingChanges)
     }
 
     /// `--reset` and the uninstaller rely on this: a restore that fails leaves the record listing it,
@@ -161,14 +162,19 @@ struct HelperSafetyTests {
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
     }
 
-    @Test func untrustedStateFileIsNotUsedForLEDValue() throws {
+    /// A record from before the MagSafe light was removed, naming it and its byte: the light is left
+    /// alone, and the charger is still restored.
+    @Test func aRecordThatNamesTheLightNeverTouchesIt() throws {
         let smc = FakeSMC.thisMac()
-        // Tamper: a record claiming the original LED byte was 0x07.
-        try store.save(HelperState(dirty: ["led"], ledOriginal: 0x07))
-        let strict = HelperStateStore(path: store.path, requireRootOwner: true)   // temp file is user-owned → untrusted
-        let ctl = make(smc, policy: .disabled, store: strict)
+        smc.keys["CHIE"]!.bytes = [0x08]
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try Data(#"{"schema":1,"dirty":["led","adapter"],"ledOriginal":7}"#.utf8).write(to: URL(fileURLWithPath: store.path))
+        let ctl = make(smc, policy: .disabled)
         _ = ctl.rollBack(why: "startup")
-        #expect(!smc.writes.contains { $0.key == "ACLC" }, "never write a byte from an untrusted record")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00])
+        #expect(!smc.writes.contains { $0.key == "ACLC" } && !smc.reads.contains("ACLC"))
+        #expect(smc.keys["ACLC"]!.bytes == [0x02])
+        #expect(!ctl.hasOutstandingChanges)
     }
 
     @Test func corruptStateFileRollsBackDefaults() throws {
@@ -188,11 +194,11 @@ struct HelperSafetyTests {
     @Test func onlyWhitelistedKeysAreEverWritten() throws {
         let smc = FakeSMC.thisMac()
         smc.keys["CHLT"] = ("hex_", [0, 0, 0])   // undocumented key present on this Mac
-        let all = WritePolicy(adapterControl: true, chargeInhibit: true, magsafeLED: true, lowPowerMode: true)
+        let all = WritePolicy(adapterControl: true, chargeInhibit: true, lowPowerMode: true)
         let ctl = make(smc, policy: all)
-        _ = try? ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false, led: .green))
+        _ = try? ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false))
         ctl.rollBack(why: "test")
-        #expect(Set(smc.writes.map(\.key)).isSubset(of: ["CHIE", "ACLC"]))
+        #expect(Set(smc.writes.map(\.key)).isSubset(of: ["CHIE"]))
         #expect(smc.keys["CHLT"]!.bytes == [0, 0, 0])
     }
 }

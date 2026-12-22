@@ -12,9 +12,9 @@ struct AssumedRecordTests {
     var path: String { dir + "/helper-state.json" }
     func store(root: Bool = false) -> HelperStateStore { HelperStateStore(path: path, requireRootOwner: root) }
 
-    /// CHIE readable, CHTE present but unreadable (as bf keys can be), ACLC.
+    /// CHIE readable, CHTE present but unreadable (as bf keys can be).
     func mac() -> FakeSMC {
-        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0]), "ACLC": ("ui8 ", [0x02])])
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])])
         smc.unreadableKeys = ["CHTE"]
         return smc
     }

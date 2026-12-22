@@ -40,7 +40,7 @@ struct EncodingGoldenTests {
             ("MenuBarStyle", canon(MenuBarStyle.allCases)),
             ("BatteryHistory", canon(history)),
             ("WritePolicy", canon(WritePolicy(adapterControl: true, evidence: ["adapterControl": "checked"], verifiedOn: ["adapterControl": "Mac16,7"]))),
-            ("AppliedState", canon(AppliedState(allowCharging: false, adapterEnabled: true, led: .system, holdOnDisconnect: true))),
+            ("AppliedState", canon(AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true))),
             ("HelperRequest.apply", canon(HelperRequest(command: .apply, state: AppliedState()))),
             ("HelperRequest.lowPower", canon(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery))),
             ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, onlyIfUnchanged: true))),
@@ -57,7 +57,7 @@ struct EncodingGoldenTests {
     }
 
     static let goldens: [String: String] = [
-        "ChargeSettings": #"{"automaticDischarge":false,"calibrationLowPercent":10,"chargeLimit":80,"heatProtectionEnabled":false,"keepLimitWhenAppClosed":false,"magsafeIndicatesLimit":false,"maxTemperatureC":35,"preventSleepUntilLimit":false,"sailingEnabled":false,"sailingRange":5,"stopChargingWhenSleeping":false}"#,
+        "ChargeSettings": #"{"automaticDischarge":false,"calibrationLowPercent":10,"chargeLimit":80,"heatProtectionEnabled":false,"keepLimitWhenAppClosed":false,"maxTemperatureC":35,"preventSleepUntilLimit":false,"sailingEnabled":false,"sailingRange":5,"stopChargingWhenSleeping":false}"#,
         "ChargeController": #"{"heat":{"phase":{"idle":{}},"window":300},"sailingLatched":false,"sleepPending":false,"topUpActive":false}"#,
         "ScheduledTask": #"{"action":{"setChargeLimit":{"_0":80}},"enabled":true,"id":"11111111-2222-3333-4444-555555555555","rule":{"weekly":{"_0":[2]}},"start":788000000}"#,
         "ScheduleLogEntry": #"{"action":{"topUp":{}},"id":"<random>","occurrence":788000000,"outcome":"Done","ranAt":788000000,"taskID":"11111111-2222-3333-4444-555555555555"}"#,
@@ -67,20 +67,20 @@ struct EncodingGoldenTests {
         "NotificationPlanner": #"{"lastPosted":{}}"#,
         "MenuBarStyle": #"["iconAndPercent","percentOnly","iconOnly","iconAndTime","iconAndPower"]"#,
         "BatteryHistory": #"{"interval":60,"retention":604800,"samples":[{"batteryPowerW":0,"percent":80,"pluggedIn":true,"timestamp":788000000}]}"#,
-        "WritePolicy": #"{"adapterControl":true,"chargeInhibit":false,"evidence":{"adapterControl":"checked"},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
-        "AppliedState": #"{"adapterEnabled":true,"allowCharging":false,"holdOnDisconnect":true,"led":"system"}"#,
-        "HelperRequest.apply": #"{"command":"apply","protocolVersion":4,"state":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"}}"#,
-        "HelperRequest.lowPower": #"{"command":"setLowPowerMode","lowPowerMode":true,"lowPowerModeSource":"battery","protocolVersion":4}"#,
-        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":4}"#,
-        "HelperResponse": #"{"applied":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false,"led":"system"},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":4,"refused":["adapterControl"]}"#,
+        "WritePolicy": #"{"adapterControl":true,"chargeInhibit":false,"evidence":{"adapterControl":"checked"},"lowPowerMode":false,"macOSChargeLimit":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
+        "AppliedState": #"{"adapterEnabled":true,"allowCharging":false,"holdOnDisconnect":true}"#,
+        "HelperRequest.apply": #"{"command":"apply","protocolVersion":5,"state":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false}}"#,
+        "HelperRequest.lowPower": #"{"command":"setLowPowerMode","lowPowerMode":true,"lowPowerModeSource":"battery","protocolVersion":5}"#,
+        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":5}"#,
+        "HelperResponse": #"{"applied":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":5,"refused":["adapterControl"]}"#,
         // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
-        "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":4}"#,
-        "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":4}"#,
-        "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":4}"#,
+        "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":5}"#,
+        "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":5}"#,
+        "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":5}"#,
         // Saved only once changed from these defaults (AppModel.Stored.energyModeRules, optional).
         "EnergyModeRules": #"{"enabled":false,"maxBatteryTemperatureC":40,"minimumChargerWatts":90}"#,
-        "WritePolicy.powerMode": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
-        "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"magsafeLED":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
+        "WritePolicy.powerMode": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
+        "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
     ]
 
     @Test func eachTypeEncodesExactlyAsFrozen() {
@@ -113,5 +113,5 @@ struct EncodingGoldenTests {
         #expect(actual == golden)
     }
 
-    static let savedStateGolden: String? = #"{"catchUpMissed":false,"controller":{"heat":{"phase":{"idle":{}},"window":300},"sailingLatched":false,"sleepPending":false,"topUpActive":false},"lowPowerRules":{"enabled":false,"lowPercent":20,"onBattery":"leave","onCharger":"turnOff"},"menuBarStyle":"iconAndPercent","notificationPlanner":{"lastPosted":{}},"notificationSettings":{"notifyInSimulation":false,"overrides":{}},"popoverLayout":[{"section":"limit","visible":true},{"section":"actions","visible":true},{"section":"keepAwake","visible":true},{"section":"powerFlow","visible":true},{"section":"stats","visible":true},{"section":"history","visible":false}],"schema":1,"settings":{"automaticDischarge":false,"calibrationLowPercent":10,"chargeLimit":80,"heatProtectionEnabled":false,"keepLimitWhenAppClosed":false,"magsafeIndicatesLimit":false,"maxTemperatureC":35,"preventSleepUntilLimit":false,"sailingEnabled":false,"sailingRange":5,"stopChargingWhenSleeping":false},"showPercentInMenuBar":true,"simSpeed":60,"simulation":false,"taskLog":[],"tasks":[{"action":{"topUp":{}},"enabled":true,"id":"11111111-2222-3333-4444-555555555555","rule":{"daily":{}},"start":788000000}],"updateInterval":5}"#
+    static let savedStateGolden: String? = #"{"catchUpMissed":false,"controller":{"heat":{"phase":{"idle":{}},"window":300},"sailingLatched":false,"sleepPending":false,"topUpActive":false},"lowPowerRules":{"enabled":false,"lowPercent":20,"onBattery":"leave","onCharger":"turnOff"},"menuBarStyle":"iconAndPercent","notificationPlanner":{"lastPosted":{}},"notificationSettings":{"notifyInSimulation":false,"overrides":{}},"popoverLayout":[{"section":"limit","visible":true},{"section":"actions","visible":true},{"section":"keepAwake","visible":true},{"section":"powerFlow","visible":true},{"section":"stats","visible":true},{"section":"history","visible":false}],"schema":1,"settings":{"automaticDischarge":false,"calibrationLowPercent":10,"chargeLimit":80,"heatProtectionEnabled":false,"keepLimitWhenAppClosed":false,"maxTemperatureC":35,"preventSleepUntilLimit":false,"sailingEnabled":false,"sailingRange":5,"stopChargingWhenSleeping":false},"showPercentInMenuBar":true,"simSpeed":60,"simulation":false,"taskLog":[],"tasks":[{"action":{"topUp":{}},"enabled":true,"id":"11111111-2222-3333-4444-555555555555","rule":{"daily":{}},"start":788000000}],"updateInterval":5}"#
 }

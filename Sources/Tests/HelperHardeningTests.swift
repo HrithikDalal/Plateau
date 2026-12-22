@@ -133,13 +133,9 @@ struct HelperReportingTests {
         #expect(HelperExit.reset(outstanding: ["macoslimit"]) == 3)
         #expect(HelperExit.reset(outstanding: ["adapter"]) == 1)
         #expect(HelperExit.reset(outstanding: ["adapter", "macoslimit"]) == 1)
-        #expect(HelperExit.reset(outstanding: ["led"]) == 3, "the light alone mustn't block uninstall")
-        #expect(HelperExit.reset(outstanding: ["led", "macoslimit"]) == 3)
-        #expect(HelperExit.reset(outstanding: ["adapter", "led"]) == 1)
         #expect(HelperExit.reset(outstanding: [], unrecorded: true) == 4, "uninstall stops on a key off with no record")
         #expect(HelperExit.reset(outstanding: ["adapter"], unrecorded: true) == 1)
         #expect(HelperExit.reset(outstanding: ["macoslimit"], unrecorded: true) == 4, "a leftover limit must not hide a charger that reads off")
-        #expect(HelperExit.reset(outstanding: ["led"], unrecorded: true) == 4)
     }
 }
 

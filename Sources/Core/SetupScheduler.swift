@@ -3,8 +3,7 @@ import Foundation
 /// Decides which setup check the app asks the helper for next, on its own, while Plateau runs
 /// (docs/superpowers/specs/2026-12-22-one-password-setup-design.md): one at a time, in the order
 /// power samples, Energy Mode, charger, macOS's limit, and only once that check's conditions have held
-/// for `settleSeconds`, so a check never starts on a passing moment. The MagSafe light is never
-/// started here: it needs the person watching, so its row asks.
+/// for `settleSeconds`, so a check never starts on a passing moment.
 ///
 /// A feature is checked when it has no result, its pass no longer counts (macOS updated, or the check's
 /// version went up), it was refused (a condition wasn't met) or stopped by something other than the
@@ -72,8 +71,6 @@ public struct SetupScheduler: Sendable {
         switch f {
         case .powerMetrics, .powerMode:
             return nil
-        case .magsafeLED:
-            return "Waiting: you, watching the MagSafe light"
         case .adapterControl:
             guard let battery else { return "Waiting: a battery reading" }
             guard battery.isPluggedIn else { return "Waiting: plug in the charger" }

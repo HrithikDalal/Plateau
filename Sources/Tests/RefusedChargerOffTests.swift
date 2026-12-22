@@ -34,7 +34,7 @@ struct RefusedChargerOffTests {
     }
 
     @Test func theReasonIsTakenFromTheBrackets() {
-        #expect(AppModel.chargerOffRefusal(in: ["MagSafe LED (LED writes disabled)", "disable adapter (the Mac is going to sleep)"]) == "the Mac is going to sleep")
+        #expect(AppModel.chargerOffRefusal(in: ["pause charging (charge-inhibit writes disabled)", "disable adapter (the Mac is going to sleep)"]) == "the Mac is going to sleep")
         #expect(AppModel.chargerOffRefusal(in: ["every change (another program)"]) == nil, "only the charger's own refusal")
         #expect(AppModel.chargerOffRefusal(in: ["pause charging (charge-inhibit writes disabled)"]) == nil)
         #expect(AppModel.chargerOffRefusal(in: []) == nil)

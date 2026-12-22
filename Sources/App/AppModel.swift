@@ -359,11 +359,6 @@ final class AppModel {
     var setup: SetupStatus?
     var lastSetupPoll = Date.distantPast
     var setupScheduler = SetupScheduler()
-    /// The MagSafe light check's sheet (`LEDCheckSheet`).
-    var ledSheetShowing = false { didSet { if !ledSheetShowing { ledStartedAt = nil; ledRefusal = nil } } }
-    /// When the light sheet's Start was pressed, and the helper's refusal of it, if any (`LEDSheet.step`).
-    var ledStartedAt: Date?
-    var ledRefusal: String?
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
@@ -441,9 +436,9 @@ final class AppModel {
     }
 
     /// What the simulation pretends this Mac has, so every screen can be exercised safely.
-    static let demoProbe = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie, magsafeLED: true,
+    static let demoProbe = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie,
                                          temperatureKeys: ["TB0T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR",
-                                         keyReport: ["CHTE": "simulated", "CHIE": "simulated", "ACLC": "simulated"])
+                                         keyReport: ["CHTE": "simulated", "CHIE": "simulated"])
 
     /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
     var previewProbe: HardwareProbe?
@@ -469,7 +464,7 @@ final class AppModel {
         }
         if simulation {
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, magsafeLED: true, lowPowerMode: true))
+                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, lowPowerMode: true))
         }
         return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
@@ -551,7 +546,7 @@ final class AppModel {
         // Nor from the simulator: its pause was taken from a pretend battery (code r5 MAJOR 1).
         let keep = settings.keepLimitWhenAppClosed && !simulation && snapshot != nil
         let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
-                                 adapterEnabled: true, led: .system, holdOnDisconnect: keep)
+                                 adapterEnabled: true, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
         // A check running now would otherwise go on unseen until the helper misses the app's polls.
         let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck) : nil
@@ -959,7 +954,6 @@ final class AppModel {
 
     private func sendToHelper(_ out: ControlOutput, now: Date) {
         let state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
-                                 led: settings.magsafeIndicatesLimit ? out.led : .system,
                                  // Never while running (code r4 MAJOR): "after quitting" means after quitting. A
                                  // running app that falls silent (a long sleep, an unreadable battery, lost
                                  // replies) leaves the helper's watchdog free to restore the defaults. Only

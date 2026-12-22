@@ -4,7 +4,7 @@ import Foundation
 /// at install (docs/superpowers/specs/2026-12-22-one-password-setup-design.md). In the order the app
 /// asks for them. `lowPowerMode` and `chargeInhibit` have no check and are never in this list.
 public enum SetupFeature: String, Codable, CaseIterable, Sendable {
-    case powerMetrics, powerMode, adapterControl, macOSChargeLimit, magsafeLED
+    case powerMetrics, powerMode, adapterControl, macOSChargeLimit
 
     /// Goes up when a check's pass rule changes: a pass from an older version no longer counts, and the
     /// feature is checked again by itself (no password).

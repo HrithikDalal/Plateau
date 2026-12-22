@@ -106,8 +106,6 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
     public var isFull: Bool { percent >= 100 && (fullyCharged || (isPluggedIn && amperageMA <= 50)) }
 }
 
-public enum LEDState: String, Codable, Sendable { case system, off, green, orange }
-
 public enum ControlMode: String, Codable, Sendable {
     case onBattery = "On battery"
     case charging = "Charging"
@@ -129,16 +127,14 @@ public enum ControlMode: String, Codable, Sendable {
 public struct ControlOutput: Codable, Equatable, Sendable {
     public var allowCharging: Bool
     public var adapterEnabled: Bool
-    public var led: LEDState
     public var preventSleep: Bool
     public var mode: ControlMode
     public var reason: String
 
-    public init(allowCharging: Bool, adapterEnabled: Bool, led: LEDState = .system,
+    public init(allowCharging: Bool, adapterEnabled: Bool,
                 preventSleep: Bool = false, mode: ControlMode, reason: String) {
         self.allowCharging = allowCharging
         self.adapterEnabled = adapterEnabled
-        self.led = led
         self.preventSleep = preventSleep
         self.mode = mode
         self.reason = reason
@@ -162,7 +158,6 @@ public struct ChargeSettings: Codable, Equatable, Sendable {
     public var stopChargingWhenSleeping = false
     public var keepLimitWhenAppClosed = false
     public var preventSleepUntilLimit = false
-    public var magsafeIndicatesLimit = false
     /// Calibration discharge target.
     public var calibrationLowPercent: Int = 10
 
@@ -183,7 +178,6 @@ public struct ChargeSettings: Codable, Equatable, Sendable {
         stopChargingWhenSleeping = try c.decodeIfPresent(Bool.self, forKey: .stopChargingWhenSleeping) ?? d.stopChargingWhenSleeping
         keepLimitWhenAppClosed = try c.decodeIfPresent(Bool.self, forKey: .keepLimitWhenAppClosed) ?? d.keepLimitWhenAppClosed
         preventSleepUntilLimit = try c.decodeIfPresent(Bool.self, forKey: .preventSleepUntilLimit) ?? d.preventSleepUntilLimit
-        magsafeIndicatesLimit = try c.decodeIfPresent(Bool.self, forKey: .magsafeIndicatesLimit) ?? d.magsafeIndicatesLimit
         calibrationLowPercent = (try c.decodeIfPresent(Int.self, forKey: .calibrationLowPercent) ?? d.calibrationLowPercent)
             .clamped(to: ChargeController.minimumDischargeTarget...50)
     }

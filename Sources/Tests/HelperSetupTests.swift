@@ -75,7 +75,7 @@ final class HelperSetupTests {
         #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: false)) == AdminRequest(arguments: ["remove"],
             prompt: "Plateau wants to remove its helper. It undoes every hardware change first."))
         #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: true)) == AdminRequest(arguments: ["remove", "--accept-leftovers"],
-            prompt: "Plateau wants to remove its helper and leave macOS's Charge Limit or the MagSafe light as they are now."))
+            prompt: "Plateau wants to remove its helper and leave macOS's Charge Limit as it is now."))
     }
 
     @Test func installSuccessRefreshesTheHelper() {
@@ -145,7 +145,7 @@ final class HelperSetupTests {
         model.performHelperAction(.remove(acceptLeftovers: false))
         runner.answer(.finished(status: 3, output: "Rollback incomplete."))
         let result = model.helperActionResult
-        #expect(result?.text == "The helper wasn't removed: macOS's Charge Limit or the MagSafe light couldn't be put back. Check System Settings → Battery → Charging.")
+        #expect(result?.text == "The helper wasn't removed: macOS's Charge Limit couldn't be put back. Check System Settings → Battery → Charging.")
         #expect(result?.isProblem == true)
         #expect(result?.offers == [.remove(acceptLeftovers: true), .start])
         #expect(result?.offersIssueLink == false)

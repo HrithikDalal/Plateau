@@ -81,15 +81,15 @@ struct LinkErrorRetryTests {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
         link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true, chargeInhibit: true)), now: t0)
-        let held = AppliedState(allowCharging: false, adapterEnabled: false, led: .system, holdOnDisconnect: false)
+        let held = AppliedState(allowCharging: false, adapterEnabled: false, holdOnDisconnect: false)
         _ = link.stateToSend(held, now: t0)
         link.absorbFailure("timed out", notInstalled: false)
-        // The degraded state wants charging allowed and the charger on, and a different LED.
-        let degraded = AppliedState(allowCharging: true, adapterEnabled: true, led: .off, holdOnDisconnect: true)
+        // The degraded state wants charging allowed and the charger on, and a different hold.
+        let degraded = AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: true)
         let r1 = link.pollRequest(wanted: degraded, now: t0.addingTimeInterval(5))
         #expect(r1.command == .apply)
         // The charger comes back on, and the pause that came with it goes too (engineer r2 MAJOR).
-        #expect(r1.state == AppliedState(allowCharging: true, adapterEnabled: true, led: .system, holdOnDisconnect: false))
+        #expect(r1.state == AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: false))
         // Wanting the charger off again doesn't switch it off anew.
         let r2 = link.pollRequest(wanted: held, now: t0.addingTimeInterval(10))
         #expect(r2.state?.adapterEnabled == true)

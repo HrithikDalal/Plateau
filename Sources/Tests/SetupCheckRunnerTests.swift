@@ -226,31 +226,6 @@ struct SetupCheckRunnerTests {
         #expect(rig.policyOnDisk?.adapterControl == true)
     }
 
-    @Test func ledNeedsARecentSequence() {
-        let rig = SetupRig(consent: [.magsafeLED])
-        rig.passing(.magsafeLED, evidence: "green, orange and off written and read back")
-        #expect(rig.runner.confirmLED(looked: true) != nil, "no sequence yet")
-        #expect(rig.runner.run(.magsafeLED) == nil)
-        #expect(rig.store.record(.magsafeLED)?.result == .passed)
-        #expect(rig.policyOnDisk?.magsafeLED != true, "the sequence alone doesn't switch it on")
-        rig.now = setupT0.addingTimeInterval(11 * 60)
-        #expect(rig.runner.confirmLED(looked: true) != nil, "more than 10 minutes ago")
-        rig.now = setupT0.addingTimeInterval(5 * 60)
-        #expect(rig.runner.confirmLED(looked: true) == nil)
-        #expect(rig.policyOnDisk?.magsafeLED == true)
-    }
-
-    @Test func ledThatDidntMatchStaysOff() {
-        let rig = SetupRig(consent: [.magsafeLED])
-        rig.passing(.magsafeLED)
-        #expect(rig.runner.run(.magsafeLED) == nil)
-        #expect(rig.runner.confirmLED(looked: false) == nil)
-        let record = rig.store.record(.magsafeLED)
-        #expect(record?.result == .failed && record?.detail == "You said the light didn't match")
-        #expect(rig.policyOnDisk?.magsafeLED != true)
-        #expect(rig.runner.confirmLED(looked: true) != nil, "a failed sequence can't be confirmed")
-    }
-
     /// Review Focus 3: an unplugged charger is a condition not met, never a failure.
     @Test func unpluggedIsRefusedNotFailed() {
         let rig = SetupRig(consent: [.adapterControl])

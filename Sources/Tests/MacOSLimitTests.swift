@@ -143,7 +143,7 @@ struct MacOSLimitControllerTests {
     @Test func anUntrustedRecordIsClearedWithoutWritingItsValues() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let dir = limitDir()
-        let state = HelperState(dirty: ["macoslimit"], ledOriginal: nil, macOSLimitOriginal: MCLValues(featureState: 0, limit: 50))
+        let state = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 0, limit: 50))
         try JSONEncoder().encode(state).write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
         // requireRoot: the file belongs to the test user, so it isn't trusted.
         let ctl = limitController(prefs, dir: dir, requireRoot: true)
@@ -212,7 +212,7 @@ struct MacOSLimitControllerTests {
     }
 
     @Test func olderPolicyFilesStillLoadWithTheNewMechanismOff() throws {
-        let old = #"{"adapterControl": true, "chargeInhibit": false, "magsafeLED": false, "lowPowerMode": false, "evidence": {"adapterControl": "CHIE verified"}}"#
+        let old = #"{"adapterControl": true, "chargeInhibit": false, "lowPowerMode": false, "evidence": {"adapterControl": "CHIE verified"}}"#
         let here = MachineIdentity(model: "Mac16,7", osBuild: "25D125")
         let stamped = old.replacingOccurrences(of: #""evidence""#, with: #""verifiedOn": {"adapterControl": "Mac16,7 macOS 25D125"}, "evidence""#)
         let (p, note) = WritePolicy.load(data: Data(stamped.utf8), ownerUID: 0, mode: 0o644, identity: here)

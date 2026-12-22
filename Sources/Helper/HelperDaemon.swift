@@ -163,12 +163,6 @@ final class HelperDaemon {
                     return .failed("powermetrics failed: \(error)")
                 }
             },
-            .magsafeLED: { stop, log in
-                guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
-                let ok = awake("MagSafe light") { LEDSequence.run(ctl: ctl, stop: stop, wait: sleep, log: log) }
-                if ok { return .passed(evidence: "green, orange and off written and read back; original restored") }
-                return stop.reason.map { .stopped($0) } ?? .failed(LEDSequence.notTaken)
-            },
         ]
         return SetupCheckRunner(store: SetupStore(), checks: checks, stamp: MachineIdentity.current.stamp,
                                 helperSource: BuildInfo.helperShort, clock: Date.init,

@@ -19,7 +19,6 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
     public var smcAvailable: Bool
     public var chargeInhibit: ChargeInhibitMethod?
     public var adapterControl: AdapterControlMethod?
-    public var magsafeLED: Bool
     public var temperatureKeys: [String]
     public var systemPowerKey: String?
     public var adapterPowerKey: String?
@@ -27,13 +26,12 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
     public var keyReport: [String: String]
 
     public init(smcAvailable: Bool = false, chargeInhibit: ChargeInhibitMethod? = nil,
-                adapterControl: AdapterControlMethod? = nil, magsafeLED: Bool = false,
+                adapterControl: AdapterControlMethod? = nil,
                 temperatureKeys: [String] = [], systemPowerKey: String? = nil,
                 adapterPowerKey: String? = nil, keyReport: [String: String] = [:]) {
         self.smcAvailable = smcAvailable
         self.chargeInhibit = chargeInhibit
         self.adapterControl = adapterControl
-        self.magsafeLED = magsafeLED
         self.temperatureKeys = temperatureKeys
         self.systemPowerKey = systemPowerKey
         self.adapterPowerKey = adapterPowerKey
@@ -43,8 +41,7 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
     public static let none = HardwareProbe()
 
     /// Architect 8: the probe the app goes by while the helper is connected. The helper runs as root and
-    /// is what writes, so what it found for the mechanisms it controls (charge inhibit, charger, MagSafe
-    /// light) wins: it can read keys the app can't. The readings the app takes itself (temperature,
+    /// is what writes, so what it found for the mechanisms it controls (charge inhibit, charger) wins: it can read keys the app can't. The readings the app takes itself (temperature,
     /// power) stay this probe's: a key root can read may not be readable by the app. The key report adds
     /// the helper's entries.
     ///
@@ -58,7 +55,6 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
         p.smcAvailable = true
         p.chargeInhibit = helper.chargeInhibit ?? chargeInhibit
         p.adapterControl = helper.adapterControl ?? adapterControl
-        p.magsafeLED = helper.magsafeLED || magsafeLED
         p.keyReport.merge(helper.keyReport) { mine, theirs in theirs == "absent" ? mine : theirs }
         return p
     }
@@ -221,10 +217,6 @@ public enum FeatureMatrix {
                                 : policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
                                 : calibrationSteps + " The charge steps need macOS to charge to 100%: turn off macOS's own Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
-        list.append(control("MagSafe LED", present: probe.magsafeLED, allowed: policy.magsafeLED,
-                            missing: "Plateau can't control the MagSafe light on this Mac.", missingTechnical: "No ACLC key.",
-                            detail: "Its colours have been checked by eye on this Mac (--verify-led).",
-                            technical: "SMC key ACLC"))
         list.append(FeatureStatus(name: "Low Power Mode toggle",
                                   state: !helperConnected ? .needsHelper : (policy.lowPowerMode ? .works : .writeDisabled),
                                   detail: "Plateau switches it through its helper, only once that's allowed. The current state always shows.",

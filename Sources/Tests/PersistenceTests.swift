@@ -11,7 +11,7 @@ struct PersistenceTests {
     @Test func roundTripsUnchanged() throws {
         var s = ChargeSettings()
         s.chargeLimit = 75; s.sailingEnabled = true; s.sailingRange = 7; s.heatProtectionEnabled = true
-        s.maxTemperatureC = 38; s.magsafeIndicatesLimit = true
+        s.maxTemperatureC = 38
         let back = try JSONDecoder().decode(ChargeSettings.self, from: JSONEncoder().encode(s))
         #expect(back == s)
     }

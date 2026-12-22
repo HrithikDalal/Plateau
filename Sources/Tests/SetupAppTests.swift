@@ -117,14 +117,12 @@ struct SetupAppTests {
         #expect(mac.lastSetupCommand?.setupFeature == .adapterControl)
     }
 
-    @Test func requestCheckAndLEDAnswerSendTheirRequests() async {
+    @Test func requestCheckSendsItsRequest() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus()
         let model = start(mac)
         model.requestCheck(.powerMode)
         #expect(mac.lastSetupCommand?.command == .runCheck && mac.lastSetupCommand?.setupFeature == .powerMode)
-        model.answerLED(looked: false)
-        #expect(mac.lastSetupCommand?.command == .confirmLED && mac.lastSetupCommand?.ledLooked == false)
     }
 
     @Test func theAppAsksForTheNextCheckOnItsOwn() async {

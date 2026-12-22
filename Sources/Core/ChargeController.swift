@@ -193,8 +193,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
             if heatByCharger {
                 if s.isPluggedIn && s.percent > Self.heatChargerFloor {
                     // Heat wins over macOS charging past its limit, and over the limit's own words.
-                    return ControlOutput(allowCharging: false, adapterEnabled: false,
-                                         led: settings.magsafeIndicatesLimit ? .orange : .system, preventSleep: false,
+                    return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: false,
                                          mode: .heatPaused,
                                          reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery until it cools")
                 }
@@ -219,23 +218,13 @@ public struct ChargeController: Codable, Equatable, Sendable {
             reason = "Running on battery"
         }
 
-        let led: LEDState
-        if !settings.magsafeIndicatesLimit || !s.isPluggedIn {
-            led = .system
-        } else if mode == .heatPaused || mode == .sleepPaused || (allow && !s.isFull) {
-            led = .orange
-        } else {
-            led = .green
-        }
-
         let preventSleep = settings.preventSleepUntilLimit && s.isPluggedIn && allow && limit < 100 && mode == .charging
-        return ControlOutput(allowCharging: allow, adapterEnabled: true, led: led,
+        return ControlOutput(allowCharging: allow, adapterEnabled: true,
                              preventSleep: preventSleep, mode: mode, reason: reason)
     }
 
     private func dischargeOutput(target: Int, settings: ChargeSettings, manual: Bool) -> ControlOutput {
         ControlOutput(allowCharging: false, adapterEnabled: false,
-                      led: settings.magsafeIndicatesLimit ? .orange : .system,
                       preventSleep: settings.preventSleepUntilLimit,
                       mode: .discharging,
                       reason: manual ? "Discharging to \(target)%" : "Automatic discharge to the \(target)% limit")

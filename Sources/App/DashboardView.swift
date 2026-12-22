@@ -203,9 +203,6 @@ struct DashboardView: View {
                 model.answerHelperPrompt(install: true)
             }, skip: { model.answerHelperPrompt(install: false) })
         }
-        .sheet(isPresented: Binding(get: { model.ledSheetShowing }, set: { model.ledSheetShowing = $0 })) {
-            LEDCheckSheet()
-        }
     }
 }
 

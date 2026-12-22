@@ -30,12 +30,12 @@ enum HelperExit {
     /// `--reset`:
     /// - 0: nothing outstanding;
     /// - 1: the charger or charging is still recorded as changed (uninstall must stop);
-    /// - 3: only macOS's Charge Limit and/or the MagSafe light couldn't be put back; the charger and
+    /// - 3: only macOS's Charge Limit couldn't be put back; the charger and
     ///   charging are at their defaults (uninstall may go on with `--accept-leftovers`);
     /// - 4: nothing is recorded, but the charger key doesn't read its default (another app, or a record
     ///   removed by hand): uninstall stops until that's understood.
     static func reset(outstanding: [String], unrecorded: Bool = false) -> Int32 {
-        if !Set(outstanding).isSubset(of: Set<String>([.macOSLimit, .led])) { return 1 }
+        if !Set(outstanding).isSubset(of: Set<String>([.macOSLimit])) { return 1 }
         if unrecorded { return 4 }          // checked before leftovers: exit 3 must never hide it
         return outstanding.isEmpty ? 0 : 3
     }
@@ -99,10 +99,14 @@ enum PolicyLoader {
 /// What the rollback record lists as changed (architect 13: no bare strings in root code). The raw values
 /// are the record's spelling on disk, frozen by `RollbackRecordGoldenTests`: never rename one.
 enum Mechanism: String, CaseIterable, Sendable, CustomStringConvertible {
-    case adapter, inhibit, led
+    case adapter, inhibit
     case macOSLimit = "macoslimit"
 
     var description: String { rawValue }
+
+    /// Names a Plateau from before wrote that no longer mean anything: the MagSafe light (`led`, removed
+    /// 2026-12-22). Dropped when a record is read, so they never count as outstanding. Never reuse one.
+    static let retired: Set<String> = ["led"]
 }
 
 /// The record keeps its names as strings, so a name from a newer helper survives a round trip through an
@@ -120,14 +124,12 @@ extension Set where Element == String {
 /// takes its default, an unknown one is ignored), so an upgrade never loses an outstanding change.
 struct HelperState: Codable, Equatable {
     /// Bumped when the meaning of a field changes. A record from a newer schema is read but not trusted
-    /// for values written back (LED byte, macOS's limit), only for which mechanisms need restoring.
+    /// for values written back (macOS's limit), only for which mechanisms need restoring.
     static let currentSchema = 1
     var schema = HelperState.currentSchema
     /// Mechanisms currently holding a non-default value (`Mechanism` raw values; an unknown name from a
     /// newer helper is kept and counts as outstanding).
     var dirty: Set<String> = []
-    /// LED byte read before Plateau first wrote the LED.
-    var ledOriginal: UInt8?
     /// macOS's charge-limit preferences as they were before Plateau first changed them.
     var macOSLimitOriginal: MCLValues?
     /// What Plateau last wrote there (recorded before the write). A later restore leaves the
@@ -143,23 +145,22 @@ struct HelperState: Codable, Equatable {
     /// follows it until macOS takes it. Written only when set, so every other record keeps its format.
     var checkRestore: MCLValues?
 
-    init(dirty: Set<String> = [], ledOriginal: UInt8? = nil, macOSLimitOriginal: MCLValues? = nil,
+    init(dirty: Set<String> = [], macOSLimitOriginal: MCLValues? = nil,
          macOSLimitWritten: MCLValues? = nil, assumed: Set<String> = [], checkRestore: MCLValues? = nil) {
         self.dirty = dirty
-        self.ledOriginal = ledOriginal
         self.macOSLimitOriginal = macOSLimitOriginal
         self.macOSLimitWritten = macOSLimitWritten
         self.assumed = assumed
         self.checkRestore = checkRestore
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, dirty, ledOriginal, macOSLimitOriginal, macOSLimitWritten, assumed, checkRestore }
+    /// A record from before the MagSafe light was removed may hold `ledOriginal`: ignored.
+    private enum CodingKeys: String, CodingKey { case schema, dirty, macOSLimitOriginal, macOSLimitWritten, assumed, checkRestore }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(schema, forKey: .schema)
         try c.encode(dirty, forKey: .dirty)
-        try c.encodeIfPresent(ledOriginal, forKey: .ledOriginal)
         try c.encodeIfPresent(macOSLimitOriginal, forKey: .macOSLimitOriginal)
         try c.encodeIfPresent(macOSLimitWritten, forKey: .macOSLimitWritten)
         if !assumed.isEmpty { try c.encode(assumed, forKey: .assumed) }
@@ -169,16 +170,15 @@ struct HelperState: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schema = try c.decodeIfPresent(Int.self, forKey: .schema) ?? 0
-        dirty = try c.decodeIfPresent(Set<String>.self, forKey: .dirty) ?? []
-        ledOriginal = try? c.decodeIfPresent(UInt8.self, forKey: .ledOriginal)
+        dirty = (try c.decodeIfPresent(Set<String>.self, forKey: .dirty) ?? []).subtracting(Mechanism.retired)
         macOSLimitOriginal = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitOriginal)
         macOSLimitWritten = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitWritten)
-        assumed = ((try? c.decodeIfPresent(Set<String>.self, forKey: .assumed)) ?? nil) ?? []
+        assumed = (((try? c.decodeIfPresent(Set<String>.self, forKey: .assumed)) ?? nil) ?? []).subtracting(Mechanism.retired)
         checkRestore = try? c.decodeIfPresent(MCLValues.self, forKey: .checkRestore)
     }
 
     /// What an unreadable record is taken to mean: anything that only ever needs a default written back
-    /// may be changed. Values to write back (LED byte, macOS's limit) are unknown, so those are left.
+    /// may be changed. Values to write back (macOS's limit) are unknown, so those are left.
     /// Marked as assumed: nothing says Plateau changed them.
     static let assumedFromUnreadable = HelperState(dirty: Set<String>([.adapter, .inhibit]), assumed: Set<String>([.adapter, .inhibit]))
 }
@@ -225,7 +225,6 @@ struct HelperStateStore {
         let fileTrusted = !requireRootOwner || (owner == 0 && mode & 0o022 == 0 && FileTrust.folderIsTrusted(path))
         let trusted = fileTrusted && s.schema <= HelperState.currentSchema
         if !trusted {
-            s.ledOriginal = nil
             s.macOSLimitOriginal = nil
             s.macOSLimitWritten = nil
             s.checkRestore = nil
@@ -422,7 +421,6 @@ final class SMCController {
         c.holdOnDisconnect = previous.holdOnDisconnect
         if s.dirty.contains(.adapter) { c.adapterEnabled = false }
         if s.dirty.contains(.inhibit) { c.allowCharging = false }
-        if s.dirty.contains(.led) { c.led = previous.led == .system ? .off : previous.led }
         return c
     }
 
@@ -477,13 +475,11 @@ final class SMCController {
         var p = probe
         if p.adapterControl == nil { p.adapterControl = fresh.adapterControl }
         if p.chargeInhibit == nil { p.chargeInhibit = fresh.chargeInhibit }
-        if !p.magsafeLED { p.magsafeLED = fresh.magsafeLED }
         for (key, entry) in fresh.keyReport where entry != "absent" { p.keyReport[key] = entry }
         if p != probe {
             var found: [String] = []
             if probe.adapterControl == nil, let m = p.adapterControl { found.append("adapter=\(m.rawValue)") }
             if probe.chargeInhibit == nil, let m = p.chargeInhibit { found.append("inhibit=\(m.rawValue)") }
-            if !probe.magsafeLED && p.magsafeLED { found.append("led=ACLC") }
             if !found.isEmpty { log("probe refreshed (\(why)): found \(found.joined(separator: " "))") }
             probe = p
         }
@@ -500,12 +496,6 @@ final class SMCController {
         if let m = probe.chargeInhibit { return m }
         guard !definitelyAbsent([SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]) else { return nil }
         return refreshProbe(why: "charge-inhibit key needed").chargeInhibit
-    }
-
-    private var hasLED: Bool {
-        if probe.magsafeLED { return true }
-        guard !definitelyAbsent([SMCKeys.aclc]) else { return false }
-        return refreshProbe(why: "LED key needed").magsafeLED
     }
 
     /// `using` names a key found by a fresh probe; only a rollback passes one, and only to switch on.
@@ -534,27 +524,6 @@ final class SMCController {
             try writeConfirmed(SMCKeys.ch0c, b)
         }
         if !inhibit { try? record(.inhibit, dirty: false) }
-    }
-
-    /// The LED isn't read back: nothing shows that `ACLC` reads back what was written, and a mismatch
-    /// there would keep `--reset` reporting an incomplete rollback for a light.
-    private func writeLED(_ led: LEDState) throws {
-        guard hasLED else { throw HelperError.unsupported("No MagSafe LED key on this Mac") }
-        if led == .system {
-            // Only write back a byte recorded by this helper in a trusted file (an untrusted one is
-            // dropped when the record is read).
-            if let original = state.ledOriginal {
-                try smc.write(SMCKeys.aclc, bytes: [original])
-            }
-            try? record(.led, dirty: false)
-        } else {
-            let before = try (state.ledOriginal == nil ? smc.read(SMCKeys.aclc).bytes.first : nil)
-            try mutate { s in
-                if s.ledOriginal == nil { s.ledOriginal = before }
-                s.dirty.insert(.led)
-            }
-            try smc.write(SMCKeys.aclc, bytes: [SMCKeys.ledByte(led)])
-        }
     }
 
     // MARK: macOS's Charge Limit
@@ -785,10 +754,6 @@ final class SMCController {
             try writeInhibit(!s.allowCharging)
             current.allowCharging = s.allowCharging
         }
-        if s.led != current.led {
-            try writeLED(s.led)
-            current.led = s.led
-        }
         current.holdOnDisconnect = s.holdOnDisconnect
         return refused
     }
@@ -833,7 +798,7 @@ final class SMCController {
         return true
     }
 
-    /// True when the record lists no change to the charger or to charging (the LED and macOS's
+    /// True when the record lists no change to the charger or to charging (macOS's
     /// limit aside): what SIGTERM and sleep must reach before giving up.
     var chargingAtDefaults: Bool {
         let dirty = store.read().state.dirty
@@ -899,8 +864,7 @@ final class SMCController {
         // Only when the SMC itself says every candidate key is missing: a passing error during the probe
         // must not erase a real record.
         let checks: [(Mechanism, Bool, [String])] = [(.adapter, probe.adapterControl != nil, [SMCKeys.chie, SMCKeys.ch0i]),
-                                                     (.inhibit, probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]),
-                                                     (.led, probe.magsafeLED, [SMCKeys.aclc])]
+                                                     (.inhibit, probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c])]
         for (m, present, keys) in checks where dirty.contains(m) && !present {
             guard definitelyAbsent(keys) else {
                 dirty.remove(m)
@@ -950,12 +914,6 @@ final class SMCController {
         if dirty.contains(.inhibit) {
             do { try writeInhibit(false); restored.append("charging allowed") }
             catch { log("charging NOT allowed again: \(error)"); stillOff.inhibit = true }
-        }
-        if dirty.contains(.led) {
-            let hadOriginal = state.ledOriginal != nil
-            if (try? writeLED(.system)) != nil {
-                restored.append(hadOriginal ? "LED restored" : "LED record untrusted or missing: left as is")
-            }
         }
         if why == "startup", let line = reapplyCheckRestore() { restored.append(line) }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
@@ -1008,12 +966,4 @@ final class SMCController {
 
     /// Used by --verify-*: records a mechanism as dirty before a supervised write.
     func recordForVerification(_ m: Mechanism) throws { try record(m, dirty: true) }
-
-    var recordedLEDOriginal: UInt8? { state.ledOriginal }
-    func recordLEDOriginalIfNeeded() throws {
-        reload()
-        guard state.ledOriginal == nil else { return }
-        let byte = try smc.read(SMCKeys.aclc).bytes.first
-        try mutate { s in if s.ledOriginal == nil { s.ledOriginal = byte } }
-    }
 }

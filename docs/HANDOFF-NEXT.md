@@ -204,7 +204,7 @@ with its policy, record none, limit 80%. Not covered: writing 100% (Top up, cali
 |---|---|
 | The charger should be on but isn't (macOS shows it disconnected, no discharge running) | **Stop discharge** in Plateau. Then quit Plateau: the helper switches the charger on within 90 s. Then `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset` (exit 0 = done). |
 | `--reset` exits 1 ("Reset incomplete") | Run it again. If it still fails: `sudo launchctl bootout system/com.plateau.helper`, then `--reset` again, then restart the Mac. Keep the log. |
-| `--reset` exits 3 | Only macOS's Charge Limit or the MagSafe light is left: set the limit in System Settings → Battery. |
+| `--reset` exits 3 | Only macOS's Charge Limit is left: set the limit in System Settings → Battery. |
 | `--reset` exits 4 | Nothing is recorded but the charger key reads "off" (next row), or (protocol 3) the charger key couldn't be read, so whether the charger is on can't be told: check `--read-keys CHIE`, then restart the Mac if it can't be read. |
 | `--record` prints a WARNING about `CHIE` | A key is off with nothing recorded. Quit every other battery app, run `--record` again, restart the Mac if it persists (SAFETY §5). |
 | Anything unexpected | `sudo scripts/uninstall-helper.sh` (it stops without removing anything if the charger isn't confirmed on). Keep `/var/log/com.plateau.helper.log`. |
@@ -1074,10 +1074,22 @@ Not verified on hardware: every check run inside the daemon (rather than by hand
    `SetupFeature.noLimitFormApproved = true` and record the run in SAFETY.md; anything else → leave it
    false and report.
 2. **Task 16, live run.** Quit Plateau, `make install`, open it: **Update helper** (one password).
-   Expect the consent file, the kept policy and protocol 4. Watch the app check `powerMetrics`,
+   Expect the consent file, the kept policy and protocol 5. Watch the app check `powerMetrics`,
    `powerMode`, `adapterControl` and `macOSChargeLimit` and switch each on; stop one midway (restored,
    recorded as stopped); switch one off and back on; remove the helper and install it again (features
-   back without a check); confirm the MagSafe light from its sheet. Record the results here.
+   back without a check). Record the results here.
 
 Recovery card: as before (`--record`, `--reset`, Remove helper); a check's change is in the record
 while it runs, so `--reset` undoes it too.
+
+### The MagSafe light is gone (2026-12-22, protocol 5)
+
+Its check failed on this Mac (wrote `04`, read back `03`), and older Macs aren't a target, so the
+feature was removed everywhere: the setup row and its sheet, the Charge Control toggle, the Hardware
+& Safety row, `ACLC` in the write whitelist, `--verify-led`, and `magsafeLED` in the install script's
+consent list. Protocol 5, because `AppliedState.led` and `confirmLED` went: an app and helper of
+different versions get the usual "reinstall the helper" handling. Files from before still load
+(`LightRemovalTests`): a consent or policy naming `magsafeLED` (the key is ignored), a rollback record
+with `led` or `ledOriginal` (dropped as it loads, never outstanding, the light never written), saved
+settings with `magsafeIndicatesLimit`, and a leftover `checks/magsafeLED.json` (not read). Updating the
+helper is enough; nothing needs deleting by hand.

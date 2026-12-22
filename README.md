@@ -173,7 +173,6 @@ on one Mac proves nothing about another, so every Mac runs its own tests.
 | Energy Mode | Energy Mode rules | right away | nothing (it's switched and put back within seconds) |
 | Charger control | Discharge, automatic discharge, calibration's discharging | plugged in, battery at 30% or more | the charger shows not charging for a minute or two |
 | macOS's charge limit | Setting the limit, Top up, calibration's charging | plugged in, at macOS's limit and not charging | the limit is raised 10 points for a few minutes, then put back |
-| MagSafe light | The MagSafe light shows the limit | when you click **Check the light** and watch | the light goes green, orange, then off, and Plateau asks what you saw |
 
 Each test waits until its conditions have held for two minutes, and never runs during a discharge,
 Top up or calibration. While one runs, the menu-bar window says so, with **Stop**:
@@ -183,7 +182,7 @@ Top up or calibration. While one runs, the menu-bar window says so, with **Stop*
 **Hardware & Safety → Setting up on this Mac** shows each feature's state: waiting (and for what),
 checking, on, or didn't pass and why.
 
-<p align="center"><img src="docs/screenshots/setup-one-failed.png" width="640" alt="Setting up on this Mac: power readings and Energy Mode on, charger control didn't pass with a Check again button, macOS's charge limit waiting, the MagSafe light waiting for you"></p>
+<p align="center"><img src="docs/screenshots/setup-one-failed.png" width="640" alt="Setting up on this Mac: power readings and Energy Mode on, charger control didn't pass with a Check again button, macOS's charge limit waiting"></p>
 
 - **Stop** ends a test and puts back what it changed. A test you stop isn't started again until you
   ask.
@@ -219,8 +218,8 @@ Plateau tests it then.
 2. Quit Plateau and move Plateau.app to the Bin (or `make uninstall-app` if you built it).
 
 If the helper can't confirm the charger and charging are back to normal, nothing is removed. The page
-says why and offers **Start helper**, so the helper can still put them back. If only macOS's limit or the MagSafe light couldn't be
-put back, it also offers **Remove anyway**: then check **System Settings → Battery → Charging**.
+says why and offers **Start helper**, so the helper can still put them back. If only macOS's limit couldn't be put
+back, it also offers **Remove anyway**: then check **System Settings → Battery → Charging**.
 
 To also delete Plateau's settings and history, quit Plateau and run this in Terminal before moving the
 app to the Bin:
@@ -318,7 +317,6 @@ checks refuse to run while it runs), use the helper that came inside the app:
 | `adapterControl` | `--verify-adapter` ([SAFETY §4](docs/SAFETY.md)), battery at 30% or more |
 | `powerMetrics` | `--power-sample` prints a CPU and a GPU reading |
 | `powerMode` | `sudo pmset -c powermode 1`; check System Settings → Battery shows Low Power; then put your usual value back (`pmset -g` shows it). The app's own test does the same on each power source |
-| `magsafeLED` | `--verify-led` ([SAFETY §4](docs/SAFETY.md)): watch the connector's colours |
 
 ```sh
 # Quit Plateau first.
@@ -327,7 +325,7 @@ sudo launchctl bootout system/com.plateau.helper
 sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-1
 sudo install -o root -g wheel -m 755 "$H" /var/tmp/plateau-verify-1/
 sudo xattr -c /var/tmp/plateau-verify-1/com.plateau.helper     # a downloaded copy carries macOS's quarantine flag
-sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter, --verify-led
+sudo /var/tmp/plateau-verify-1/com.plateau.helper --verify-macos-limit --i-understand   # or --verify-adapter
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist
 ```
 

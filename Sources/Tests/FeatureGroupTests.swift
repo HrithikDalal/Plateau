@@ -9,7 +9,7 @@ struct FeatureGroupTests {
         FeatureStatus(name: "Battery monitoring", state: .works, detail: "Reads it.", technical: "IOKit"),
         FeatureStatus(name: "Power flow", state: .approximate, detail: "Estimated.", technical: "PSTR"),
         FeatureStatus(name: "Discharge / automatic discharge", state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHIE"),
-        FeatureStatus(name: "MagSafe LED", state: .needsHelper, detail: "Has the switch.", technical: "SMC key ACLC"),
+        FeatureStatus(name: "Charge limit", state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHTE"),
         FeatureStatus(name: "Sailing mode", state: .unsupported, detail: "Needs a pause.", technical: "No key"),
         FeatureStatus(name: "Top Up", state: .unsupported, detail: "Nothing to lift.", technical: "No key"),
         FeatureStatus(name: "Prevent sleep until limit", state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
@@ -34,7 +34,7 @@ struct FeatureGroupTests {
         let helper = g[1]
         #expect(helper.caption == "Has the switch.", "every row says it, so the group does")
         #expect(helper.rows.allSatisfy { $0.detail == nil })
-        #expect(helper.rows.map(\.technical) == ["SMC key CHIE", "SMC key ACLC"], "different keys stay on their rows")
+        #expect(helper.rows.map(\.technical) == ["SMC key CHIE", "SMC key CHTE"], "different keys stay on their rows")
         let none = g[2]
         #expect(none.sharedTechnical == "No key")
         #expect(none.rows.allSatisfy { $0.technical == nil })

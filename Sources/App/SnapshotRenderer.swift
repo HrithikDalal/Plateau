@@ -130,7 +130,7 @@ enum SnapshotRenderer {
 
         // The honest matrix for the Mac Plateau was developed on, from its recorded read-only probe
         // (fixture; no hardware is read here). Default policy, helper not installed.
-        model.previewProbe = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie, magsafeLED: true,
+        model.previewProbe = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie,
                                            temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
         render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-this-mac", to: url)
         // The Helper section's states, from fixtures: no helper and no password prompt are involved.
@@ -233,7 +233,7 @@ enum SnapshotRenderer {
             }
             model.setup = SetupStatus(running: RunningCheck(feature: .adapterControl, startedAt: now.addingTimeInterval(-130)),
                                       features: [state(.powerMetrics, .passed), state(.powerMode, .passed), state(.adapterControl, nil),
-                                                 state(.macOSChargeLimit, nil), state(.magsafeLED, nil)])
+                                                 state(.macOSChargeLimit, nil)])
             render(SetupSection(), model: model, width: 868, name: "setup-mid-check", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-mid-check-dark", to: url, dark: true, asNormal: true)
             render(PopoverView(), model: model, width: 348, name: "popover-setup-check", to: url, asNormal: true)
@@ -243,8 +243,7 @@ enum SnapshotRenderer {
             render(SetupSection(), model: model, width: 868, name: "setup-all-on-dark", to: url, dark: true, asNormal: true)
             model.setup = SetupStatus(features: [state(.powerMetrics, .passed), state(.powerMode, .passed),
                                                  state(.adapterControl, .failed, "the charger kept charging with the key set to off"),
-                                                 state(.macOSChargeLimit, .refused, "plug in the charger first"),
-                                                 state(.magsafeLED, nil)])
+                                                 state(.macOSChargeLimit, .refused, "plug in the charger first")])
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed-dark", to: url, dark: true, asNormal: true)
             model.setup = nil

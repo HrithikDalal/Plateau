@@ -113,12 +113,12 @@ struct RollbackReadBackTests {
 @Suite("Rollback record: shared between processes")
 struct RollbackRecordSharingTests {
     @Test func twoProcessesKeepEachOthersEntries() throws {
-        let smc = FakeSMC.thisMac(); let store = tempStore()
-        let daemon = controller(smc, store, policy: WritePolicy(magsafeLED: true))
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])]); let store = tempStore()
+        let daemon = controller(smc, store, policy: WritePolicy(chargeInhibit: true))
         let verify = controller(smc, store)
         try verify.recordForVerification(.adapter)              // --verify-adapter, about to switch off
-        try daemon.apply(AppliedState(led: .orange))             // the daemon, from its own copy
-        #expect(store.load().0.dirty == ["adapter", "led"], "the verify run's entry survives the daemon's save")
+        try daemon.apply(AppliedState(allowCharging: false))    // the daemon, from its own copy
+        #expect(store.load().0.dirty == ["adapter", "inhibit"], "the verify run's entry survives the daemon's save")
     }
 
     @Test func aLockHeldElsewhereBlocksTheWriteNotTheRestore() throws {
@@ -166,17 +166,17 @@ struct RollbackRecordVersionTests {
 
     @Test func aRecordWithAnUnknownFieldOrNoSchemaStillLoads() throws {
         let store = tempStore()
-        try write(#"{"dirty":["adapter"],"ledOriginal":2,"somethingNewer":{"x":1}}"#, to: store)
+        try write(#"{"dirty":["adapter"],"somethingNewer":{"x":1}}"#, to: store)
         let r = store.read()
-        #expect(!r.unreadable && r.state.dirty == ["adapter"] && r.state.ledOriginal == 2)
+        #expect(!r.unreadable && r.state.dirty == ["adapter"])
     }
 
     @Test func aRecordFromANewerSchemaKeepsItsListButNotItsValues() throws {
         let store = tempStore()
-        try write(#"{"schema":99,"dirty":["led","macoslimit"],"ledOriginal":7,"macOSLimitOriginal":{"featureState":1,"limit":80}}"#, to: store)
+        try write(#"{"schema":99,"dirty":["fan","macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80}}"#, to: store)
         let r = store.read()
-        #expect(r.state.dirty == ["led", "macoslimit"] && !r.trusted)
-        #expect(r.state.ledOriginal == nil && r.state.macOSLimitOriginal == nil, "values written back only from a record this helper understands")
+        #expect(r.state.dirty == ["fan", "macoslimit"] && !r.trusted)
+        #expect(r.state.macOSLimitOriginal == nil, "values written back only from a record this helper understands")
     }
 
     @Test func anUnreadableRecordIsKeptAsACopyAndReported() throws {

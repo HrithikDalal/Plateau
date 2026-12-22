@@ -38,7 +38,7 @@ struct SetupStoreTests {
         try store.enable(.powerMetrics, evidence: "e", stamp: stamp)
         let p = try policy()
         #expect(p.powerMetrics)
-        #expect(!p.adapterControl && !p.macOSChargeLimit && !p.powerMode && !p.magsafeLED)
+        #expect(!p.adapterControl && !p.macOSChargeLimit && !p.powerMode)
     }
 
     @Test func disableKeepsTheRest() throws {
@@ -97,6 +97,6 @@ struct SetupStoreTests {
         #expect(s.features.map(\.feature) == SetupFeature.allCases)
         #expect(s.state(.powerMode) == SetupFeatureState(feature: .powerMode, consented: true, record: r))
         #expect(s.state(.adapterControl)?.consented == true)
-        #expect(s.state(.magsafeLED)?.consented == false)
+        #expect(s.state(.powerMetrics)?.consented == false)
     }
 }

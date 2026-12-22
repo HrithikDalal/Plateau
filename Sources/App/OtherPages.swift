@@ -483,7 +483,6 @@ struct HardwarePage: View {
         "Discharge / automatic discharge": "Discharge",
         "Keep limit when app is closed": "Keep the limit after quitting",
         "Prevent sleep until limit": "Stay awake until the limit",
-        "MagSafe LED": "MagSafe light",
         "Low Power Mode toggle": "Low Power Mode",
         "High Power Mode rules": "High Power Mode",
         "Per-component power breakdown (SoC/display/USB)": "Power by component",

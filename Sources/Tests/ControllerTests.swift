@@ -41,7 +41,6 @@ struct ChargeLimitTests {
         let out = c.step(snap(50, plugged: false), settings: s, now: t0)
         #expect(out.adapterEnabled)
         #expect(out.mode == .onBattery)
-        #expect(out.led == .system)
     }
 }
 
@@ -262,7 +261,7 @@ struct HeatTests {
     }
 }
 
-@Suite("Sleep and LED")
+@Suite("Sleep")
 struct SleepLEDTests {
     @Test func stopChargingWhenSleeping() {
         let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80; s.stopChargingWhenSleeping = true
@@ -278,14 +277,6 @@ struct SleepLEDTests {
         #expect(c.step(snap(60), settings: s, now: t0).preventSleep)
         #expect(!c.step(snap(80), settings: s, now: t0).preventSleep)
         #expect(!c.step(snap(60, plugged: false), settings: s, now: t0).preventSleep)
-    }
-
-    @Test func ledIndicatesLimit() {
-        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80; s.magsafeIndicatesLimit = true
-        #expect(c.step(snap(60), settings: s, now: t0).led == .orange)
-        #expect(c.step(snap(80), settings: s, now: t0).led == .green)
-        s.magsafeIndicatesLimit = false
-        #expect(c.step(snap(60), settings: s, now: t0).led == .system)
     }
 }
 

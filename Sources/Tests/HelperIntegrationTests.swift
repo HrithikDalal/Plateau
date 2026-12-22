@@ -195,7 +195,7 @@ struct HelperServiceTests {
         let level = BatteryLevel()
         let s = make(smc, level: level)
         // A standing request that would survive the app going away ("keep limit when app is closed").
-        let held = AppliedState(allowCharging: false, adapterEnabled: true, led: .system, holdOnDisconnect: true)
+        let held = AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true)
         #expect(s.process(HelperRequest(command: .apply, state: held), now: t0).ok)
         #expect(s.requested == held)
         level.percent = 4
@@ -624,7 +624,7 @@ final class FakeMac {
                      }
                      var reply: HelperResponse
                      switch req.command {
-                     case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
+                     case .runCheck, .stopCheck, .checkStatus, .switchOff:
                          setupRequests.append(req)
                          reply = HelperResponse(ok: setupStatus != nil, error: setupStatus == nil ? HelperService.setupUnavailable : nil)
                          reply.setup = setupStatus

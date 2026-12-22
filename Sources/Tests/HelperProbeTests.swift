@@ -9,21 +9,21 @@ struct HelperProbeTests {
     /// The app, as a normal user, couldn't read the charger key; the helper, as root, could.
     let appOwn = HardwareProbe(smcAvailable: true, temperatureKeys: ["TB0T"], systemPowerKey: "PSTR",
                                keyReport: ["CHIE": "absent", "TB0T": "flt / 4 B"])
-    let helpers = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie, magsafeLED: true,
+    let helpers = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie,
                                 temperatureKeys: ["TB0T", "TB1T"], systemPowerKey: nil,
-                                keyReport: ["CHIE": "hex_ / 1 B", "ACLC": "ui8 / 1 B", "TB0T": "absent"])
+                                keyReport: ["CHIE": "hex_ / 1 B", "TB0T": "absent"])
 
     @Test func theHelpersControlsWinTheAppsReadingsStay() {
         let p = appOwn.preferringControls(of: helpers)
-        #expect(p.adapterControl == .chie && p.magsafeLED && p.chargeInhibit == nil)
+        #expect(p.adapterControl == .chie && p.chargeInhibit == nil)
         #expect(p.temperatureKeys == ["TB0T"] && p.systemPowerKey == "PSTR", "what the app reads itself stays its own")
-        #expect(p.keyReport == ["CHIE": "hex_ / 1 B", "ACLC": "ui8 / 1 B", "TB0T": "flt / 4 B"])
+        #expect(p.keyReport == ["CHIE": "hex_ / 1 B", "TB0T": "flt / 4 B"])
         #expect(appOwn.preferringControls(of: nil) == appOwn)
         #expect(appOwn.preferringControls(of: HardwareProbe.none) == appOwn, "a helper without the SMC says nothing")
         // Where the helper found nothing, the app's own finding stays (the helper may not have looked again).
-        let appSawMore = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie, magsafeLED: true)
+        let appSawMore = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie)
         let merged = appSawMore.preferringControls(of: HardwareProbe(smcAvailable: true))
-        #expect(merged.adapterControl == .chie && merged.chargeInhibit == .chte && merged.magsafeLED)
+        #expect(merged.adapterControl == .chie && merged.chargeInhibit == .chte)
         // Where both found one, the helper's wins.
         #expect(appSawMore.preferringControls(of: HardwareProbe(smcAvailable: true, adapterControl: .ch0i)).adapterControl == .ch0i)
     }

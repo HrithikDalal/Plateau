@@ -29,7 +29,6 @@ struct SetupSection: View {
         let now = model.currentDate()
         let waiting = SetupScheduler.waiting(for: f, battery: model.snapshot, macOSLimit: model.systemLimit)
         let words = SetupRow.words(s, running: setup.running, waiting: waiting, now: now,
-                                   awaitingAnswer: f == .magsafeLED && model.awaitingLEDAnswer(now: now),
                                    on: model.policy.allows(f))
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
@@ -38,84 +37,26 @@ struct SetupSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Space.m)
-            actions(f, s, setup: setup, now: now)
+            actions(f, s, setup: setup)
         }
         .padding(.vertical, Space.xs)
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private func actions(_ f: SetupFeature, _ s: SetupFeatureState, setup: SetupStatus, now: Date) -> some View {
+    @ViewBuilder private func actions(_ f: SetupFeature, _ s: SetupFeatureState, setup: SetupStatus) -> some View {
         let r = s.record
         if setup.running?.feature == f {
             Button("Stop") { model.stopCheck() }.plateauButton(.secondary)
         } else if setup.running == nil, s.consented {
-            if f == .magsafeLED, model.awaitingLEDAnswer(now: now) {
-                Button("Answer") { model.ledSheetShowing = true }.plateauButton(.primary)
-            } else if r?.switchedOffByYou == true
-                        || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !model.policy.allows(f)) {
-                Button("Check and switch on") { check(f) }.plateauButton(.secondary)
+            if r?.switchedOffByYou == true
+                || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !model.policy.allows(f)) {
+                Button("Check and switch on") { model.requestCheck(f) }.plateauButton(.secondary)
             } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, model.policy.allows(f) {
                 Button("Switch off") { model.switchOff(f) }.plateauButton(.quiet)
             } else if r?.result == .failed || (r?.result == .stopped && r?.detail == CheckRecord.stoppedByYou) {
-                Button("Check again") { check(f) }.plateauButton(.secondary)
-            } else if f == .magsafeLED, r?.result != .restoring {
-                Button("Check the light") { check(f) }.plateauButton(.secondary)
+                Button("Check again") { model.requestCheck(f) }.plateauButton(.secondary)
             }
         }
-    }
-
-    /// The MagSafe light needs the person watching: its check starts from the sheet.
-    private func check(_ f: SetupFeature) {
-        if f == .magsafeLED { model.ledSheetShowing = true } else { model.requestCheck(f) }
-    }
-}
-
-/// The MagSafe light check: "Watch the MagSafe light", the sequence, then "Did it go green, orange, then off?".
-struct LEDCheckSheet: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let now = model.currentDate()
-        VStack(alignment: .leading, spacing: Space.l) {
-            Text("Watch the MagSafe light").font(TypeScale.title)
-            switch model.ledSheetStep(now: now) {
-            case .question:
-                Text("Did it go green, orange, then off?").font(TypeScale.body)
-                Text("Plateau switches the light on only if you saw all three.")
-                    .font(TypeScale.caption).foregroundStyle(Theme.muted)
-                HStack(spacing: Space.s) {
-                    Spacer(minLength: 0)
-                    Button("No") { model.answerLED(looked: false); model.ledSheetShowing = false }.plateauButton(.secondary)
-                    Button("Yes") { model.answerLED(looked: true); model.ledSheetShowing = false }.plateauButton(.primary)
-                        .keyboardShortcut(.defaultAction)
-                }
-            case .watching:
-                HStack(spacing: Space.s) {
-                    ProgressView().controlSize(.small)
-                    Text("Look at the light on the MagSafe connector now.").font(TypeScale.body)
-                }
-            case .finished(let words), .refused(let words):
-                Text(words).font(TypeScale.body).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Space.s) {
-                    Spacer(minLength: 0)
-                    Button("Close") { model.ledSheetShowing = false }.plateauButton(.primary)
-                        .keyboardShortcut(.defaultAction)
-                }
-            case .intro:
-                Text("Plateau turns the light on the MagSafe connector green, then orange, then off, and puts it back as it was. It takes a few seconds; keep your eyes on it.")
-                    .font(TypeScale.body).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Space.s) {
-                    Spacer(minLength: 0)
-                    Button("Cancel") { model.ledSheetShowing = false }.plateauButton(.secondary)
-                        .keyboardShortcut(.cancelAction)
-                    Button("Start") { model.startLEDCheck() }.plateauButton(.primary)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.setupCheckRunning != nil || model.ledStartedAt != nil)
-                }
-            }
-        }
-        .padding(Space.xl)
-        .frame(width: 420)
     }
 }
 

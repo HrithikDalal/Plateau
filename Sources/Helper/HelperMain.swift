@@ -13,13 +13,12 @@ import Darwin
 //
 // Root:
 //   sudo com.plateau.helper --reset         roll back every key Plateau changed (tracked on disk);
-//                                           exit 0 done, 1 charger/charging left, 3 only macOS's limit/LED left,
+//                                           exit 0 done, 1 charger/charging left, 3 only macOS's limit left,
 //                                           4 charger key off with nothing recorded
 //   sudo com.plateau.helper --verify-adapter --i-understand   supervised charger off/on test, 1–5 min (see docs/SAFETY.md)
 //   sudo com.plateau.helper --verify-macos-limit --i-understand   supervised macOS Charge Limit test, 3–15 min;
 //                                           exit 0 PASS, 2 inconclusive, 3 not restored (run --reset),
 //                                           4 restored but not taken (System Settings), 5 restored, not yet confirmed
-//   sudo com.plateau.helper --verify-led --i-understand       supervised LED test, needs your eyes
 //   sudo com.plateau.helper --power-sample  read-only: one powermetrics run with the daemon's fixed
 //                                           arguments, and what Plateau's parser reads from it
 //   com.plateau.helper --daemon             (launchd only) serve the app over a Unix socket
@@ -102,9 +101,6 @@ struct HelperMain {
         case "--verify-macos-limit":
             requireRoot(); requireConsent(args, Consent.macOSLimit)
             Verification.macOSLimit()
-        case "--verify-led":
-            requireRoot(); requireConsent(args, Consent.led)
-            Verification.led()
         case "--power-sample":
             requireRoot()
             print("running: \(PowerMetrics.path) \(PowerMetrics.arguments.joined(separator: " "))")
@@ -122,7 +118,7 @@ struct HelperMain {
             requireRoot()
             HelperDaemon().run()
         default:
-            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --reset | --verify-adapter | --verify-macos-limit | --verify-led | --power-sample | --daemon]\n", stderr)
+            fputs("usage: com.plateau.helper [--probe | --status | --list-keys | --read-keys KEY… | --macos-limit | --policy | --record | --version | --reset | --verify-adapter | --verify-macos-limit | --power-sample | --daemon]\n", stderr)
             exit(2)
         }
     }
@@ -137,7 +133,6 @@ struct HelperMain {
     enum Consent {
         static let adapter = "This switches the charger off for about 1 to 5 minutes by writing the SMC key CHIE, then back on."
         static let macOSLimit = "This raises macOS's own Charge Limit by 10 points through its preferences for up to about 9 minutes, waits for the battery to start charging, then puts the original values back. It doesn't touch the SMC."
-        static let led = "This sets the MagSafe light through an unverified SMC key, three colours for 4 s each, then puts it back."
     }
 
     static func requireConsent(_ args: [String], _ what: String) {
@@ -172,7 +167,6 @@ struct HelperMain {
         if let w = r.state.macOSLimitWritten {
             print("macOS's Charge Limit as Plateau last set it: state \(w.featureState.map(String.init) ?? "absent"), limit \(w.limit.map(String.init) ?? "absent")")
         }
-        if let led = r.state.ledOriginal { print("MagSafe light byte before Plateau changed it: \(String(format: "%02x", led))") }
         if let ctl = try? SMCController.live() {
             for line in ctl.unrecordedChanges() { print("WARNING: \(line)") }
         }

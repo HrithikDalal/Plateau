@@ -2,8 +2,8 @@ import Foundation
 
 /// One setup check, run in the helper: given a stop request and a progress log, it does its work,
 /// restores whatever it changed, and says how it went. The daemon builds these from the CLI checks'
-/// environments (`AdapterVerification`, `MacOSLimitVerification`, `PowerModeVerification`, the LED
-/// sequence, a power sample); tests pass closures.
+/// environments (`AdapterVerification`, `MacOSLimitVerification`, `PowerModeVerification`, a power
+/// sample); tests pass closures.
 typealias SetupCheck = (_ stop: StopRequest, _ log: @escaping (String) -> Void) -> SetupCheckOutcome
 
 enum SetupCheckOutcome: Equatable {
@@ -66,8 +66,6 @@ final class SetupCheckRunner: @unchecked Sendable {
     static let noConsent = "You haven't agreed to setup checks on this Mac. Install the helper from Plateau to agree."
     /// One start per feature per hour, unless macOS changed in between (spec, Security).
     static let startGap: TimeInterval = 3600
-    /// `confirmLED` needs a passed LED sequence this recent.
-    static let ledConfirmWindow: TimeInterval = 600
     static let keptLines = 200
 
     let store: SetupStore
@@ -155,15 +153,12 @@ final class SetupCheckRunner: @unchecked Sendable {
         switch outcome {
         case .passed(let evidence):
             record.result = .passed
-            // The LED switches on only once the person says the colours matched (`confirmLED`).
-            if f != .magsafeLED {
-                do {
-                    try store.enable(f, evidence: evidence, stamp: stamp)
-                    locked { _policyGeneration += 1 }
-                } catch {
-                    record.result = .failed
-                    record.detail = "The check passed, but the setting couldn't be saved (\(error))."
-                }
+            do {
+                try store.enable(f, evidence: evidence, stamp: stamp)
+                locked { _policyGeneration += 1 }
+            } catch {
+                record.result = .failed
+                record.detail = "The check passed, but the setting couldn't be saved (\(error))."
             }
         case .failed(let why):
             record.detail = why
@@ -191,28 +186,6 @@ final class SetupCheckRunner: @unchecked Sendable {
                                                     helperSource: helperSource, finishedAt: clock())
         record.switchedOffByYou = true
         try? store.save(record)
-        return nil
-    }
-
-    /// The person's answer after the LED sequence. Yes switches `magsafeLED` on, but only after a passed
-    /// sequence on this Mac in the last 10 minutes; no records the check as failed.
-    func confirmLED(looked: Bool) -> String? {
-        guard var record = store.record(.magsafeLED), record.result == .passed, record.stamp == stamp,
-              clock().timeIntervalSince(record.finishedAt) <= Self.ledConfirmWindow else {
-            return "Run the MagSafe light check first; it has to have finished in the last 10 minutes."
-        }
-        guard looked else {
-            record.result = .failed
-            record.detail = "You said the light didn't match"
-            do { try store.save(record) } catch { return "The answer couldn't be saved (\(error))." }
-            switchOffAfterFailure(.magsafeLED)
-            return nil
-        }
-        let evidence = "LED colours written and read back; the person saw them \(ISO8601DateFormatter().string(from: clock()))"
-        do { try store.enable(.magsafeLED, evidence: evidence, stamp: stamp) } catch {
-            return "The setting couldn't be saved (\(error))."
-        }
-        locked { _policyGeneration += 1 }
         return nil
     }
 

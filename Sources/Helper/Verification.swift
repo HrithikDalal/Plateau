@@ -226,19 +226,4 @@ enum Verification {
         exit(report.exitCode)
     }
 
-    static func led() {
-        requireTrustedBinary()
-        let held = requireExclusive()
-        defer { ServiceLock.release(held) }
-        guard let ctl = try? SMCController.live() else { fputs("SMC unavailable\n", stderr); exit(1) }
-        guard ctl.probe.magsafeLED else { print("No MagSafe LED key found."); exit(0) }
-        let stop = StopRequest()
-        let sources = installStopSources(stop)
-        defer { _ = sources }
-        print("Watch the MagSafe connector. Each colour is shown for \(Int(LEDSequence.showSeconds)) s, then the original value is restored.")
-        let ok = LEDSequence.run(ctl: ctl, stop: stop, wait: { usleep(UInt32($0 * 1_000_000)) }, log: { print("  \($0)"); fflush(stdout) })
-        print(ok ? "Every colour was written and read back, and the original restored. Enable \"magsafeLED\" in the policy only if all three matched what you saw."
-                 : "Not every colour was shown and read back, or the restore didn't read back: leave \"magsafeLED\" off.")
-        exit(ok ? 0 : 2)
-    }
 }

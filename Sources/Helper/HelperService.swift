@@ -76,7 +76,7 @@ final class HelperService {
         guard let controller else { log("SMC unavailable"); return }
         controller.rollBack(why: "startup")
         for line in controller.unrecordedChanges() { log("WARNING: \(line)") }
-        log("started; \(controller.policyNote) probe: inhibit=\(controller.probe.chargeInhibit?.rawValue ?? "none") adapter=\(controller.probe.adapterControl?.rawValue ?? "none") led=\(controller.probe.magsafeLED)")
+        log("started; \(controller.policyNote) probe: inhibit=\(controller.probe.chargeInhibit?.rawValue ?? "none") adapter=\(controller.probe.adapterControl?.rawValue ?? "none")")
     }
 
     private func restore(_ state: AppliedState, why: String) {
@@ -210,7 +210,7 @@ final class HelperService {
             var r = reply()
             r.powerSample = sample
             return r
-        case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
+        case .runCheck, .stopCheck, .checkStatus, .switchOff:
             guard let setup else { return reply(ok: false, error: Self.setupUnavailable) }
             // While a check runs, `apply` is refused, so the app's setup requests (its checkStatus polls)
             // are what show it's still there; the check itself never counts as contact.
@@ -234,9 +234,6 @@ final class HelperService {
             case .switchOff:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }
                 return setupReply(setup.switchOff(f) { undoForSwitchOff(f, controller) })
-            case .confirmLED:
-                guard let looked = req.ledLooked else { return setupReply("Missing answer") }
-                return setupReply(setup.confirmLED(looked: looked))
             default:
                 return setupReply(nil)
             }
@@ -321,9 +318,6 @@ final class HelperService {
         case .adapterControl:
             guard !controller.current.adapterEnabled || listed.contains(Mechanism.adapter.rawValue) else { return true }
             return apply { $0.adapterEnabled = true } && !controller.outstandingChanges.contains(Mechanism.adapter.rawValue)
-        case .magsafeLED:
-            guard controller.current.led != .system || listed.contains(Mechanism.led.rawValue) else { return true }
-            return apply { $0.led = .system } && !controller.outstandingChanges.contains(Mechanism.led.rawValue)
         case .macOSChargeLimit:
             guard controller.macOSLimitChanged else { return true }
             return controller.restoreMacOSLimit() != .failed

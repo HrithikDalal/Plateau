@@ -24,7 +24,7 @@ struct SetupCheckTests {
     }
 
     @Test func protocolIsFour() throws {
-        #expect(HelperIPC.protocolVersion == 4)
+        #expect(HelperIPC.protocolVersion == 5)
         let req = HelperRequest(command: .runCheck, setupFeature: .adapterControl)
         let back = try JSONDecoder().decode(HelperRequest.self, from: JSONEncoder().encode(req))
         #expect(back == req)
@@ -32,15 +32,14 @@ struct SetupCheckTests {
     }
 
     @Test func olderRequestShapeStillDecodes() throws {
-        let data = Data(#"{"protocolVersion":4,"command":"status"}"#.utf8)
+        let data = Data(#"{"protocolVersion":5,"command":"status"}"#.utf8)
         let req = try JSONDecoder().decode(HelperRequest.self, from: data)
         #expect(req.command == .status)
         #expect(req.setupFeature == nil)
-        #expect(req.ledLooked == nil)
     }
 
     @Test func consentOrderIsTheSpecs() {
-        #expect(SetupFeature.allCases == [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit, .magsafeLED])
+        #expect(SetupFeature.allCases == [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit])
         #expect(SetupFeature.allCases.allSatisfy { $0.checkVersion == 1 })
         #expect(SetupFeature.noLimitFormApproved == false)
     }

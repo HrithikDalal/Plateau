@@ -15,8 +15,9 @@ public enum HelperIPC {
     public static let heartbeatTimeout: TimeInterval = 90
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
-    /// Bump it whenever a request or response changes shape or meaning.
-    public static let protocolVersion = 4
+    /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
+    /// (`AppliedState.led`, `confirmLED`).
+    public static let protocolVersion = 5
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
@@ -24,13 +25,11 @@ public enum HelperIPC {
 public struct AppliedState: Codable, Equatable, Sendable {
     public var allowCharging: Bool
     public var adapterEnabled: Bool
-    public var led: LEDState
     public var holdOnDisconnect: Bool
 
-    public init(allowCharging: Bool = true, adapterEnabled: Bool = true, led: LEDState = .system, holdOnDisconnect: Bool = false) {
+    public init(allowCharging: Bool = true, adapterEnabled: Bool = true, holdOnDisconnect: Bool = false) {
         self.allowCharging = allowCharging
         self.adapterEnabled = adapterEnabled
-        self.led = led
         self.holdOnDisconnect = holdOnDisconnect
     }
 
@@ -38,7 +37,7 @@ public struct AppliedState: Codable, Equatable, Sendable {
 
     /// The same on the hardware: `holdOnDisconnect` is an instruction for later, not a hardware state.
     public func sameHardware(as other: AppliedState) -> Bool {
-        allowCharging == other.allowCharging && adapterEnabled == other.adapterEnabled && led == other.led
+        allowCharging == other.allowCharging && adapterEnabled == other.adapterEnabled
     }
 
     /// What the helper falls back to when the app disappears: the adapter is always re-enabled
@@ -46,7 +45,7 @@ public struct AppliedState: Codable, Equatable, Sendable {
     /// for "keep limit when app is closed".
     public var afterDisconnect: AppliedState {
         AppliedState(allowCharging: holdOnDisconnect ? allowCharging : true, adapterEnabled: true,
-                     led: .system, holdOnDisconnect: holdOnDisconnect)
+                     holdOnDisconnect: holdOnDisconnect)
     }
 }
 
@@ -76,8 +75,8 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         case setEnergyMode
         /// Protocol 4 (one-password setup): run `setupFeature`'s check now, if the person consented at
         /// install and its conditions hold; stop the running one; report every feature's result;
-        /// switch one off (undoing its change first); answer the MagSafe light question (`ledLooked`).
-        case runCheck, stopCheck, checkStatus, switchOff, confirmLED
+        /// switch one off (undoing its change first).
+        case runCheck, stopCheck, checkStatus, switchOff
     }
     /// The sender's `HelperIPC.protocolVersion` (nil: an app from before the field existed).
     public var protocolVersion: Int?
@@ -96,13 +95,11 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var energyModeSource: PowerSourceScope?
     /// Protocol 4: with `runCheck` and `switchOff`, the feature.
     public var setupFeature: SetupFeature?
-    /// Protocol 4: with `confirmLED`, whether the light went green, orange, then off.
-    public var ledLooked: Bool?
 
     public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil,
                 lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
-                setupFeature: SetupFeature? = nil, ledLooked: Bool? = nil) {
+                setupFeature: SetupFeature? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
@@ -113,7 +110,6 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
         self.setupFeature = setupFeature
-        self.ledLooked = ledLooked
     }
 }
 

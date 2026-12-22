@@ -45,7 +45,7 @@ struct ProbeRefreshTests {
     }
 
     @Test func aKeyTheSMCSaysIsMissingIsNotLookedForAgain() {
-        let smc = FakeSMC(keys: ["ACLC": ("ui8 ", [0x02])])
+        let smc = FakeSMC(keys: ["TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])])
         let lines = Lines()
         let ctl = start(smc, policy: WritePolicy(adapterControl: true), lines: lines)
         #expect(throws: HelperError.self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
@@ -96,7 +96,7 @@ struct ProbeRefreshTests {
     /// Fail safe: a refresh only fills gaps. A known charger key that fails to read just as another key
     /// is looked for again is kept, so the charger can still be switched back on through it.
     @Test func aKnownMechanismIsNeverDroppedByALaterProbe() throws {
-        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0]), "ACLC": ("ui8 ", [0x02])])
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])])
         smc.unreadableKeys = ["CHTE"]
         let ctl = start(smc, policy: WritePolicy(adapterControl: true, chargeInhibit: true))
         #expect(ctl.probe.adapterControl == .chie && ctl.probe.chargeInhibit == nil)
