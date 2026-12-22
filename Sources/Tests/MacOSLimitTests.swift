@@ -265,8 +265,7 @@ struct MacOSLimitControllerTests {
 @Suite("macOS's Charge Limit: helper requests")
 struct MacOSLimitServiceTests {
     func service(_ prefs: FakeMacOSLimit, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true)) -> HelperService {
-        HelperService(controller: limitController(prefs, policy: policy), now: mclT0,
-                      setLowPowerMode: { _, _ in Issue.record("pmset must not run"); return 1 })
+        HelperService(controller: limitController(prefs, policy: policy), now: mclT0)
     }
 
     @Test func setAndRestoreThroughRequests() {

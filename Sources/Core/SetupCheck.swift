@@ -2,7 +2,7 @@ import Foundation
 
 /// The features the helper checks on this Mac and switches on when they pass, after the one password
 /// at install (docs/superpowers/specs/2026-12-22-one-password-setup-design.md). In the order the app
-/// asks for them. `lowPowerMode` and `chargeInhibit` have no check and are never in this list.
+/// asks for them. Low Power Mode needs no check of its own: it is Energy Mode's Low Power (`powerMode`).
 public enum SetupFeature: String, Codable, CaseIterable, Sendable {
     case powerMetrics, powerMode, adapterControl, macOSChargeLimit
 

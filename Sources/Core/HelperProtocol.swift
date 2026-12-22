@@ -17,7 +17,7 @@ public enum HelperIPC {
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
     /// (`AppliedState.led`, `confirmLED`).
-    public static let protocolVersion = 5
+    public static let protocolVersion = 6
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
@@ -49,20 +49,15 @@ public struct AppliedState: Codable, Equatable, Sendable {
     }
 }
 
-/// Which power source a Low Power Mode change is for. macOS keeps Energy Mode per source (on this Mac
+/// Which power source an Energy Mode change is for. macOS keeps Energy Mode per source (on this Mac
 /// High Power on the charger, Automatic on battery), so a change made for one must not touch the other.
 public enum PowerSourceScope: String, Codable, Sendable {
     case battery, charger
-
-    /// `pmset`'s arguments for this change: one source, never `-a` (a request without a source is refused).
-    public static func pmsetArguments(lowPowerMode on: Bool, scope: PowerSourceScope) -> [String] {
-        [scope == .battery ? "-b" : "-c", "lowpowermode", on ? "1" : "0"]
-    }
 }
 
 public struct HelperRequest: Codable, Equatable, Sendable {
     public enum Command: String, Codable, Sendable {
-        case status, apply, reset, setLowPowerMode
+        case status, apply, reset
         /// Set macOS's own Charge Limit to `macOSLimit` (80–100).
         case setMacOSLimit
         /// Put macOS's Charge Limit back as it was before Plateau first changed it.
@@ -82,10 +77,6 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var protocolVersion: Int?
     public var command: Command
     public var state: AppliedState?
-    public var lowPowerMode: Bool?
-    /// With `setLowPowerMode`: the power source it's for. Optional, so a helper from before the field
-    /// ignores it (and changes every source, as it always did).
-    public var lowPowerModeSource: PowerSourceScope?
     public var macOSLimit: Int?
     /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
     /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
@@ -96,15 +87,12 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// Protocol 4: with `runCheck` and `switchOff`, the feature.
     public var setupFeature: SetupFeature?
 
-    public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil,
-                lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
+    public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
                 setupFeature: SetupFeature? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
-        self.lowPowerMode = lowPowerMode
-        self.lowPowerModeSource = lowPowerModeSource
         self.macOSLimit = macOSLimit
         self.onlyIfUnchanged = onlyIfUnchanged
         self.energyMode = energyMode

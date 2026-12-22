@@ -9,7 +9,7 @@ struct SettingsPage: View {
 
     private var lowPowerDetail: String {
         if model.simulation { return "Switches the pretend battery's Low Power Mode. Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then." }
-        if !model.policy.lowPowerMode { return "Switching needs the helper with Low Power Mode allowed in its policy, which is off. The rules are kept but do nothing." }
+        if !model.policy.powerMode { return "Switching waits for the helper's Energy Mode check (Low Power Mode is Energy Mode's Low Power setting). The rules are kept until then." }
         if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
         return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
     }

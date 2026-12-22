@@ -112,7 +112,7 @@ struct EnergyModeRulesTests {
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 140
         #expect(EncodingGoldenTests.canon(r) == #"{"enabled":true,"maxBatteryTemperatureC":40,"minimumChargerWatts":140}"#)
         #expect(EncodingGoldenTests.canon(HelperRequest(command: .setEnergyMode, energyMode: .high, energyModeSource: .charger))
-                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":5}"#)
+                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":6}"#)
     }
 }
 
@@ -127,13 +127,12 @@ struct EnergyModeServiceTests {
         let smc = FakeSMC.thisMac()
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "",
                                 store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false), batteryPercent: { 80 })
-        return HelperService(controller: ctl, now: t0, setLowPowerMode: { _, _ in Issue.record("lowpowermode must not run"); return 1 },
-                             setEnergyMode: { m, s in calls.all.append(EnergyModeChange(m, s)); return calls.status })
+        return HelperService(controller: ctl, now: t0, setEnergyMode: { m, s in calls.all.append(EnergyModeChange(m, s)); return calls.status })
     }
 
     @Test func refusedWithThePolicyOffAndNothingRuns() {
         let calls = Calls()
-        let r = make(WritePolicy(adapterControl: true, lowPowerMode: true), calls: calls)
+        let r = make(WritePolicy(adapterControl: true), calls: calls)
             .process(HelperRequest(command: .setEnergyMode, energyMode: .high, energyModeSource: .charger), now: t0)
         #expect(!r.ok && r.error == HelperService.energyModeDisabled && calls.all.isEmpty)
     }
@@ -145,7 +144,7 @@ struct EnergyModeServiceTests {
         #expect(s.process(HelperRequest(command: .setEnergyMode, energyModeSource: .charger), now: t0).error == "Missing value")
         #expect(calls.all.isEmpty)
         // A mode outside 0-2 doesn't even decode.
-        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":5}"#.utf8))) == nil)
+        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":6}"#.utf8))) == nil)
     }
 
     @Test func allowedItRunsOnceForThatSourceAndReportsFailure() {
@@ -174,7 +173,7 @@ struct EnergyModeServiceTests {
         #expect(!WritePolicy.load(data: Data(#"{"powerMode":true}"#.utf8), ownerUID: 0, mode: 0o644, identity: id).0.powerMode)
         // Off, the new switches aren't written: a fresh policy encodes as before protocol 3.
         #expect(EncodingGoldenTests.canon(WritePolicy())
-                == #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"lowPowerMode":false,"macOSChargeLimit":false,"verifiedOn":{}}"#)
+                == #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}}"#)
     }
 }
 
@@ -228,7 +227,7 @@ struct EnergyModeModelTests {
     /// Both rule sets on: the charger's Energy Mode belongs to the High Power rules; the Low Power
     /// rules still act on battery.
     @Test func theHighPowerRulesOwnTheChargerWhenBothAreOn() async {
-        let mac = FakeMac(policy: WritePolicy(lowPowerMode: true, powerMode: true))
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
         mac.cablePluggedIn = false
         mac.temperatureC = 31
         mac.level.percent = 50
@@ -248,12 +247,49 @@ struct EnergyModeModelTests {
         mac.run(10, model: model)
         await drainMain()
         #expect(mac.pmsetCalls.last == LowPowerChange(true, .battery), "the battery rule still acts")
-        // With the High Power rules off, the Low Power rules have the charger again.
+        // With the High Power rules off, the Low Power rules have the charger again. Low Power Mode is
+        // Energy Mode's Low Power, so turning it off sets the charger to Automatic.
         model.energyModeRules.enabled = false
+        mac.run(10, model: model)
+        await drainMain()
+        mac.energyMode[.charger] = .low               // chosen in System Settings meanwhile
         mac.cablePluggedIn = true
         mac.run(10, model: model)
         await drainMain()
         #expect(mac.pmsetCalls.last == LowPowerChange(false, .charger))
+        #expect(mac.energyMode[.charger] == .automatic)
+    }
+
+    /// Low Power Mode is Energy Mode's Low Power (`powermode 1`): it goes through the checked Energy
+    /// Mode path, and turning it off never touches a source that isn't in Low Power (High Power stays).
+    @Test func lowPowerModeGoesThroughEnergyMode() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac)
+        mac.run(10, model: model)
+        #expect(model.canSwitchLowPowerMode)
+        #expect(mac.energyMode[.charger] == .high)
+        model.setLowPowerMode(false)
+        await drainMain()
+        #expect(mac.energyModeCalls.isEmpty, "already off: High Power on the charger is left alone")
+        model.setLowPowerMode(true)
+        await drainMain()
+        #expect(mac.energyModeCalls == [EnergyModeChange(.low, .charger)])
+        #expect(mac.sent.contains(.setEnergyMode))
+        model.setLowPowerMode(false)
+        await drainMain()
+        #expect(mac.energyModeCalls.last == EnergyModeChange(.automatic, .charger))
+    }
+
+    /// Without the Energy Mode check passed, Low Power Mode can't be switched and nothing is sent.
+    @Test func lowPowerModeWaitsForTheEnergyModeCheck() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        let model = start(mac)
+        mac.run(10, model: model)
+        #expect(!model.canSwitchLowPowerMode)
+        model.setLowPowerMode(true)
+        await drainMain()
+        #expect(mac.energyModeCalls.isEmpty)
+        #expect(model.lastActionMessage == "Low Power Mode changes are disabled (helper policy).")
     }
 
     @Test func savedOnlyWhenChangedAndOldStateStillLoads() throws {

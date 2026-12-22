@@ -183,7 +183,7 @@ struct FeatureMatrixTests {
     }
 
     @Test func missingKeysAreUnsupportedRegardlessOfPolicy() {
-        let all = WritePolicy(adapterControl: true, chargeInhibit: true, lowPowerMode: true)
+        let all = WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true, policy: all)
         #expect(state(m, "Charge limit") == .unsupported)
         #expect(state(m, "Heat protection") == .unsupported)

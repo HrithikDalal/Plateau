@@ -77,7 +77,7 @@ struct EnergyModeShownTests {
     }
 
     @Test func aLowPowerChangeIsShownAtOnce() async {
-        let mac = FakeMac(policy: WritePolicy(lowPowerMode: true))
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
         var reads = 0
         let model = start(mac) { reads += 1; return EnergyModeReading(battery: .automatic, charger: mac.lowPower[.charger] == true ? .low : .automatic) }
         mac.run(5, model: model)

@@ -55,7 +55,7 @@ final class HelperDaemon {
             }
         }
         service = HelperService(controller: controller, now: MonotonicClock.now(),
-                                setLowPowerMode: Self.runPmset, log: { [weak self] in self?.log($0) },
+                                log: { [weak self] in self?.log($0) },
                                 pause: { Thread.sleep(forTimeInterval: $0) },
                                 runPowerMetrics: { [queue] done in
                                     // Off the state queue (a sample takes about a second); back on it to store.
@@ -94,28 +94,19 @@ final class HelperDaemon {
         fputs("[plateau-helper] \(s)\n", stderr)
     }
 
-    /// Every request is decided on `queue`. A Low Power Mode change is checked there, but `pmset` runs
+    /// Every request is decided on `queue`. An Energy Mode change is checked there, but `pmset` runs
     /// off it, so the watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it.
     private static func handle(_ req: HelperRequest, uid: uid_t?, service: HelperService, queue: DispatchQueue) -> HelperResponse {
         if req.command == .setEnergyMode {
             switch queue.sync(execute: { service.energyModeGate(req, uid: uid, now: MonotonicClock.now()) }) {
             case .refuse(let why):
-                return queue.sync { service.lowPowerModeReply(.failure(HelperError.unsupported(why))) }
+                return queue.sync { service.pmsetReply(.failure(HelperError.unsupported(why))) }
             case .run(let mode, let scope):
                 let outcome = Result { try runPmsetEnergyMode(mode, scope) }
                 return queue.sync { service.energyModeReply(mode, scope, outcome) }
             }
         }
-        guard req.command == .setLowPowerMode else {
-            return queue.sync { service.process(req, from: uid, now: MonotonicClock.now()) }
-        }
-        switch queue.sync(execute: { service.lowPowerModeGate(req, uid: uid, now: MonotonicClock.now()) }) {
-        case .refuse(let why):
-            return queue.sync { service.lowPowerModeReply(.failure(HelperError.unsupported(why))) }
-        case .run(let on, let scope):
-            let outcome = Result { try runPmset(on, scope) }
-            return queue.sync { service.lowPowerModeReply(outcome) }
-        }
+        return queue.sync { service.process(req, from: uid, now: MonotonicClock.now()) }
     }
 
     // MARK: Setup checks
@@ -176,10 +167,6 @@ final class HelperDaemon {
                                     let job = SetupWork(run: work)
                                     Thread.detachNewThread { job.run() }
                                 })
-    }
-
-    static func runPmset(_ on: Bool, _ scope: PowerSourceScope) throws -> Int32 {
-        try TimedProcess.run("/usr/bin/pmset", PowerSourceScope.pmsetArguments(lowPowerMode: on, scope: scope), timeout: pmsetTimeout)
     }
 
     /// `pmset -b|-c powermode 0|1|2`: fixed arguments, one source, the same time limit.

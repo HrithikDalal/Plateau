@@ -65,7 +65,7 @@ struct RollbackReadBackTests {
         smc.ignoreWrite = { key, bytes in key == "CHIE" && bytes == [0x00] }
         let fresh = controller(smc, store)
         #expect(!fresh.current.adapterEnabled)
-        let svc = HelperService(controller: fresh, now: Date(), setLowPowerMode: { _, _ in 0 })
+        let svc = HelperService(controller: fresh, now: Date())
         let r = svc.process(HelperRequest(command: .reset), now: Date())
         #expect(!r.ok && r.error?.hasPrefix("Reset incomplete") == true, "the app is told, not sent an ok")
         #expect(r.applied?.adapterEnabled == false)
@@ -98,7 +98,7 @@ struct RollbackReadBackTests {
         let smc = FakeSMC.thisMac(); let store = tempStore()
         let ctl = controller(smc, store)
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-        let svc = HelperService(controller: ctl, now: t0, setLowPowerMode: { _, _ in 0 })
+        let svc = HelperService(controller: ctl, now: t0)
         #expect(svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)), now: t0).ok)
         smc.failingKeys = ["CHIE"]
         svc.watchdogTick(now: t0.addingTimeInterval(HelperIPC.heartbeatTimeout + 1))
@@ -227,16 +227,16 @@ struct TimedProcessTests {
         #expect(HelperDaemonLimits.pmsetTimeout < Double(HelperDaemonLimits.clientTimeout))
     }
 
-    @Test func lowPowerModeIsDecidedInTwoHalves() {
+    @Test func energyModeIsDecidedInTwoHalves() {
         let smc = FakeSMC.thisMac(); let store = tempStore()
-        let off = HelperService(controller: controller(smc, store, policy: .disabled), now: Date(), setLowPowerMode: { _, _ in 0 })
-        #expect(off.lowPowerModeGate(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), uid: nil, now: Date())
-                == .refuse("Low Power Mode changes are disabled in the write policy"))
-        let on = HelperService(controller: controller(smc, store, policy: WritePolicy(lowPowerMode: true)), now: Date(), setLowPowerMode: { _, _ in 0 })
-        #expect(on.lowPowerModeGate(HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .charger), uid: nil, now: Date()) == .run(true, .charger))
-        #expect(on.lowPowerModeGate(HelperRequest(command: .setLowPowerMode, lowPowerMode: true), uid: nil, now: Date()) == .refuse("Missing power source"))
-        #expect(on.lowPowerModeReply(.success(0)).ok)
-        let timedOut = on.lowPowerModeReply(.failure(TimedProcess.Failure.timedOut("/usr/bin/pmset", 1.5)))
+        let off = HelperService(controller: controller(smc, store, policy: .disabled), now: Date())
+        #expect(off.energyModeGate(HelperRequest(command: .setEnergyMode, energyMode: .low), uid: nil, now: Date())
+                == .refuse(HelperService.energyModeDisabled))
+        let on = HelperService(controller: controller(smc, store, policy: WritePolicy(powerMode: true)), now: Date())
+        #expect(on.energyModeGate(HelperRequest(command: .setEnergyMode, energyMode: .low, energyModeSource: .charger), uid: nil, now: Date()) == .run(.low, .charger))
+        #expect(on.energyModeGate(HelperRequest(command: .setEnergyMode, energyMode: .low), uid: nil, now: Date()) == .refuse("Missing power source"))
+        #expect(on.pmsetReply(.success(0)).ok)
+        let timedOut = on.pmsetReply(.failure(TimedProcess.Failure.timedOut("/usr/bin/pmset", 1.5)))
         #expect(!timedOut.ok && timedOut.error == "pmset didn't finish within 1.5 s and was stopped")
     }
 }

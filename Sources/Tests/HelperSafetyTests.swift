@@ -197,7 +197,7 @@ struct HelperSafetyTests {
     @Test func onlyWhitelistedKeysAreEverWritten() throws {
         let smc = FakeSMC.thisMac()
         smc.keys["CHLT"] = ("hex_", [0, 0, 0])   // undocumented key present on this Mac
-        let all = WritePolicy(adapterControl: true, chargeInhibit: true, lowPowerMode: true)
+        let all = WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)
         let ctl = make(smc, policy: all)
         _ = try? ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false))
         ctl.rollBack(why: "test")

@@ -14,7 +14,7 @@ struct SleepLatchTests {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
                                 store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false),
                                 batteryPercent: { 80 })
-        return HelperService(controller: ctl, now: t0, setLowPowerMode: { _, _ in Issue.record("pmset must not run"); return 1 })
+        return HelperService(controller: ctl, now: t0)
     }
 
     @Test func anApplyQueuedBehindWillSleepCantSwitchTheChargerOff() {

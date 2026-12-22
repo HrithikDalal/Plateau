@@ -218,9 +218,9 @@ public enum FeatureMatrix {
                                 : calibrationSteps + " The charge steps need macOS to charge to 100%: turn off macOS's own Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         list.append(FeatureStatus(name: "Low Power Mode toggle",
-                                  state: !helperConnected ? .needsHelper : (policy.lowPowerMode ? .works : .writeDisabled),
-                                  detail: "Plateau switches it through its helper, only once that's allowed. The current state always shows.",
-                                  technical: "pmset -b or -c lowpowermode (one power source), run by the helper"))
+                                  state: !helperConnected ? .needsHelper : (policy.powerMode ? .works : .writeDisabled),
+                                  detail: "Low Power Mode is Energy Mode's Low Power setting, so Plateau switches it once the Energy Mode check has passed. The current state always shows.",
+                                  technical: "pmset -b or -c powermode 1 (on) or 0 (off), one power source, run by the helper"))
         list.append(FeatureStatus(name: "High Power Mode rules",
                                   state: !helperConnected ? .needsHelper : (policy.powerMode ? .works : .writeDisabled),
                                   detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",

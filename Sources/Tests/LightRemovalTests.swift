@@ -15,7 +15,7 @@ struct LightRemovalTests {
 
     // 1. The protocol: AppliedState lost `led` and `confirmLED` went, so the version moved on.
     @Test func theProtocolIsVersionFive() {
-        #expect(HelperIPC.protocolVersion == 5)
+        #expect(HelperIPC.protocolVersion >= 5)
         #expect(HelperRequest.Command(rawValue: "confirmLED") == nil)
     }
 

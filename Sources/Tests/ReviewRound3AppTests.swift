@@ -80,7 +80,7 @@ struct ScheduleLowPowerOutcomeTests {
     }
 
     @Test func itSaysSentThenDone() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         let model = start(mac)
         mac.replyDelay = 2
         var final: String?
@@ -92,7 +92,7 @@ struct ScheduleLowPowerOutcomeTests {
     }
 
     @Test func aHelperThatDoesntAnswerIsLoggedAsFailed() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         let model = start(mac)
         mac.replyDelay = 30                                  // past the client's timeout
         var final: String?
@@ -292,7 +292,7 @@ struct ReviewRound4CodeTests {
 @MainActor
 struct ReadingLostTests {
     func dropAfterADischarge() -> (FakeMac, AppModel) {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.level.percent = 70
         var readable = true
         var hooks = mac.hooks
@@ -350,7 +350,7 @@ struct ReadingLostTests {
 
     /// Code r5 MAJOR 3: when the reading comes back, the old discharge doesn't switch the charger off again.
     @Test func theOldDischargeDoesntComeBackWithTheReading() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, lowPowerMode: true))
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.level.percent = 70
         var readable = true
         var hooks = mac.hooks

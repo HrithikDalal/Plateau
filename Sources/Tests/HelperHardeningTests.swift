@@ -34,8 +34,7 @@ private func failingSwitchOn(_ smc: FakeSMC, times: Int) {
 @Suite("Helper hardening: recovery retries")
 struct HelperRecoveryRetryTests {
     func service(_ smc: FakeSMC, dir: String = hardeningDir(), pauses: Box<[TimeInterval]>) -> HelperService {
-        HelperService(controller: controller(smc, dir: dir), now: h0, setLowPowerMode: { _, _ in 1 },
-                      pause: { pauses.value.append($0) })
+        HelperService(controller: controller(smc, dir: dir), now: h0, pause: { pauses.value.append($0) })
     }
 
     @Test func shutdownRetriesUntilTheChargerIsBackOn() {
@@ -51,8 +50,7 @@ struct HelperRecoveryRetryTests {
 
     @Test func shutdownGivesUpAfterItsBudgetAndSaysSo() {
         let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([]), logged = Box<[String]>([])
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
-                              log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         failingSwitchOn(smc, times: 1_000)
         #expect(!s.terminate(why: "signal 15"), "the daemon exits non-zero")
@@ -63,8 +61,7 @@ struct HelperRecoveryRetryTests {
 
     @Test func sleepRetriesUntilTheChargerIsBackOn() {
         let smc = FakeSMC.thisMac(), pauses = Box<[TimeInterval]>([]), logged = Box<[String]>([])
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 },
-                              log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, log: { logged.value.append($0) }, pause: { pauses.value.append($0) })
         _ = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         failingSwitchOn(smc, times: 2)
         #expect(s.willSleep())
@@ -94,7 +91,7 @@ struct HelperRecoveryRetryTests {
 struct HelperRefusalTests {
     @Test func noSleepNotificationsMeansNoSwitchOff() {
         let smc = FakeSMC.thisMac()
-        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0, setLowPowerMode: { _, _ in 1 })
+        let s = HelperService(controller: controller(smc, dir: hardeningDir()), now: h0)
         s.sleepGuardAvailable = false
         let r = s.process(HelperRequest(command: .apply, state: offState), now: h0)
         #expect(r.ok && r.applied?.adapterEnabled == true)
@@ -113,7 +110,7 @@ struct HelperReportingTests {
         #expect(ctl.unrecordedChanges().count == 1)
         #expect(ctl.unrecordedChanges().first?.hasPrefix("CHIE reads 08, not its default 00") == true)
         var logged: [String] = []
-        let s = HelperService(controller: ctl, now: h0, setLowPowerMode: { _, _ in 1 }, log: { logged.append($0) })
+        let s = HelperService(controller: ctl, now: h0, log: { logged.append($0) })
         s.start()
         #expect(smc.writes.isEmpty, "start-up writes only what the record lists")
         #expect(logged.contains { $0.hasPrefix("WARNING: CHIE reads 08") })

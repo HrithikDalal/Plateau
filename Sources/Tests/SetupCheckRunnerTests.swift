@@ -51,8 +51,7 @@ final class SetupRig {
         }
         controller = ctl
         // A pause while waiting for a check lets the (deferred) check run, as its thread would.
-        return HelperService(controller: ctl, now: setupT0, setLowPowerMode: { _, _ in 0 },
-                             log: { [unowned self] in serviceLog.append($0) },
+        return HelperService(controller: ctl, now: setupT0, log: { [unowned self] in serviceLog.append($0) },
                              pause: { [unowned self] _ in if !pending.isEmpty { pending.removeFirst()() } },
                              setup: runner,
                              readLimit: { [unowned self] in
@@ -171,8 +170,7 @@ struct SetupCheckRunnerTests {
         let off = AppliedState(adapterEnabled: false)
         for req in [HelperRequest(command: .apply, state: off), HelperRequest(command: .setMacOSLimit, macOSLimit: 90),
                     HelperRequest(command: .restoreMacOSLimit),
-                    HelperRequest(command: .setEnergyMode, energyMode: .low, energyModeSource: .battery),
-                    HelperRequest(command: .setLowPowerMode, lowPowerMode: true, lowPowerModeSource: .battery)] {
+                    HelperRequest(command: .setEnergyMode, energyMode: .low, energyModeSource: .battery)] {
             let r = svc.process(req, now: setupT0)
             #expect(!r.ok && r.error == "A setup check is running on this Mac", "\(req.command)")
         }

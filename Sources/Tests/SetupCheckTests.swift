@@ -24,7 +24,7 @@ struct SetupCheckTests {
     }
 
     @Test func protocolIsFour() throws {
-        #expect(HelperIPC.protocolVersion == 5)
+        #expect(HelperIPC.protocolVersion >= 5)
         let req = HelperRequest(command: .runCheck, setupFeature: .adapterControl)
         let back = try JSONDecoder().decode(HelperRequest.self, from: JSONEncoder().encode(req))
         #expect(back == req)

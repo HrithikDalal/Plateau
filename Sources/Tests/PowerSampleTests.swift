@@ -190,8 +190,7 @@ struct PowerSampleServiceTests {
         let smc = FakeSMC.thisMac()
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
                                 store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false), batteryPercent: { 80 })
-        return HelperService(controller: ctl, now: t0, setLowPowerMode: { _, _ in 1 },
-                             runPowerMetrics: { done in runs.n += 1; done(runs.output) })
+        return HelperService(controller: ctl, now: t0, runPowerMetrics: { done in runs.n += 1; done(runs.output) })
     }
 
     @Test func refusedAndNothingRunsWithThePolicyOff() {
@@ -230,7 +229,7 @@ struct PowerSampleServiceTests {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: WritePolicy(powerMetrics: true), policyNote: "",
                                 store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false), batteryPercent: { 80 })
         var pending: ((Result<Data, Error>) -> Void)?
-        let s = HelperService(controller: ctl, now: t0, setLowPowerMode: { _, _ in 1 }, runPowerMetrics: { pending = $0 })
+        let s = HelperService(controller: ctl, now: t0, runPowerMetrics: { pending = $0 })
         #expect(s.process(HelperRequest(command: .powerSample), now: t0).powerSample == nil, "none yet")
         #expect(s.process(HelperRequest(command: .powerSample), now: t0 + 1).powerSample == nil && s.power.running)
         pending?(.success(PowerMetricsParseTests.modern))

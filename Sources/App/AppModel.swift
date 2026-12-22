@@ -290,7 +290,8 @@ final class AppModel {
     var energyModeReadInFlight = false
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
-    var canSwitchLowPowerMode: Bool { simulation || (policy.lowPowerMode && helper == .connected) }
+    /// Low Power Mode is Energy Mode's Low Power (`powermode 1`): it switches with Energy Mode's check.
+    var canSwitchLowPowerMode: Bool { simulation || canSwitchEnergyMode }
     var updateInterval: Double = 5 { didSet { save(); restartTimer() } }
     var menuBarStyle: MenuBarStyle = .iconAndPercent { didSet { if menuBarStyle != oldValue { save() } } }
     /// Which popover sections show, in what order. The banner, notices and readout always show.
@@ -464,7 +465,7 @@ final class AppModel {
         }
         if simulation {
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, lowPowerMode: true))
+                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true))
         }
         return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
@@ -1550,12 +1551,22 @@ final class AppModel {
             if source == inUse { sim.lowPowerMode = on }
             tick(advanceSimulation: false); completion?(nil); return
         }
-        guard policy.lowPowerMode, helper == .connected else {
+        guard canSwitchEnergyMode else {
             say("Low Power Mode changes are disabled (helper policy).")
             completion?("changes are disabled (helper policy)")
             return
         }
-        helperSend(HelperRequest(command: .setLowPowerMode, lowPowerMode: on, lowPowerModeSource: source)) { [weak self] r in
+        // Low Power Mode is Energy Mode's Low Power. Off means Automatic, but only over Low Power: a
+        // source macOS reads as High Power (or Automatic) already has Low Power off, and stays as it is.
+        // Without a reading, macOS's live Low Power flag answers for the source in use.
+        let lowNow: Bool? = energyModeReading?.mode(for: source).map { $0 == .low }
+            ?? (source == inUse ? snapshot?.lowPowerMode : nil)
+        if !on, lowNow == false {
+            completion?(nil)
+            return
+        }
+        let mode: EnergyMode = on ? .low : .automatic
+        helperSend(HelperRequest(command: .setEnergyMode, energyMode: mode, energyModeSource: source)) { [weak self] r in
             var why: String?
             switch r {
             case .success(let resp) where !resp.ok: why = resp.error ?? "the helper refused"
