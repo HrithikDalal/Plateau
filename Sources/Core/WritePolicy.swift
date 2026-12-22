@@ -95,6 +95,20 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         }
     }
 
+    /// Sets one mechanism by its name in the file; unknown names are ignored.
+    public mutating func setEnabled(_ name: String, _ on: Bool) {
+        switch name {
+        case "adapterControl": adapterControl = on
+        case "chargeInhibit": chargeInhibit = on
+        case "magsafeLED": magsafeLED = on
+        case "lowPowerMode": lowPowerMode = on
+        case "macOSChargeLimit": macOSChargeLimit = on
+        case "powerMetrics": powerMetrics = on
+        case "powerMode": powerMode = on
+        default: break
+        }
+    }
+
     private mutating func disable(_ name: String) {
         switch name {
         case "adapterControl": adapterControl = false
