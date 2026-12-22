@@ -477,6 +477,27 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
     }
 
+    /// Call 1: a check run while Plateau holds macOS's limit starts from that limit, puts exactly it
+    /// back, and keeps the person's own original on record for a later put-back.
+    @Test func checkFromPlateausLimitKeepsThePersonsOriginal() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 85)
+        let dir = limitDir()
+        let held = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                               macOSLimitWritten: MCLValues(featureState: 1, limit: 85))
+        try JSONEncoder().encode(held).write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
+        let bat = FakeLimitBattery(prefs)
+        bat.percent = 86
+        let (r, _, ctl) = run(prefs, dir: dir, battery: bat)
+        #expect(r.outcome == .pass && r.target == 95)
+        #expect(prefs.writes == [MCLValues(featureState: 1, limit: 95), MCLValues(featureState: 1, limit: 85)])
+        #expect(prefs.reported == 85)
+        let after = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false).read().state
+        #expect(after.dirty == ["macoslimit"])
+        #expect(after.macOSLimitOriginal?.limit == 80)
+        #expect(after.macOSLimitWritten?.limit == 85)
+        #expect(ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty)
+    }
+
     @Test func refusesWithAnOutstandingChangeOrAnUnreadableLimit() throws {
         let prefs = FakeMacOSLimit()
         let dir = limitDir()

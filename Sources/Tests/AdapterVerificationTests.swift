@@ -335,6 +335,25 @@ struct AdapterVerificationTests {
         #expect(rig.readCount == 0, "refused before even sampling")
     }
 
+    /// Call 1: Plateau's own held macOS limit isn't a change the charger check needs undone first.
+    @Test func runsWithPlateausOwnLimitRecorded() throws {
+        let rig = Rig(store: store)
+        try rig.controller.recordForVerification(.macOSLimit)
+        let report = rig.run()
+        if case .refused(let why) = report.outcome { Issue.record("refused: \(why)") }
+        #expect(!rig.phase("baseline", in: report).isEmpty)
+    }
+
+    @Test func stillRefusesOtherOutstandingChanges() throws {
+        let rig = Rig(store: store)
+        try rig.controller.recordForVerification(.macOSLimit)
+        try rig.controller.recordForVerification(.adapter)
+        let report = rig.run()
+        guard case .refused = report.outcome else { Issue.record("expected refusal, got \(report.outcome)"); return }
+        #expect(rig.smc.writes.isEmpty)
+        #expect(rig.controller.outstandingChanges(ignoringMacOSLimit: true) == ["adapter"])
+    }
+
     @Test func refusesWhileAnEarlierChangeIsOutstanding() throws {
         let rig = Rig(store: store)
         try rig.controller.recordForVerification(.adapter)   // as if a previous run was killed

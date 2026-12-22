@@ -109,7 +109,7 @@ struct AdapterVerification {
         let offBytes = SMCKeys.adapterBytes(enabled: false, method: method)
 
         // 1. Preconditions. Nothing has been written if any of these fail.
-        if ctl.hasOutstandingChanges {
+        if !ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty {
             return Report(outcome: .refused("A previous Plateau change is still recorded. Run --reset first, then check \(key) reads \(hex(onBytes))."))
         }
         guard let before = try? env.smc.read(key).bytes else { return Report(outcome: .refused("\(key) couldn't be read.")) }

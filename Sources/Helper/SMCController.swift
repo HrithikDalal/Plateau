@@ -665,6 +665,37 @@ final class SMCController {
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     var macOSLimitChanged: Bool { state.dirty.contains(.macOSLimit) }
 
+    /// The macOS-limit part of the record while Plateau holds a limit for the person: their own
+    /// original and what Plateau last wrote. Nil when nothing is held.
+    struct MacOSLimitHold: Equatable, Sendable {
+        var original: MCLValues?
+        var written: MCLValues?
+    }
+
+    var macOSLimitHold: MacOSLimitHold? {
+        reload()
+        guard state.dirty.contains(.macOSLimit) else { return nil }
+        return MacOSLimitHold(original: state.macOSLimitOriginal, written: state.macOSLimitWritten)
+    }
+
+    /// For a check run while Plateau holds macOS's limit: writes back the values the check `found`,
+    /// confirms them, and puts the record back to `hold`, so the person's original stays on record
+    /// for a later put-back. If the write isn't confirmed the record stays as the check left it.
+    func putBackMacOSLimit(_ found: MCLValues, keeping hold: MacOSLimitHold) -> MacOSLimitRestore {
+        guard let macOSLimit else { return .failed }
+        do {
+            try macOSLimit.write(found)
+            macOSLimit.notifyChanged()
+        } catch { return .failed }
+        guard macOSLimit.read() == found else { return .failed }
+        let kept = (try? mutate { s in
+            s.dirty.insert(.macOSLimit)
+            s.macOSLimitOriginal = hold.original
+            s.macOSLimitWritten = hold.written
+        }) != nil
+        return kept ? .restored : .failed
+    }
+
     /// Applies what the policy permits; returns the parts that were refused.
     @discardableResult
     func apply(_ requested: AppliedState) throws -> [String] {
@@ -881,6 +912,12 @@ final class SMCController {
 
     /// The mechanisms the on-disk record still lists.
     var outstandingChanges: [String] { store.read().state.dirty.sorted() }
+
+    /// The same, optionally without `macoslimit`: a limit Plateau holds for the person is its normal
+    /// state, not a leftover, so the setup checks run alongside it (call 1).
+    func outstandingChanges(ignoringMacOSLimit: Bool) -> [String] {
+        outstandingChanges.filter { !(ignoringMacOSLimit && $0 == Mechanism.macOSLimit.rawValue) }
+    }
 
     /// Clears a mechanism's record once its key has been read back at the default value. Returns
     /// false if the record couldn't be saved (it then stays listed, and the next rollback clears it).

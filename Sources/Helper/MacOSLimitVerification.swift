@@ -102,9 +102,12 @@ struct MacOSLimitVerification {
     func run() -> Report {
         let ctl = env.controller
         guard let prefs = ctl.macOSLimit else { return Report(outcome: .refused("macOS's charge-limit preferences aren't reachable")) }
-        guard !ctl.hasOutstandingChanges else {
+        guard ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty else {
             return Report(outcome: .refused("Plateau has an outstanding change on record. Run --reset first"))
         }
+        // A limit Plateau holds for the person (call 1): the check starts from it, puts exactly it back,
+        // and leaves the person's own original on record.
+        let hold = ctl.macOSLimitHold
         let before = env.readLimit()
         if case .unknown(let why) = before.reading { return Report(outcome: .refused("can't read macOS's current limit (\(why))")) }
         let original = prefs.read()
@@ -164,13 +167,15 @@ struct MacOSLimitVerification {
             outcome = .inconclusive("the write wasn't confirmed: \(error)")
         }
 
-        guard ctl.macOSLimitChanged else {
+        let changed = hold.map { ctl.macOSLimitHold != $0 || prefs.read() != original } ?? ctl.macOSLimitChanged
+        guard changed else {
             env.log("nothing was written, so there is nothing to restore")
             env.onRestored()
             return Report(outcome: outcome, target: target)
         }
         env.log("restoring the original values …")
-        guard ctl.restoreMacOSLimit(force: true) == .restored else {
+        let restored = hold.map { ctl.putBackMacOSLimit(original, keeping: $0) } ?? ctl.restoreMacOSLimit(force: true)
+        guard restored == .restored else {
             env.log("RESTORE FAILED: the preferences didn't read back as recorded. Run --reset now; see docs/SAFETY.md §4.")
             return Report(outcome: .restoreFailed("preferences not restored"), target: target)
         }
