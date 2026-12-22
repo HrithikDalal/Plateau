@@ -121,7 +121,9 @@ extension AppModel {
     /// While the helper is being installed, updated, started or removed, nothing new starts that the
     /// helper's restart would end halfway: a discharge, Top up or calibration, by hand or on a schedule.
     var helperBusy: (full: String, short: String)? {
-        helperActionRunning == nil ? nil : ("Plateau's helper is being changed; wait for that to finish", "Helper busy")
+        if helperActionRunning != nil { return ("Plateau's helper is being changed; wait for that to finish", "Helper busy") }
+        if setupCheckInProgress(now: currentDate()) { return ("Plateau is checking a feature on this Mac; wait for that to finish", "Checking") }
+        return nil
     }
 
     static func result(of action: HelperAction, _ outcome: AdminOutcome, stoppedNow: Bool) -> HelperActionResult {

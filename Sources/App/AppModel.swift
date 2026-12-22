@@ -355,6 +355,9 @@ final class AppModel {
     private var sleepControlAssertion: IOPMAssertionID = 0
     private var sleepControlAssertionKind: SleepControl.Assertion = .none
     private var lastHelperCheck = Date.distantPast
+    /// The helper's setup checks as it last reported them (nil: none reported; see AppModel+Setup.swift).
+    var setup: SetupStatus?
+    var lastSetupPoll = Date.distantPast
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
@@ -607,6 +610,8 @@ final class AppModel {
     func tick(advanceSimulation: Bool = true) {
         let now = currentDate()
         sleepControl.expire(now: now)   // before the battery read, which can return early
+        if launchMode == .normal, setupCheckInProgress(now: now),
+           abs(now.timeIntervalSince(lastSetupPoll)) >= Self.setupPollWhileChecking { pollSetup() }
         if let at = lastActionMessageAt, now.timeIntervalSince(at) >= Self.actionMessageLifetime || now < at {
             lastActionMessage = nil
         }
@@ -747,7 +752,8 @@ final class AppModel {
     /// reply, or a helper that was never installed, isn't news.
     func helperProblem(now: Date) -> HelperProblem? {
         // Installing, updating or removing stops the helper on purpose; the minute starts afterwards.
-        if helperActionRunning != nil { helperUnreachableSince = nil; return nil }
+        // A setup check owns the helper for its few minutes: no warning then either.
+        if helperActionRunning != nil || setupCheckInProgress(now: now) { helperUnreachableSince = nil; return nil }
         switch helper {
         case .connected:
             helperWasConnected = true
@@ -944,6 +950,8 @@ final class AppModel {
                                  holdOnDisconnect: false)
         // While the link is in error, the retry carries this state (HelperLink.pollRequest).
         refreshHelper(force: false, wanted: state)
+        // While a setup check runs the helper refuses every change; the checkStatus polls are the heartbeat.
+        if setupCheckInProgress(now: now) { return }
         // On change, and at least every 30 s as a heartbeat (the helper restores defaults after 90 s of silence).
         guard let send = link.stateToSend(state, now: now) else { return }
         helperSend(HelperRequest(command: .apply, state: send)) { [weak self] in self?.absorb($0) }
@@ -982,7 +990,11 @@ final class AppModel {
         guard force || link.statusPollDue(lastCheck: lastHelperCheck, now: now) else { return }
         lastHelperCheck = now
         guard helperInstalled() else { link.markNotInstalled(); return }
-        helperSend(link.pollRequest(wanted: wanted, now: now)) { [weak self] in self?.absorb($0) }
+        helperSend(link.pollRequest(wanted: wanted, now: now)) { [weak self] result in
+            self?.absorb(result)
+            // The setup status rides on a poll the helper answered: never a second doomed request.
+            if case .success(let r) = result, r.ok { self?.pollSetup() }
+        }
     }
 
     // MARK: Sleep

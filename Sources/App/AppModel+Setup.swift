@@ -1,0 +1,43 @@
+import Foundation
+
+/// The helper's setup checks, from the app's side (docs/superpowers/specs/2026-12-22-one-password-setup-design.md):
+/// it reads their status with the status poll, asks for a check, a stop, a switch-off or the LED answer,
+/// and holds back every change of its own while a check runs (the helper refuses them then).
+extension AppModel {
+    /// The feature whose check is running in the helper, if any.
+    var setupCheckRunning: SetupFeature? { setup?.running?.feature }
+
+    /// While a check runs the helper is polled this often: for its progress, and as the sign the app
+    /// is still there (the helper stops a check after 90 s without one).
+    static let setupPollWhileChecking: TimeInterval = 5
+    /// No check runs longer than this (the limit check's longest is about 20 minutes); past it a
+    /// "running" status the app can no longer refresh isn't taken as a reason to stay quiet.
+    static let longestCheck: TimeInterval = 30 * 60
+
+    /// True while a check the app knows of is running and recent enough to trust.
+    func setupCheckInProgress(now: Date) -> Bool {
+        guard let running = setup?.running else { return false }
+        return now.timeIntervalSince(running.startedAt) < Self.longestCheck
+    }
+
+    /// Asks the helper for the setup status. A helper without setup checks leaves `setup` empty.
+    func pollSetup() {
+        lastSetupPoll = currentDate()
+        sendSetup(HelperRequest(command: .checkStatus), reportRefusal: false)
+    }
+
+    func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }
+    func stopCheck() { sendSetup(HelperRequest(command: .stopCheck)) }
+    func switchOff(_ f: SetupFeature) { sendSetup(HelperRequest(command: .switchOff, setupFeature: f)) }
+    func answerLED(looked: Bool) { sendSetup(HelperRequest(command: .confirmLED, ledLooked: looked)) }
+
+    private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {
+        helperSend(request) { [weak self] result in
+            guard let self, case .success(let reply) = result else { return }
+            if reply.ok || reply.setup != nil { self.setup = reply.setup }
+            if !reply.ok, reportRefusal, let why = reply.error { self.lastActionMessage = why }
+            // A switch-off or a pass changes the policy: the next status poll brings it in.
+            if request.command != .checkStatus { self.refreshHelper(force: true) }
+        }
+    }
+}

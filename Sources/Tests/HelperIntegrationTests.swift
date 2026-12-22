@@ -555,6 +555,10 @@ final class FakeMac {
     /// Each pmset change, in order.
     var pmsetCalls: [LowPowerChange] = []
     var watchdogActions: [HelperService.WatchdogAction] = []
+    /// What the fake helper answers to the five setup requests (nil: a helper without setup checks).
+    var setupStatus: SetupStatus?
+    /// Every setup request the app sent, in order.
+    var setupRequests: [HelperRequest] = []
     let service: HelperService
     private var lastWatchdog = t0
 
@@ -618,7 +622,15 @@ final class FakeMac {
                          if req.command == .reset { _ = service.process(HelperRequest(command: .reset), now: now) }
                          done(.failure(HelperClient.ClientError.incompatible(other))); return
                      }
-                     let reply = service.process(req, now: now)
+                     var reply: HelperResponse
+                     switch req.command {
+                     case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
+                         setupRequests.append(req)
+                         reply = HelperResponse(ok: setupStatus != nil, error: setupStatus == nil ? HelperService.setupUnavailable : nil)
+                         reply.setup = setupStatus
+                     default:
+                         reply = service.process(req, now: now)
+                     }
                      guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
                      let late = replyDelay > Self.clientTimeout
                      inTransit.append((due: now + min(replyDelay, Self.clientTimeout), deliver: { [unowned self] in
