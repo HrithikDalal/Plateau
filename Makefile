@@ -14,7 +14,7 @@ TESTING_FW := $(CLT)/Library/Developer/Frameworks
 TESTING_LIB:= $(CLT)/Library/Developer/usr/lib
 TESTING_PLUGINS := $(CLT)/usr/lib/swift/host/plugins/testing
 TARGET     := arm64-apple-macos14
-SWIFTFLAGS := -target $(TARGET) -swift-version 5 -O -parse-as-library
+SWIFTFLAGS := -target $(TARGET) -swift-version 6 -O -parse-as-library
 # Built into a folder ending in .noindex, which Spotlight skips, so dev builds of Plateau.app don't
 # appear in the app launcher next to the installed one; `build` is a link to it, so every command
 # in the docs (build/com.plateau.helper, build/Plateau.app) still works.
@@ -88,7 +88,7 @@ HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/AboutPlateau.swift Sources/App/AdminPrompt.swift Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift Sources/App/PaletteExtras.swift
 
 $(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
-	swiftc -target $(TARGET) -swift-version 5 -parse-as-library -module-name PlateauTests \
+	swiftc -target $(TARGET) -swift-version 6 -parse-as-library -module-name PlateauTests \
 	  -import-objc-header $(BRIDGE) \
 	  -F $(TESTING_FW) -plugin-path $(TESTING_PLUGINS) \
 	  -Xlinker -rpath -Xlinker $(TESTING_FW) -Xlinker -rpath -Xlinker $(TESTING_LIB) \

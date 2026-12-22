@@ -6,7 +6,7 @@
 
 **Architecture:** Core gains the setup vocabulary (features, consent, check records, protocol 4 requests). The helper gains a policy writer, a record store and an in-process check runner that `HelperService` owns; the existing checks become callable inside the daemon, plus a no-limit form of the macOS-limit check and a new Energy Mode check. The install script writes the consent file; removal keeps results unless told to forget. The app gains a scheduler that picks the next check, the setup rows, a popover banner, notifications and new wording.
 
-**Tech Stack:** Swift 6.4 in Swift 5 mode, Swift Testing, Makefile + swiftc (Command Line Tools only), zsh scripts.
+**Tech Stack:** Swift 6.4 in Swift 6 language mode (since 2026-12-22), Swift Testing, Makefile + swiftc (Command Line Tools only), zsh scripts.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-one-password-setup-design.md` (approved 2026-12-22). Background: `docs/superpowers/specs/2026-12-21-in-app-helper-design.md` (stage 1, built), `docs/SAFETY.md`.
 

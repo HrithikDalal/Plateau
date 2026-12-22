@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-private var utc: Calendar = {
+private let utc: Calendar = {
     var c = Calendar(identifier: .gregorian)
     c.timeZone = TimeZone(identifier: "UTC")!
     return c
