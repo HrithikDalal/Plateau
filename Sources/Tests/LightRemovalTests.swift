@@ -28,6 +28,24 @@ struct LightRemovalTests {
         #expect(IncomingRequest.decode(Data(reset.utf8)) == .resetFromOtherVersion(app: 4))
     }
 
+    /// The other direction: this app and a version 4 helper still installed, whose reply names the light
+    /// (`applied.led`, `policy.magsafeLED`, a `magsafeLED` setup row). Another version, not a broken reply.
+    @Test func aVersionFourReplyIsAnotherVersionNotAFailure() {
+        let reply = #"""
+        {"protocolVersion":4,"ok":true,"helperBuild":"6b1bbd32674a",
+         "applied":{"allowCharging":true,"adapterEnabled":true,"led":"system","holdOnDisconnect":false},
+         "policy":{"adapterControl":true,"chargeInhibit":false,"magsafeLED":false,"lowPowerMode":false,"macOSChargeLimit":true,
+                   "evidence":{},"verifiedOn":{"adapterControl":"Mac16,7 macOS 26C62"}},
+         "setup":{"features":[{"feature":"magsafeLED","consented":true,
+                               "record":{"checkVersion":1,"feature":"magsafeLED","finishedAt":"2026-12-22T11:10:06Z",
+                                         "helperSource":"6b1bbd32674a","lines":[],"result":"failed","stamp":"Mac16,7 macOS 26C62",
+                                         "switchedOffByYou":false}}]}}
+        """#
+        #expect(throws: HelperClient.ClientError.incompatible(4)) {
+            try HelperClient.decodeReply(Data(reply.utf8), wrote: true)
+        }
+    }
+
     @Test func aStateThatStillNamesALightDecodes() throws {
         let json = #"{"allowCharging":false,"adapterEnabled":true,"led":"green","holdOnDisconnect":true}"#
         let s = try JSONDecoder().decode(AppliedState.self, from: Data(json.utf8))

@@ -135,12 +135,15 @@ struct HelperSafetyTests {
         #expect(second.rollBack(why: "again").isEmpty, "nothing left to roll back")
     }
 
+    /// The charger key is written first; the charge-inhibit write after it fails. The record still
+    /// lists the charger, and rollback switches it back on.
     @Test func failedWriteLeavesRollbackRecord() throws {
-        let smc = FakeSMC.thisMac()
-        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
-        smc.failingKeys = ["CHIE"]
-        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
-        #expect(ctl.hasOutstandingChanges, "recorded before the write was tried")
+        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])])
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true, chargeInhibit: true))
+        smc.failingKeys = ["CHTE"]
+        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false)) }
+        #expect(smc.keys["CHIE"]!.bytes == [0x08], "the charger write happened before the inhibit failure")
+        #expect(ctl.hasOutstandingChanges)
         smc.failingKeys = []
         ctl.rollBack(why: "apply failed")
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
