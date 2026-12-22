@@ -1,6 +1,6 @@
 # One-password setup: install, check and switch on with a single password
 
-Date: 2026-12-22. Status: draft for the owner's approval. Replaces stage 2 ("checks and switches") of
+Date: 2026-12-22. Status: draft for the owner's approval (the limit-check form decided 2026-12-22). Replaces stage 2 ("checks and switches") of
 `2026-12-21-in-app-helper-design.md`. Stage 1 of that design (install, update and remove from the app)
 is built and stays as it is.
 
@@ -126,7 +126,7 @@ conditions are met and have held for 2 minutes:
 | `powerMetrics` | none | seconds | nothing |
 | `powerMode` | none (new `--verify-power-mode`: sets a different Energy Mode on each power source, reads it back, puts the original back) | seconds | nothing |
 | `adapterControl` | plugged in, battery ≥ 30%, no other battery app controlling the charger | 1–5 min | the charger icon shows not charging for a minute or two |
-| `macOSChargeLimit` | see the open question below | 3–15 min | macOS's limit is raised 10 points and put back; the battery may charge a little |
+| `macOSChargeLimit` | limit on: at the limit, plugged in, not charging. No limit: plugged in, charging, at 85% or above (see "macOS's limit check, in two forms") | 3–15 min | the limit is raised 10 points and put back (the battery may charge a little), or set to 80% and removed (charging pauses for a few minutes) |
 | `magsafeLED` | MagSafe connected, the person present | under a minute | the app asks "Watch the MagSafe light", runs the sequence, then asks "Did it go green, orange, then off?" |
 
 It never asks while a discharge, Top up, calibration or schedule task is running, or while the helper
@@ -179,21 +179,26 @@ It can't switch on a feature that failed or wasn't checked, add a feature to the
 policy's stamp, or skip a check's preconditions or restore. SAFETY.md gets a section saying exactly
 this, replacing "only root can switch writes on".
 
-## Open question for the owner
+## macOS's limit check, in two forms (owner's choice, 2026-12-22)
 
-**macOS's charge limit check needs macOS's limit already on.** Today's check raises the limit by 10
-points and puts it back, and passes when charging starts and then stops. It refuses when macOS has no
-limit set (most new Macs charge to 100%, with Optimized Charging). This Mac's only way to hold a charge
-is that limit, so on a friend's Mac it's the feature that matters most. Options:
+Today's check raises macOS's limit by 10 points and puts it back; it needs a limit already on. Most new
+Macs have none (they charge to 100%, with Optimized Charging), and on Macs without a pause key that
+limit is the feature that matters most. The owner chose a second form so nobody has to switch it on
+by hand. The helper picks the form from what macOS reports when the check starts:
 
-1. **The app asks the person to switch the limit on** in System Settings → Battery (Plateau opens the
-   pane). One toggle, no Terminal, no password; the check then runs as today. Proven pass rules. But
-   the toggle isn't enough by itself: the check also needs the battery between the limit and 5 points
-   above it, on the charger and not charging, with a limit of 90% or below. With 80% set while the
-   battery sits at 95–100%, it can take days of normal use before the check can run.
-2. **A second form of the check that starts from no limit**: plugged in and charging above 85%, it sets
-   an 80% limit, expects charging to stop, then removes the limit and expects charging to resume. No
-   manual step at all, but new pass rules that must first pass a supervised run on the owner's Mac.
+- **Limit on (today's form, unchanged):** battery between the limit and 5 points above it, plugged in,
+  not charging, limit 90% or below. Raise by 10, expect charging to start; put it back, expect it to
+  stop.
+- **No limit (new form):** plugged in, charging (at least 100 mA in), battery at 85% or above. Set an
+  80% limit, expect charging to stop; remove the limit, expect charging to start again. PASS needs both
+  responses, read from fresh gauge readings as today's check does. Restoring means "no limit" again,
+  read back from macOS; the same restore-first stop, rollback record and follow-to-the-end rule apply.
+  On a Mac charging normally this is met within the first day, usually within an hour of plugging in.
+
+The new form's pass rules are unproven. Before any automatic use it must pass a supervised run on the
+owner's Mac, with the owner present and macOS's limit switched off in System Settings for the run, and
+its results go in SAFETY.md as the existing checks' did. Until then the scheduler offers only the
+limit-on form.
 
 ## Calls made after the builder check (the owner may overrule any)
 
@@ -223,7 +228,10 @@ is that limit, so on a friend's Mac it's the feature that matters most. Options:
    --forget`, `--verify-power-mode`. No hardware touched by tests.
 2. **App:** the scheduler, the setup rows, the popover banner, notifications, the new popup and prompt
    wording, LED confirmation, then README (Terminal steps move to "For developers") and SAFETY.md.
-3. **Live run on the owner's Mac** (owner present): update the helper (one password), watch each check
+3. **Supervised run of the no-limit check** on the owner's Mac (owner present, macOS's limit off for
+   the run), from Terminal with `--verify-macos-limit --i-understand` as the existing checks were
+   proven. Its result decides whether the scheduler may use that form.
+4. **Live run on the owner's Mac** (owner present): update the helper (one password), watch each check
    run and switch on, stop one midway, switch one off and back on, remove and reinstall and see the
    features come back without a check.
 
