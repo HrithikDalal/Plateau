@@ -185,6 +185,9 @@ final class HelperService {
             var r = reply()
             r.powerSample = sample
             return r
+        case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
+            // Task 7 of the one-password setup plan answers these.
+            return reply(ok: false, error: "Setup checks aren't available in this helper yet.")
         case .restoreMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard controller.macOSLimitChanged else { return reply() }

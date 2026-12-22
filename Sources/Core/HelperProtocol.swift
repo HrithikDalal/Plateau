@@ -16,7 +16,7 @@ public enum HelperIPC {
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning.
-    public static let protocolVersion = 3
+    public static let protocolVersion = 4
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
@@ -74,6 +74,10 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         /// Protocol 3: set macOS's Energy Mode (`energyMode`) for one power source (`energyModeSource`,
         /// required) with `pmset -b|-c powermode 0|1|2`. Off unless the policy's `powerMode` is on.
         case setEnergyMode
+        /// Protocol 4 (one-password setup): run `setupFeature`'s check now, if the person consented at
+        /// install and its conditions hold; stop the running one; report every feature's result;
+        /// switch one off (undoing its change first); answer the MagSafe light question (`ledLooked`).
+        case runCheck, stopCheck, checkStatus, switchOff, confirmLED
     }
     /// The sender's `HelperIPC.protocolVersion` (nil: an app from before the field existed).
     public var protocolVersion: Int?
@@ -90,10 +94,15 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// With `setEnergyMode` (protocol 3): the mode, and the one power source it's for.
     public var energyMode: EnergyMode?
     public var energyModeSource: PowerSourceScope?
+    /// Protocol 4: with `runCheck` and `switchOff`, the feature.
+    public var setupFeature: SetupFeature?
+    /// Protocol 4: with `confirmLED`, whether the light went green, orange, then off.
+    public var ledLooked: Bool?
 
     public init(command: Command, state: AppliedState? = nil, lowPowerMode: Bool? = nil,
                 lowPowerModeSource: PowerSourceScope? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
-                energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil) {
+                energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
+                setupFeature: SetupFeature? = nil, ledLooked: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
@@ -103,6 +112,8 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.onlyIfUnchanged = onlyIfUnchanged
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
+        self.setupFeature = setupFeature
+        self.ledLooked = ledLooked
     }
 }
 
@@ -161,11 +172,13 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var helperBuild: String?
     /// Protocol 3, with `powerSample`: the latest sample (nil: none yet, or the last run failed).
     public var powerSample: PowerSample?
+    /// Protocol 4, with `checkStatus` (and the other setup requests): every feature's check result.
+    public var setup: SetupStatus?
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
                 macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
-                helperBuild: String? = BuildInfo.helperSource, powerSample: PowerSample? = nil) {
+                helperBuild: String? = BuildInfo.helperSource, powerSample: PowerSample? = nil, setup: SetupStatus? = nil) {
         self.ok = ok
         self.error = error
         self.protocolVersion = HelperIPC.protocolVersion
@@ -178,6 +191,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
         self.helperBuild = helperBuild
         self.powerSample = powerSample
+        self.setup = setup
     }
 }
 
