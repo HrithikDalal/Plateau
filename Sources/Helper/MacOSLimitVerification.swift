@@ -231,11 +231,13 @@ struct MacOSLimitVerification {
             return report(.restoreFailed("preferences not restored"))
         }
         env.log("preferences restored and read back")
+        // The marker's job (start-up puts back what the check found) ends once the preferences hold it:
+        // left open, it would re-write this limit at every later start, over any limit set since.
+        try? ctl.setCheckRestore(nil)
         env.onRestored()
         env.log("waiting for macOS to report \(shown(beforeLimit)) again (while charging it takes a lower limit at the battery's next percent; up to \(Int(Self.restoreCapSeconds)) s) …")
         switch watchRestore(until: beforeLimit) {
         case .seen(let after, let trigger):
-            try? ctl.setCheckRestore(nil)
             env.log("macOS reports \(shown(beforeLimit)) again (after about \(Int(after)) s\(trigger.map { "; \($0)" } ?? ""))")
             env.log("CHLT after: \(env.readCHLT() ?? "unreadable")")
         case .notApplied(let last, let trigger):

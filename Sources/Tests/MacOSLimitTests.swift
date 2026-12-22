@@ -468,6 +468,7 @@ struct MacOSLimitVerificationTests {
         let (r, _, ctl) = run(prefs, stopAfterWrites: 1)
         #expect(r.outcome == .interrupted("signal 2") && r.exitCode == 130)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
+        #expect(ctl.checkRestore == nil, "the preferences hold the original again: nothing for start-up to put back")
     }
 
     @Test func aStopWhileChargingRestoresAndReportsInterrupted() {
@@ -577,7 +578,33 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
         #expect(prefs.notifications == 1)
         #expect(!ctl.hasOutstandingChanges)
-        #expect(ctl.checkRestore == MCLValues(featureState: 1, limit: 80), "followed until macOS reports it")
+        #expect(ctl.checkRestore == nil, "closed once the preferences read back: not re-applied at every start")
+    }
+
+    /// A marker the preferences already hold has nothing left to do: closed, nothing written.
+    @Test func startUpClosesAMarkerThePreferencesAlreadyHold() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let dir = limitDir()
+        try JSONEncoder().encode(HelperState(checkRestore: MCLValues(featureState: 1, limit: 80)))
+            .write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
+        let ctl = limitController(prefs, policy: .disabled, dir: dir)
+        _ = ctl.rollBack(why: "startup")
+        #expect(prefs.writes.isEmpty && ctl.checkRestore == nil)
+    }
+
+    /// The follow-up (call 3) runs from the check's `.restoring` record, not a marker: it waits until
+    /// macOS reports what the preferences hold.
+    @Test func followNeedsNoMarker() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs, policy: .disabled, dir: limitDir())
+        var reports = [90, 90, 80]
+        func next() -> SystemChargeLimit {
+            SystemChargeLimit(.limits([.init(soc: reports.removeFirst(), reason: "manualChargeLimit", terminated: false, drain: true)]))
+        }
+        #expect(ctl.followCheckRestore(readLimit: next) == false)
+        #expect(ctl.followCheckRestore(readLimit: next) == false)
+        #expect(ctl.followCheckRestore(readLimit: next) == true)
+        #expect(prefs.writes.isEmpty)
     }
 
     /// A limit chosen in System Settings after the check wins over the check's restore.
@@ -604,10 +631,10 @@ struct MacOSLimitVerificationTests {
             SystemChargeLimit(.limits([.init(soc: reports.removeFirst(), reason: "manualChargeLimit", terminated: false, drain: true)]))
         }
         #expect(ctl.followCheckRestore(readLimit: next) == false)
+        #expect(ctl.checkRestore == nil, "the preferences hold it: the marker is closed")
         #expect(ctl.followCheckRestore(readLimit: next) == false)
-        #expect(ctl.checkRestore != nil)
         #expect(ctl.followCheckRestore(readLimit: next) == true)
-        #expect(ctl.checkRestore == nil && prefs.writes.isEmpty)
+        #expect(prefs.writes.isEmpty)
     }
 
     /// The check marks what it found before its first write and clears the mark once macOS reports it.
@@ -759,6 +786,8 @@ struct MacOSLimitVerificationTests {
         #expect(bat.clock - (restoredAt ?? 0) <= 4, "one poll, not the ten-minute cap")
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
         #expect(lines.contains { $0.hasPrefix("Stopped while waiting: the preferences hold 80% again") })
+        // Final review C1: a marker left here re-wrote 80% at every later start, over any limit set since.
+        #expect(ctl.checkRestore == nil)
     }
 
     @Test func anUnplugWhileWaitingForTheRestoreIsUnconfirmed() {

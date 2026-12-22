@@ -698,7 +698,10 @@ final class SMCController {
         reload()
         guard let mark = state.checkRestore, let macOSLimit else { return nil }
         let now = macOSLimit.read()
-        if now == mark { return nil }
+        if now == mark {
+            try? mutate { $0.checkRestore = nil }   // already back: nothing left for the marker to do
+            return nil
+        }
         guard now == state.macOSLimitWritten else {
             try? mutate { $0.checkRestore = nil }
             return "a check's restore left alone: macOS's limit was changed elsewhere since"
@@ -709,6 +712,7 @@ final class SMCController {
         } catch { return "a check's restore NOT put back (\(error)): kept for the next try" }
         guard macOSLimit.read() == mark else { return "a check's restore NOT confirmed: kept for the next try" }
         try? mutate { s in
+            s.checkRestore = nil
             if s.macOSLimitOriginal == mark {
                 s.dirty.remove(.macOSLimit)
                 s.macOSLimitOriginal = nil
@@ -720,17 +724,18 @@ final class SMCController {
         return "macOS's limit put back to what an interrupted check found"
     }
 
-    /// One step of following an open check's restore (call 3): puts it back if needed (as at start-up),
-    /// then returns true once macOS reports it, clearing the marker, or when there's nothing to follow.
+    /// One step of following a limit check that ended before macOS took its restore (call 3): puts the
+    /// preferences back if a marker is still open (as at start-up), then returns true once macOS reports
+    /// what the preferences hold. Driven by the check's `.restoring` record, not by the marker, which
+    /// closes as soon as the preferences read back.
     func followCheckRestore(readLimit: () -> SystemChargeLimit) -> Bool {
-        reload()
-        guard let mark = state.checkRestore else { return true }
         if let line = reapplyCheckRestore() { log("check restore: \(line)") }
-        guard state.checkRestore != nil else { return true }
+        guard let macOSLimit else { return true }
+        guard state.checkRestore == nil else { return false }   // not back in the preferences yet
+        let prefs = macOSLimit.read()
+        let want = prefs.featureState == 1 ? prefs.limit : nil
         let reading = readLimit()
-        let want = mark.featureState == 1 ? mark.limit : nil
-        guard !reading.isUnknown, reading.effectiveLimit == want else { return false }
-        return (try? mutate { $0.checkRestore = nil }) != nil
+        return !reading.isUnknown && reading.effectiveLimit == want
     }
 
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
