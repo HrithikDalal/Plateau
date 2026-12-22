@@ -258,8 +258,9 @@ struct ContourField: View {
 /// The battery level in the display voice: the number heavy, the "%" smaller in the state's ink.
 /// One Text, so it reads as "52%" wherever it's spoken or copied.
 func percentText(_ percent: Int, size: CGFloat, tint: Color) -> Text {
-    Text("\(percent)").font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
-        + Text("%").font(.system(size: size * 0.5, weight: .heavy, design: .rounded)).foregroundStyle(Theme.ink(tint))
+    let number = Text("\(percent)").font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+    let sign = Text("%").font(.system(size: size * 0.5, weight: .heavy, design: .rounded)).foregroundStyle(Theme.ink(tint))
+    return Text("\(number)\(sign)")
 }
 
 /// A page's coloured icon: a rounded square in its colour with a white symbol, as in System Settings.
@@ -637,7 +638,7 @@ struct ActionTile: View {
                 if let shown = disabled ? disabledCaption : caption {
                     // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
                     // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
-                    (disabled && explains ? Text(shown) + Text("\u{00A0}") + Text(Image(systemName: "chevron.forward")) : Text(shown))
+                    (disabled && explains ? Text("\(Text(shown))\u{00A0}\(Image(systemName: "chevron.forward"))") : Text(shown))
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

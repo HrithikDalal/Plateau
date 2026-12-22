@@ -13,7 +13,10 @@ CLT        ?= $(shell xcode-select -p)
 TESTING_FW := $(CLT)/Library/Developer/Frameworks
 TESTING_LIB:= $(CLT)/Library/Developer/usr/lib
 TESTING_PLUGINS := $(CLT)/usr/lib/swift/host/plugins/testing
-TARGET     := arm64-apple-macos14
+# The oldest macOS Plateau runs on: 26.4, where Apple added the Charge Limit that Plateau's limit, Top
+# up and calibration rest on. The app bundle's LSMinimumSystemVersion is stamped from it (see `app`).
+MIN_MACOS  := 26.4
+TARGET     := arm64-apple-macos$(MIN_MACOS)
 SWIFTFLAGS := -target $(TARGET) -swift-version 6 -O -parse-as-library
 # Built into a folder ending in .noindex, which Spotlight skips, so dev builds of Plateau.app don't
 # appear in the app launcher next to the installed one; `build` is a link to it, so every command
@@ -115,6 +118,7 @@ app: $(BUILD)/Plateau $(BUILD)/com.plateau.helper scripts/com.plateau.helper.pli
 	mkdir -p $(APP_BUNDLE)/Contents/MacOS $(APP_BUNDLE)/Contents/Resources/Helper
 	cp $(BUILD)/Plateau $(APP_BUNDLE)/Contents/MacOS/Plateau
 	cp Resources/Info.plist $(APP_BUNDLE)/Contents/Info.plist
+	plutil -replace LSMinimumSystemVersion -string $(MIN_MACOS) $(APP_BUNDLE)/Contents/Info.plist
 	cp Resources/Plateau.icns $(APP_BUNDLE)/Contents/Resources/Plateau.icns
 	cp docs/SAFETY.md $(APP_BUNDLE)/Contents/Resources/SAFETY.md
 	install -m 755 $(BUILD)/com.plateau.helper $(HELPER_SCRIPTS) $(APP_BUNDLE)/Contents/Resources/Helper/
