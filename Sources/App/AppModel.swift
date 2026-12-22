@@ -1734,11 +1734,14 @@ final class AppModel {
     /// Asks before a link changes anything. Set by tests; nil in the app, which shows an alert.
     var confirmLink: ((String) -> Bool)?
 
-    /// What a `plateau://` link would do, in words, or nil when it changes nothing about charging
-    /// (stop, keep awake) and so runs without asking.
+    /// What a `plateau://` link would do, in words, or nil when it runs without asking: one that only
+    /// puts things back to normal (stop with no calibration running, keep awake off), or keeps the Mac
+    /// awake for a set time.
     /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
     /// will really be set (UX r3 R3-4, UI r4 m11). `byMacOS`: macOS's Charge Limit takes it.
-    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, byMacOS: Bool = false) -> String? {
+    /// `calibrating`: a calibration is running, which `stop` would end.
+    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, byMacOS: Bool = false,
+                                calibrating: Bool = false) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
         case "limit":
@@ -1753,6 +1756,10 @@ final class AppModel {
         case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
         case "pause": return "Set the charge limit to the current charge (it stays there until changed)"
         case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
+        // Matched the way `handle` acts on them, so the same link with more after these words asks too.
+        case "stop": return calibrating ? "Stop the calibration that is running (it can't be resumed)" : nil
+        case "awake":
+            return parts.count > 1 && parts[1] == "on" ? "Keep the Mac awake until turned off (it won't sleep when idle, on battery too)" : nil
         default: return nil
         }
     }
@@ -1784,15 +1791,35 @@ final class AppModel {
         if yes { startCalibration() }
     }
 
+    /// The question a link asks, as plain values. The alert is built from this and nothing else, so a
+    /// test can read the question without a window on screen.
+    struct LinkQuestion: Equatable {
+        var title: String
+        var text: String
+        /// In the alert's order. The first one allows the link.
+        var buttons: [String]
+        /// The button Return presses.
+        var defaultButton: String
+        /// The key a button answers to: Return for the default one, none for any other. Set on every
+        /// button, because an alert left to itself gives Return to the first one.
+        func key(for button: String) -> String { button == defaultButton ? "\r" : "" }
+    }
+
+    /// Cancel is the default: a link can arrive while you're typing, and Return must never allow it.
+    static func linkQuestion(_ what: String) -> LinkQuestion {
+        LinkQuestion(title: "\(what)?", text: "Another app or a web page opened a Plateau link asking for this.",
+                     buttons: ["Allow", "Cancel"], defaultButton: "Cancel")
+    }
+
     private func confirmed(_ what: String) -> Bool {
         if let confirmLink { return confirmLink(what) }
         guard hooks == nil else { return false }          // tests that don't answer get "no"
         NSApp.activate(ignoringOtherApps: true)
+        let question = Self.linkQuestion(what)
         let alert = NSAlert()
-        alert.messageText = "\(what)?"
-        alert.informativeText = "Another app or a web page opened a Plateau link asking for this."
-        alert.addButton(withTitle: "Allow")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = question.title
+        alert.informativeText = question.text
+        for title in question.buttons { alert.addButton(withTitle: title).keyEquivalent = question.key(for: title) }
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -1802,7 +1829,8 @@ final class AppModel {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
-        if let what = Self.linkDescription(parts, limitRange: limitInputRange, byMacOS: canSetMacOSLimit), !confirmed(what) {
+        if let what = Self.linkDescription(parts, limitRange: limitInputRange, byMacOS: canSetMacOSLimit,
+                                           calibrating: controller.calibration != nil), !confirmed(what) {
             say("Link not followed: \(Self.shortLink(url))")
             return
         }

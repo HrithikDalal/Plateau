@@ -282,7 +282,9 @@ Include:
 `plateau://pause`, `plateau://stop`, `plateau://lowpower/1`, `plateau://awake/60`
 
 Use them in the Shortcuts app with **Open URL**. Any app or web page can open these links, so the ones
-that change charging ask Allow or Cancel first.
+that change charging ask Allow or Cancel first. So do `plateau://awake/on`, which keeps the Mac awake
+until turned off, and `plateau://stop` while a calibration is running. Cancel is the default button, so
+Return never allows a link.
 
 ## For developers
 
