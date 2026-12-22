@@ -76,7 +76,7 @@ extension AppModel {
                                 prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
         case .update:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to update its helper to the version this app carries.")
+                                prompt: "Plateau wants to update its helper to the version this app carries. It will test each charging feature on this Mac and switch on the ones that pass.")
         case .start:
             return AdminRequest(arguments: ["start"], prompt: "Plateau wants to start its helper again.")
         case .remove(let leftovers, let forget):
@@ -134,7 +134,7 @@ extension AppModel {
         case .finished(status: 0, _):
             let text: String
             switch action {
-            case .install: text = "Helper installed and running. Charge control stays off until you switch features on."
+            case .install: text = "Helper installed and running. Plateau now tests each feature on this Mac and switches on the ones that pass."
             case .update: text = "Helper updated and running."
             case .start: text = "Helper running again."
             case .remove(_, forget: false): text = "Helper removed. Every hardware change was undone first."

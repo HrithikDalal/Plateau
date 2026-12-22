@@ -69,7 +69,7 @@ final class HelperSetupTests {
         #expect(AppModel.adminRequest(for: .install) == AdminRequest(arguments: ["install", sha],
             prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass."))
         #expect(AppModel.adminRequest(for: .update) == AdminRequest(arguments: ["install", sha],
-            prompt: "Plateau wants to update its helper to the version this app carries."))
+            prompt: "Plateau wants to update its helper to the version this app carries. It will test each charging feature on this Mac and switch on the ones that pass."))
         #expect(AppModel.adminRequest(for: .start) == AdminRequest(arguments: ["start"],
             prompt: "Plateau wants to start its helper again."))
         #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: false)) == AdminRequest(arguments: ["remove"],
@@ -88,7 +88,7 @@ final class HelperSetupTests {
         runner.answer(.finished(status: 0, output: "Installed and running."))
         #expect(model.helperActionRunning == nil)
         #expect(model.helperActionResult == HelperActionResult(
-            text: "Helper installed and running. Charge control stays off until you switch features on.",
+            text: "Helper installed and running. Plateau now tests each feature on this Mac and switches on the ones that pass.",
             isProblem: false, offers: [], offersIssueLink: false, details: nil))
         #expect(mac.sent.count > sentBefore, "the helper's status was asked for again")
     }
