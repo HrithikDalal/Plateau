@@ -126,6 +126,28 @@ struct SetupCheckRunnerTests {
         #expect(r.setup?.state(.adapterControl)?.record?.result == .passed)
     }
 
+    /// Final review I6: a feature whose check fails is off, whatever passed before (an older pass, a
+    /// hand-written policy, a re-check after a macOS or check update): its row says "Didn't pass".
+    @Test func aFailureSwitchesTheFeatureOff() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.store.enable(.adapterControl, evidence: "hand-written", stamp: setupIdentity.stamp)
+        rig.checks[.adapterControl] = { _, _ in .failed("the battery kept charging") }
+        let svc = rig.service()
+        let r = svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0)
+        #expect(rig.store.record(.adapterControl)?.result == .failed)
+        #expect(rig.policyOnDisk?.adapterControl == false)
+        #expect(r.policy?.adapterControl == false)
+    }
+
+    /// A refusal or a stop says nothing about whether the feature works: what's on stays on.
+    @Test func aRefusalLeavesTheFeatureAsItWas() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.store.enable(.adapterControl, evidence: "passed earlier", stamp: setupIdentity.stamp)
+        rig.checks[.adapterControl] = { _, _ in .refused("plug in the charger first") }
+        #expect(rig.runner.run(.adapterControl) == nil)
+        #expect(rig.policyOnDisk?.adapterControl == true)
+    }
+
     @Test func onceAnHour() {
         let rig = SetupRig(consent: [.powerMode])
         rig.passing(.powerMode)

@@ -165,7 +165,9 @@ final class SetupCheckRunner: @unchecked Sendable {
                     record.detail = "The check passed, but the setting couldn't be saved (\(error))."
                 }
             }
-        case .failed(let why): record.detail = why
+        case .failed(let why):
+            record.detail = why
+            switchOffAfterFailure(f)
         case .refused(let why): record.result = .refused; record.detail = why
         case .stopped(let why): record.result = .stopped; record.detail = why
         case .restoring(let why): record.result = .restoring; record.detail = why
@@ -203,6 +205,7 @@ final class SetupCheckRunner: @unchecked Sendable {
             record.result = .failed
             record.detail = "You said the light didn't match"
             do { try store.save(record) } catch { return "The answer couldn't be saved (\(error))." }
+            switchOffAfterFailure(.magsafeLED)
             return nil
         }
         let evidence = "LED colours written and read back; the person saw them \(ISO8601DateFormatter().string(from: clock()))"
@@ -221,6 +224,15 @@ final class SetupCheckRunner: @unchecked Sendable {
         record.result = .failed
         record.detail = detail
         try? store.save(record)
+        switchOffAfterFailure(f)
+    }
+
+    /// A feature whose check didn't pass is off, whatever was on before (an older pass, a hand-written
+    /// policy): the row says "Didn't pass", and the policy agrees. The check has already undone its own
+    /// change; anything it couldn't undo stays on record for the rollback.
+    private func switchOffAfterFailure(_ f: SetupFeature) {
+        guard (try? store.disable(f)) != nil else { return }
+        locked { _policyGeneration += 1 }
     }
 
     private struct RunRefusal: Error { let why: String }
