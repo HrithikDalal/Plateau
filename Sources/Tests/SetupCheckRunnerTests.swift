@@ -294,6 +294,22 @@ struct SetupCheckSafetyTests {
         #expect(rig.runner.running == nil)
     }
 
+    /// Final review I3: a check that switches the charger off must not start once sleep is under way
+    /// (its thread would freeze with the charger off), nor without sleep notifications, as `apply` refuses.
+    @Test func noCheckStartsWhileTheMacGoesToSleep() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.midwayChargerCheck()
+        let svc = rig.service()
+        #expect(svc.systemWillSleep(now: setupT0))
+        let r = svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0.addingTimeInterval(1))
+        #expect(!r.ok && rig.runner.running == nil)
+        svc.systemHasPoweredOn()
+        let blind = rig.service()
+        blind.sleepGuardAvailable = false
+        let r2 = blind.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0.addingTimeInterval(2))
+        #expect(!r2.ok && rig.runner.running == nil)
+    }
+
     /// Review Focus 2.
     @Test func lostAppStopsTheCheck() throws {
         let rig = SetupRig(consent: [.adapterControl])

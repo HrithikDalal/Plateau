@@ -219,6 +219,10 @@ final class HelperService {
             case .runCheck:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }
                 if isOtherUser { return setupReply(Self.otherUserInControl) }
+                // As `apply` refuses to switch the charger off: a check started now could be frozen by
+                // sleep halfway, with nothing awake to restore it.
+                if sleepLatched(now: now) { return setupReply(Self.checkWaitsForWake) }
+                if !sleepGuardAvailable { return setupReply(Self.checkNeedsSleepGuard) }
                 let changed = controller.outstandingChanges(ignoringMacOSLimit: true)
                 if !changed.isEmpty, !checking {
                     return setupReply("Plateau has a change in force (\(changed.joined(separator: ", "))). Checks run once it's undone.")
@@ -248,6 +252,8 @@ final class HelperService {
     }
 
     static let setupUnavailable = "Setup checks aren't available in this helper."
+    static let checkWaitsForWake = "The Mac is going to sleep. The check can run once it's awake."
+    static let checkNeedsSleepGuard = "The helper isn't getting sleep notifications, so nothing could undo a check before sleep. Checks are held back."
     /// How long sleep and shutdown wait for a stopped check to restore before restoring themselves
     /// (about a third of the ~30 s macOS and launchd allow).
     static let checkStopWaitOnSleep: TimeInterval = 10, checkStopWaitOnTerminate: TimeInterval = 15
