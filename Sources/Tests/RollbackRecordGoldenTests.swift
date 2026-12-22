@@ -38,6 +38,10 @@ struct RollbackRecordGoldenTests {
              #"{"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100},"schema":1}"#),
             (HelperState(dirty: [], macOSLimitOriginal: MCLValues(featureState: nil, limit: nil)),
              #"{"dirty":[],"macOSLimitOriginal":{},"schema":1}"#),
+            (HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                         macOSLimitWritten: MCLValues(featureState: 1, limit: 90),
+                         checkRestore: MCLValues(featureState: 1, limit: 80)),
+             #"{"checkRestore":{"featureState":1,"limit":80},"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":90},"schema":1}"#),
         ]
         for (state, golden) in cases {
             let actual = try bytes(state)

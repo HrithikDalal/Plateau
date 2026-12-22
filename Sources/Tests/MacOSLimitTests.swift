@@ -561,6 +561,69 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.writes.isEmpty)
     }
 
+    // MARK: A check's restore is followed to the end (call 3)
+
+    /// Review Focus 4: the helper killed mid-check leaves the raised limit and the marker; start-up
+    /// puts back what the check found.
+    @Test func startUpRestoresAnInterruptedCheck() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        let dir = limitDir()
+        let killed = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                                 macOSLimitWritten: MCLValues(featureState: 1, limit: 90),
+                                 checkRestore: MCLValues(featureState: 1, limit: 80))
+        try JSONEncoder().encode(killed).write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
+        let ctl = limitController(prefs, policy: .disabled, dir: dir)
+        _ = ctl.rollBack(why: "startup")
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
+        #expect(prefs.notifications == 1)
+        #expect(!ctl.hasOutstandingChanges)
+        #expect(ctl.checkRestore == MCLValues(featureState: 1, limit: 80), "followed until macOS reports it")
+    }
+
+    /// A limit chosen in System Settings after the check wins over the check's restore.
+    @Test func startUpLeavesANewerChoiceAlone() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 85)
+        let dir = limitDir()
+        let killed = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                                 macOSLimitWritten: MCLValues(featureState: 1, limit: 90),
+                                 checkRestore: MCLValues(featureState: 1, limit: 80))
+        try JSONEncoder().encode(killed).write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
+        let ctl = limitController(prefs, policy: .disabled, dir: dir)
+        _ = ctl.rollBack(why: "startup")
+        #expect(prefs.writes.isEmpty && ctl.checkRestore == nil)
+    }
+
+    @Test func followUntilMacOSTakesIt() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let dir = limitDir()
+        try JSONEncoder().encode(HelperState(checkRestore: MCLValues(featureState: 1, limit: 80)))
+            .write(to: URL(fileURLWithPath: dir + "/helper-state.json"))
+        let ctl = limitController(prefs, policy: .disabled, dir: dir)
+        var reports = [90, 90, 80]
+        func next() -> SystemChargeLimit {
+            SystemChargeLimit(.limits([.init(soc: reports.removeFirst(), reason: "manualChargeLimit", terminated: false, drain: true)]))
+        }
+        #expect(ctl.followCheckRestore(readLimit: next) == false)
+        #expect(ctl.followCheckRestore(readLimit: next) == false)
+        #expect(ctl.checkRestore != nil)
+        #expect(ctl.followCheckRestore(readLimit: next) == true)
+        #expect(ctl.checkRestore == nil && prefs.writes.isEmpty)
+    }
+
+    /// The check marks what it found before its first write and clears the mark once macOS reports it.
+    @Test func theCheckMarksItsRestoreUntilMacOSReportsIt() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        var markedDuringWrite: MCLValues?
+        var ctlRef: SMCController?
+        prefs.beforeWrite = { if markedDuringWrite == nil { markedDuringWrite = ctlRef?.checkRestore } }
+        let dir = limitDir()
+        ctlRef = limitController(prefs, policy: .disabled, dir: dir)
+        let (r, _, ctl) = run(prefs, dir: dir)
+        #expect(r.outcome == .pass)
+        #expect(markedDuringWrite == MCLValues(featureState: 1, limit: 80))
+        #expect(ctl.checkRestore == nil)
+    }
+
     @Test func refusesWithAnOutstandingChangeOrAnUnreadableLimit() throws {
         let prefs = FakeMacOSLimit()
         let dir = limitDir()
@@ -623,12 +686,12 @@ struct MacOSLimitVerificationTests {
     @Test func ifTheChangeCantBeRecordedNothingIsWrittenAndNoRestoreIsClaimed() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         // A state folder under /dev/null can't be created, so the record can't be saved.
-        let (r, lines, _) = run(prefs, dir: "/dev/null/plateau")
+        let (r, _, _) = run(prefs, dir: "/dev/null/plateau")
         #expect(prefs.writes.isEmpty)
-        guard case .inconclusive(let why) = r.outcome else { Issue.record("expected inconclusive, got \(r.outcome)"); return }
-        #expect(why.hasPrefix("the write wasn't confirmed"))
-        #expect(r.exitCode == 2, "not RESTORE FAILED: nothing was changed")
-        #expect(lines.contains("nothing was written, so there is nothing to restore"))
+        // Call 3: the check's restore marker is the first thing saved, so it stops there, before any write.
+        guard case .refused(let why) = r.outcome else { Issue.record("expected refused, got \(r.outcome)"); return }
+        #expect(why.hasPrefix("the check's restore couldn't be recorded"))
+        #expect(r.exitCode == 1, "not RESTORE FAILED: nothing was changed")
     }
 
     @Test func aRestoreThatDoesntTakeIsReportedAsNotTaken() {

@@ -138,17 +138,22 @@ struct HelperState: Codable, Equatable {
     /// once the record is rewritten, so a restart still knows. Written only when not empty: every other
     /// record keeps its format, and an older helper ignores the field (records are read field by field).
     var assumed: Set<String> = []
+    /// Call 3: what an open macOS-limit check found and must leave behind, set before its first write
+    /// and cleared once macOS reports it again. Start-up puts it back after a crash; the setup runner
+    /// follows it until macOS takes it. Written only when set, so every other record keeps its format.
+    var checkRestore: MCLValues?
 
     init(dirty: Set<String> = [], ledOriginal: UInt8? = nil, macOSLimitOriginal: MCLValues? = nil,
-         macOSLimitWritten: MCLValues? = nil, assumed: Set<String> = []) {
+         macOSLimitWritten: MCLValues? = nil, assumed: Set<String> = [], checkRestore: MCLValues? = nil) {
         self.dirty = dirty
         self.ledOriginal = ledOriginal
         self.macOSLimitOriginal = macOSLimitOriginal
         self.macOSLimitWritten = macOSLimitWritten
         self.assumed = assumed
+        self.checkRestore = checkRestore
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, dirty, ledOriginal, macOSLimitOriginal, macOSLimitWritten, assumed }
+    private enum CodingKeys: String, CodingKey { case schema, dirty, ledOriginal, macOSLimitOriginal, macOSLimitWritten, assumed, checkRestore }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -158,6 +163,7 @@ struct HelperState: Codable, Equatable {
         try c.encodeIfPresent(macOSLimitOriginal, forKey: .macOSLimitOriginal)
         try c.encodeIfPresent(macOSLimitWritten, forKey: .macOSLimitWritten)
         if !assumed.isEmpty { try c.encode(assumed, forKey: .assumed) }
+        try c.encodeIfPresent(checkRestore, forKey: .checkRestore)
     }
 
     init(from decoder: Decoder) throws {
@@ -168,6 +174,7 @@ struct HelperState: Codable, Equatable {
         macOSLimitOriginal = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitOriginal)
         macOSLimitWritten = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitWritten)
         assumed = ((try? c.decodeIfPresent(Set<String>.self, forKey: .assumed)) ?? nil) ?? []
+        checkRestore = try? c.decodeIfPresent(MCLValues.self, forKey: .checkRestore)
     }
 
     /// What an unreadable record is taken to mean: anything that only ever needs a default written back
@@ -221,6 +228,7 @@ struct HelperStateStore {
             s.ledOriginal = nil
             s.macOSLimitOriginal = nil
             s.macOSLimitWritten = nil
+            s.checkRestore = nil
             s.assumed = []          // an untrusted record can't make a listed change look like a guess
         }
         return Loaded(state: s, trusted: trusted, unreadable: false)
@@ -662,6 +670,54 @@ final class SMCController {
         return clear() ? .restored : .failed
     }
 
+    /// What an open macOS-limit check found and must leave behind (call 3); nil when none is open.
+    var checkRestore: MCLValues? { reload(); return state.checkRestore }
+
+    /// Sets or clears the open check's restore. Throws if it can't be saved: the check must not write then.
+    func setCheckRestore(_ values: MCLValues?) throws { try mutate { $0.checkRestore = values } }
+
+    /// Puts back what an open check found if the preferences still hold Plateau's last write. A choice
+    /// made elsewhere since wins: the check's restore is closed and nothing is written. Returns a log
+    /// line, or nil when nothing was needed.
+    private func reapplyCheckRestore() -> String? {
+        reload()
+        guard let mark = state.checkRestore, let macOSLimit else { return nil }
+        let now = macOSLimit.read()
+        if now == mark { return nil }
+        guard now == state.macOSLimitWritten else {
+            try? mutate { $0.checkRestore = nil }
+            return "a check's restore left alone: macOS's limit was changed elsewhere since"
+        }
+        do {
+            try macOSLimit.write(mark)
+            macOSLimit.notifyChanged()
+        } catch { return "a check's restore NOT put back (\(error)): kept for the next try" }
+        guard macOSLimit.read() == mark else { return "a check's restore NOT confirmed: kept for the next try" }
+        try? mutate { s in
+            if s.macOSLimitOriginal == mark {
+                s.dirty.remove(.macOSLimit)
+                s.macOSLimitOriginal = nil
+                s.macOSLimitWritten = nil
+            } else {
+                s.macOSLimitWritten = mark
+            }
+        }
+        return "macOS's limit put back to what an interrupted check found"
+    }
+
+    /// One step of following an open check's restore (call 3): puts it back if needed (as at start-up),
+    /// then returns true once macOS reports it, clearing the marker, or when there's nothing to follow.
+    func followCheckRestore(readLimit: () -> SystemChargeLimit) -> Bool {
+        reload()
+        guard let mark = state.checkRestore else { return true }
+        if let line = reapplyCheckRestore() { log("check restore: \(line)") }
+        guard state.checkRestore != nil else { return true }
+        let reading = readLimit()
+        let want = mark.featureState == 1 ? mark.limit : nil
+        guard !reading.isUnknown, reading.effectiveLimit == want else { return false }
+        return (try? mutate { $0.checkRestore = nil }) != nil
+    }
+
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     var macOSLimitChanged: Bool { state.dirty.contains(.macOSLimit) }
 
@@ -881,9 +937,11 @@ final class SMCController {
                 restored.append(hadOriginal ? "LED restored" : "LED record untrusted or missing: left as is")
             }
         }
+        if why == "startup", let line = reapplyCheckRestore() { restored.append(line) }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)
         }
+        if includingMacOSLimit, state.checkRestore != nil { try? mutate { $0.checkRestore = nil } }
         reload()
         if recordWasCorrupt {
             let copy = FileManager.default.fileExists(atPath: store.corruptCopyPath)

@@ -186,6 +186,10 @@ struct MacOSLimitVerification {
         let restoreWord = form == .noLimit ? "start again" : "stop"
         func shown(_ l: Int?) -> String { l.map { "\($0)%" } ?? "no limit" }
 
+        // Call 3: what the check found goes on record before anything is written, so a crash still restores it.
+        do { try ctl.setCheckRestore(original) } catch {
+            return refused("the check's restore couldn't be recorded (\(error)), so nothing was written")
+        }
         env.log("setting macOS's Charge Limit to \(target)% …")
         var outcome: Outcome
         do {
@@ -216,6 +220,7 @@ struct MacOSLimitVerification {
         let changed = hold.map { ctl.macOSLimitHold != $0 || prefs.read() != original } ?? ctl.macOSLimitChanged
         guard changed else {
             env.log("nothing was written, so there is nothing to restore")
+            try? ctl.setCheckRestore(nil)
             env.onRestored()
             return report(outcome)
         }
@@ -230,6 +235,7 @@ struct MacOSLimitVerification {
         env.log("waiting for macOS to report \(shown(beforeLimit)) again (while charging it takes a lower limit at the battery's next percent; up to \(Int(Self.restoreCapSeconds)) s) …")
         switch watchRestore(until: beforeLimit) {
         case .seen(let after, let trigger):
+            try? ctl.setCheckRestore(nil)
             env.log("macOS reports \(shown(beforeLimit)) again (after about \(Int(after)) s\(trigger.map { "; \($0)" } ?? ""))")
             env.log("CHLT after: \(env.readCHLT() ?? "unreadable")")
         case .notApplied(let last, let trigger):
