@@ -674,8 +674,15 @@ final class SMCController {
 
     /// Reads the policy again, after the setup runner has switched a feature on or off.
     func reloadPolicy() {
+        let note = policyNote
         (policy, policyNote) = policyLoader()
-        log("policy reloaded: \(policyNote)")
+        if policyNote != note { log("policy reloaded: \(policyNote)") }
+    }
+
+    /// Reads the rollback record again after another controller (a setup check's) may have changed it.
+    func refreshFromRecord() {
+        reload()
+        current = Self.derive(from: state, previous: current)
     }
 
     /// What an open macOS-limit check found and must leave behind (call 3); nil when none is open.

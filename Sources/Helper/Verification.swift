@@ -53,7 +53,7 @@ enum Verification {
     }
 
     /// Prevents idle sleep for the test. Returns a release function.
-    private static func holdAwake(_ why: String = "Plateau charger-off verification") -> () -> Void {
+    static func holdAwake(_ why: String = "Plateau charger-off verification") -> () -> Void {
         var id: IOPMAssertionID = 0
         let ok = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                                              IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -234,28 +234,11 @@ enum Verification {
         guard ctl.probe.magsafeLED else { print("No MagSafe LED key found."); exit(0) }
         let stop = StopRequest()
         let sources = installStopSources(stop)
-        print("Watch the MagSafe connector. Each colour is shown for 4 s, then the original value is restored.")
-        defer {
-            ctl.rollBack(why: "LED verification finished")
-            let now = (try? ctl.smc.read(SMCKeys.aclc).bytes).map(hex) ?? "unreadable"
-            print("ACLC now reads \(now); recorded original \(ctl.recordedLEDOriginal.map { hex([$0]) } ?? "none").")
-            _ = sources
-        }
-        colours: for (name, led) in [("green", LEDState.green), ("orange", .orange), ("off", .off)] {
-            print("  requesting \(name) (byte 0x\(String(SMCKeys.ledByte(led), radix: 16)))")
-            do {
-                try ctl.recordLEDOriginalIfNeeded()
-                try ctl.recordForVerification(.led)
-                try ctl.smc.write(SMCKeys.aclc, bytes: [SMCKeys.ledByte(led)])
-            } catch {
-                print("  aborted: \(error)")
-                return
-            }
-            for _ in 0..<16 {
-                if stop.reason != nil { print("  stopped early"); break colours }
-                usleep(250_000)
-            }
-        }
-        print("Record what you saw for each value. Enable \"magsafeLED\" in the policy only if all three matched.")
+        defer { _ = sources }
+        print("Watch the MagSafe connector. Each colour is shown for \(Int(LEDSequence.showSeconds)) s, then the original value is restored.")
+        let ok = LEDSequence.run(ctl: ctl, stop: stop, wait: { usleep(UInt32($0 * 1_000_000)) }, log: { print("  \($0)"); fflush(stdout) })
+        print(ok ? "Every colour was written and read back, and the original restored. Enable \"magsafeLED\" in the policy only if all three matched what you saw."
+                 : "Not every colour was shown and read back, or the restore didn't read back: leave \"magsafeLED\" off.")
+        exit(ok ? 0 : 2)
     }
 }

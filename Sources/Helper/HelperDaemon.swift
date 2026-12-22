@@ -10,6 +10,11 @@ private struct QueueHandoff: @unchecked Sendable {
     init(_ call: @escaping (Result<Data, Error>) -> Void) { self.call = call }
 }
 
+/// Hands a setup check's work to its own thread.
+private struct SetupWork: @unchecked Sendable {
+    let run: () -> Void
+}
+
 /// The root daemon's shell: signals, the 15 s watchdog timer, sleep notifications and the socket.
 /// Every decision is made by `HelperService`, which the tests drive directly; this file only wires
 /// it to the system (and is the part that only the owner's supervised install can exercise).
@@ -60,7 +65,9 @@ final class HelperDaemon {
                                         queue.async { handBack.call(result) }
                                     }
                                 },
-                                setEnergyMode: Self.runPmsetEnergyMode)
+                                setEnergyMode: Self.runPmsetEnergyMode,
+                                setup: Self.makeSetupRunner(),
+                                readLimit: { SystemChargeLimitReader.read() })
         queue.sync { service.start() }
         installSignalHandlers()
         let sleepGuard = registerForSleep()
@@ -103,6 +110,75 @@ final class HelperDaemon {
             let outcome = Result { try runPmset(on, scope) }
             return queue.sync { service.lowPowerModeReply(outcome) }
         }
+    }
+
+    // MARK: Setup checks
+
+    /// The five setup checks, each run on its own thread with its own controller (its own SMC
+    /// connection, the same rollback record on disk), as the supervised CLI checks run in their own
+    /// process. The Mac is kept from idle sleep while one runs; a forced sleep stops it (HelperService).
+    private static func makeSetupRunner() -> SetupCheckRunner {
+        func awake<T>(_ why: String, _ body: () -> T) -> T {
+            let release = Verification.holdAwake("Plateau setup check: \(why)")
+            defer { release() }
+            return body()
+        }
+        let sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+        let checks: [SetupFeature: SetupCheck] = [
+            .adapterControl: { stop, log in
+                guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
+                let reader = BatteryReader(smc: ctl.smc, probe: ctl.probe)
+                let env = AdapterVerification.Environment(
+                    smc: ctl.smc, controller: ctl, read: { reader.read() }, wait: sleep, stop: stop, log: log,
+                    inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } })
+                return awake("charger") { SetupCheckOutcome(AdapterVerification(env: env).run()) }
+            },
+            .macOSChargeLimit: { stop, log in
+                guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
+                let reader = BatteryReader(smc: ctl.smc, probe: ctl.probe)
+                let env = MacOSLimitVerification.Environment(
+                    controller: ctl, readLimit: { SystemChargeLimitReader.read() }, wait: sleep, stop: stop, log: log,
+                    readCHLT: { (try? ctl.smc.read("CHLT")).map { hex($0.bytes) } },
+                    readBattery: { reader.read() },
+                    allowNoLimit: SetupFeature.noLimitFormApproved)
+                return awake("macOS charge limit") { SetupCheckOutcome(MacOSLimitVerification(env: env).run()) }
+            },
+            .powerMode: { stop, log in
+                if let why = stop.reason { return .stopped(why) }
+                let check = PowerModeVerification(
+                    read: {
+                        guard case .success(let text) = PmsetReport.run(["-g"], timeout: pmsetTimeout) else { return nil }
+                        return EnergyModeReading.parse(text)
+                    },
+                    set: Self.runPmsetEnergyMode)
+                let (passed, detail) = check.run()
+                log(detail)
+                return passed ? .passed(evidence: "Energy Mode \(detail), \(ISO8601DateFormatter().string(from: Date()))") : .failed(detail)
+            },
+            .powerMetrics: { stop, log in
+                if let why = stop.reason { return .stopped(why) }
+                do {
+                    let sample = PowerMetrics.parse(try PowerMetrics.run())
+                    log("powermetrics: CPU \(sample?.cpuMilliwatts.map { "\(Int($0)) mW" } ?? "none"), GPU \(sample?.gpuMilliwatts.map { "\(Int($0)) mW" } ?? "none")")
+                    guard let sample, PowerSampleCheck.passed(sample) else { return .failed("powermetrics gave no CPU and GPU power reading") }
+                    return .passed(evidence: "powermetrics sample with CPU and GPU power, \(ISO8601DateFormatter().string(from: Date()))")
+                } catch {
+                    return .failed("powermetrics failed: \(error)")
+                }
+            },
+            .magsafeLED: { stop, log in
+                guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
+                let ok = awake("MagSafe light") { LEDSequence.run(ctl: ctl, stop: stop, wait: sleep, log: log) }
+                if ok { return .passed(evidence: "green, orange and off written and read back; original restored") }
+                return stop.reason.map { .stopped($0) } ?? .failed("Not every colour was written and read back; see the lines above.")
+            },
+        ]
+        return SetupCheckRunner(store: SetupStore(), checks: checks, stamp: MachineIdentity.current.stamp,
+                                helperSource: BuildInfo.helperShort, clock: Date.init,
+                                start: { work in
+                                    let job = SetupWork(run: work)
+                                    Thread.detachNewThread { job.run() }
+                                })
     }
 
     static func runPmset(_ on: Bool, _ scope: PowerSourceScope) throws -> Int32 {

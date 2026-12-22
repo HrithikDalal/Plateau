@@ -16,12 +16,47 @@ enum SetupCheckOutcome: Equatable {
     case restoring(String)
 }
 
+extension SetupCheckOutcome {
+    var isPass: Bool { if case .passed = self { return true } else { return false } }
+
+    /// What an unplug in the middle of a check becomes: a condition not met, so the app tries again
+    /// once the charger is back (Review Focus 3), never a failure.
+    static let unplugged = SetupCheckOutcome.refused("plug in the charger first")
+
+    /// The macOS-limit check's result as a setup record sees it.
+    init(_ r: MacOSLimitVerification.Report) {
+        switch r.outcome {
+        case .pass:
+            let form = r.form == .noLimit ? "no-limit form" : "limit-on form"
+            self = .passed(evidence: "MCL preferences and charging response verified \(ISO8601DateFormatter().string(from: Date())) (\(form))")
+        case .refused(let why): self = .refused(why)
+        case .inconclusive(let why): self = why == MacOSLimitVerification.unpluggedNote ? Self.unplugged : .failed(why)
+        case .interrupted(let why): self = .stopped(why)
+        case .restoreFailed(let why): self = .failed("macOS's limit couldn't be put back (\(why)); Plateau keeps it on record to restore")
+        case .restoreNotApplied(let why), .restoreUnconfirmed(let why): self = .restoring(why)
+        }
+    }
+
+    /// The charger check's result as a setup record sees it.
+    init(_ r: AdapterVerification.Report) {
+        switch r.outcome {
+        case .pass: self = .passed(evidence: "charger switched off and back on, battery response verified \(ISO8601DateFormatter().string(from: Date()))")
+        case .refused(let why): self = .refused(why)
+        case .inconclusive(let why): self = why == AdapterVerification.disconnectedNote ? Self.unplugged : .failed(why)
+        case .interrupted(let why): self = .stopped(why)
+        case .restoreFailed(let bytes):
+            self = .failed("the charger key didn't read back as on after the check (\(bytes.map(hex) ?? "unreadable")); Plateau keeps it on record to restore")
+        }
+    }
+}
+
 /// Runs consented setup checks one at a time and switches on what passes
 /// (docs/superpowers/specs/2026-12-22-one-password-setup-design.md, "The helper runs checks").
 ///
 /// Thread-safe: the service calls it from its queue while a check runs on the thread `start` provides,
-/// so its own state sits behind a lock. The policy file changes only here; `policyGeneration` goes up
-/// each time, and the service reloads the controller's policy on its own queue when it sees that.
+/// so its own state sits behind a lock. `policyGeneration` goes up whenever the policy file changes here
+/// or a check ends (it ran with its own controller, so the rollback record may have changed); the
+/// service then reloads its controller's policy and record on its own queue.
 final class SetupCheckRunner: @unchecked Sendable {
     static let checkRunning = "A setup check is running on this Mac"
     static let noConsent = "You haven't agreed to setup checks on this Mac. Install the helper from Plateau to agree."
@@ -62,6 +97,8 @@ final class SetupCheckRunner: @unchecked Sendable {
     }
 
     var running: RunningCheck? { locked { current?.check } }
+    /// Wall-clock time, as the records use (the service's own `now` is monotonic in the daemon).
+    var now: Date { clock() }
     var policyGeneration: Int { locked { _policyGeneration } }
 
     /// Starts `f`'s check. Returns nil once started, otherwise why not.
@@ -130,7 +167,8 @@ final class SetupCheckRunner: @unchecked Sendable {
         case .restoring(let why): record.result = .restoring; record.detail = why
         }
         try? store.save(record)
-        locked { current = nil }
+        // The check ran with its own controller: the service re-reads the record (and the policy).
+        locked { current = nil; _policyGeneration += 1 }
     }
 
     /// Undoes the feature's change (`undo`), then turns its policy entry off and marks it "switched off

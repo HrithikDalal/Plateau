@@ -271,9 +271,10 @@ final class HelperService {
     /// Call 3: once a minute after a limit check ended `.restoring`, put its restore back if needed and
     /// look whether macOS has taken it. When it has, the record ends as failed: the check didn't show
     /// what it needed in time, so it isn't a pass.
-    private func followCheckRestore(now: Date, _ controller: SMCController) {
+    private func followCheckRestore(_ controller: SMCController) {
         guard let setup, setup.running == nil, let record = setup.store.record(.macOSChargeLimit),
               record.result == .restoring else { lastRestoreFollow = nil; return }
+        let now = setup.now   // the record's clock, not the service's monotonic one
         guard now.timeIntervalSince(lastRestoreFollow ?? record.finishedAt) >= Self.restoreFollowSeconds else { return }
         lastRestoreFollow = now
         guard controller.followCheckRestore(readLimit: readLimit) else { return }
@@ -282,13 +283,15 @@ final class HelperService {
         lastRestoreFollow = nil
     }
 
-    /// Reloads the controller's policy if the setup runner changed the file since the last look.
+    /// Reloads the controller's policy and record if the setup runner changed the policy or a check
+    /// ended since the last look.
     private func syncPolicy() {
         guard let setup, let controller else { return }
         let generation = setup.policyGeneration
         guard generation != policySeen else { return }
         policySeen = generation
         controller.reloadPolicy()
+        controller.refreshFromRecord()
     }
 
     /// Undoes one feature's change before it is switched off, as `--reset` would for that mechanism.
@@ -412,7 +415,7 @@ final class HelperService {
         if let setup, setup.running != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout {
             setup.stop(why: "Plateau stopped answering")
         }
-        followCheckRestore(now: now, controller)
+        followCheckRestore(controller)
         if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
             acted.append(.floor)

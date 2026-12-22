@@ -250,6 +250,24 @@ struct SetupCheckRunnerTests {
         #expect(rig.store.record(.adapterControl)?.detail == "stopped from Plateau")
     }
 
+    /// In the daemon each check has its own controller; what it leaves on record must show in the
+    /// service's replies once it ends.
+    @Test func serviceSeesWhatACheckLeftOnRecord() {
+        let rig = SetupRig(consent: [.adapterControl])
+        let folder = rig.folder
+        rig.checks[.adapterControl] = { [unowned rig] _, _ in
+            let own = SMCController(smc: rig.smc, probe: HardwareProber.probe(smc: rig.smc), policy: .disabled, policyNote: "check",
+                                    store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
+                                    batteryPercent: { 80 })
+            try? own.recordForVerification(.adapter)       // as if its restore failed
+            return .failed("the charger key didn't read back as on")
+        }
+        let svc = rig.service()
+        _ = svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0)
+        let r = svc.process(HelperRequest(command: .status), now: setupT0)
+        #expect(r.applied?.adapterEnabled == false, "the record says the charger may still be off")
+    }
+
     @Test func progressKeepsTheLast200Lines() {
         let rig = SetupRig(consent: [.powerMode])
         rig.checks[.powerMode] = { _, log in for i in 1...250 { log("line \(i)") }; return .failed("no") }
@@ -328,16 +346,19 @@ struct SetupCheckSafetyTests {
         #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
         #expect(rig.store.record(.macOSChargeLimit)?.result == .restoring)
         rig.limitReports = [90, 90, 80]
+        // The daemon's service runs on a monotonic clock; records carry wall-clock times.
+        func mono(_ seconds: TimeInterval) -> Date { Date(timeIntervalSinceReferenceDate: 5_000 + seconds) }
         for (seconds, reads) in [(30.0, 0), (60, 1), (90, 1), (120, 2), (180, 3)] {
-            // App contact stays fresh: following the restore doesn't depend on the app.
-            _ = svc.process(HelperRequest(command: .checkStatus), now: setupT0.addingTimeInterval(seconds))
-            svc.watchdogTick(now: setupT0.addingTimeInterval(seconds))
+            rig.now = setupT0.addingTimeInterval(seconds)
+            _ = svc.process(HelperRequest(command: .checkStatus), now: mono(seconds))
+            svc.watchdogTick(now: mono(seconds))
             #expect(rig.limitReads == reads, "at \(seconds) s")
         }
         let record = rig.store.record(.macOSChargeLimit)
         #expect(record?.result == .failed && record?.detail == "macOS took the limit back late")
         #expect(rig.controller?.checkRestore == nil)
-        svc.watchdogTick(now: setupT0.addingTimeInterval(300))
+        rig.now = setupT0.addingTimeInterval(300)
+        svc.watchdogTick(now: mono(300))
         #expect(rig.limitReads == 3, "nothing left to follow")
     }
 }

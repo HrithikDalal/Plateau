@@ -99,6 +99,8 @@ struct AdapterVerification {
     /// Fresh gauge refreshes needed in each phase: one when the live charger-input reading backs it up, two without.
     static func freshRefreshesNeeded(inputAvailable: Bool) -> Int { inputAvailable ? 1 : 2 }
 
+    static let disconnectedNote = "the charger was disconnected during the test"
+
     let env: Environment
 
     func run() -> Report {
@@ -280,7 +282,7 @@ struct AdapterVerification {
         guard !base.isEmpty, !off.isEmpty, !after.isEmpty else { return .inconclusive("not enough readings") }
         let afterSettled = after.filter { $0.at >= restoredAt + settleSeconds }
         guard base.allSatisfy(\.snapshot.isPluggedIn), afterSettled.allSatisfy(\.snapshot.isPluggedIn) else {
-            return .inconclusive("the charger was disconnected during the test")
+            return .inconclusive(Self.disconnectedNote)
         }
         let need = freshRefreshesNeeded(inputAvailable: inputAvailable)
         let offFresh = settledFresh(off, since: offAt)
