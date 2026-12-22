@@ -1046,3 +1046,38 @@ the update below).
 0 warnings for app and helper. Round 7 changed `Sources/Core/MacOSLimitTracker.swift` (a lift sent while
 charging and not yet taken by macOS is still put back), so the helper changed. Two clean builds are
 identical: SHA-256 `e1313831…3245ad58`, helper source `4bd0e3b3…`, protocol 3; the runbook above uses it.
+
+## Stage 2: one-password setup (helper-next, 2026-12-22; code only, fakes and renders; nothing installed)
+
+Design: [docs/superpowers/specs/2026-12-22-one-password-setup-design.md](superpowers/specs/2026-12-22-one-password-setup-design.md).
+Plan: [docs/superpowers/plans/2026-12-22-one-password-setup.md](superpowers/plans/2026-12-22-one-password-setup.md).
+What it does: the one password at **Install helper** (or **Update helper**) also records consent
+(`setup-consent.json`); after that the app asks the helper to run each feature's check by itself, one
+at a time, and the helper switches on each feature that passes. Protocol 4. SAFETY.md §2a has the
+safety argument; the README's "Turn on charge control" describes it for users.
+
+Built and tested with fakes only: the helper's check runner (sleep, quit and heartbeat stops; the
+crash-safe `checkRestore` marker; following macOS's limit back after a check), the no-limit form of
+the macOS limit check, the Energy Mode check, the LED sequence, consent in the scripts, removal that
+keeps the results (`--forget` deletes them), the app's scheduler, the "Setting up on this Mac" rows,
+the popover banner, notifications and the popup's new wording.
+
+Not verified on hardware: every check run inside the daemon (rather than by hand), the no-limit form
+(refused by the helper until Task 15 approves it), `pmset powermode` writes.
+
+### Live steps (each waits for your approval; you run every root step)
+
+1. **Task 15, supervised no-limit run.** Switch macOS's limit off in System Settings → Battery, charge
+   above 85% while plugged in, then from a root-owned copy (SAFETY §4):
+   `sudo /var/tmp/plateau-verify-N/com.plateau.helper --verify-macos-limit --i-understand`, with a
+   read-only recorder logging `pmset -g battlimit` and the battery current every 10 s. PASS → set
+   `SetupFeature.noLimitFormApproved = true` and record the run in SAFETY.md; anything else → leave it
+   false and report.
+2. **Task 16, live run.** Quit Plateau, `make install`, open it: **Update helper** (one password).
+   Expect the consent file, the kept policy and protocol 4. Watch the app check `powerMetrics`,
+   `powerMode`, `adapterControl` and `macOSChargeLimit` and switch each on; stop one midway (restored,
+   recorded as stopped); switch one off and back on; remove the helper and install it again (features
+   back without a check); confirm the MagSafe light from its sheet. Record the results here.
+
+Recovery card: as before (`--record`, `--reset`, Remove helper); a check's change is in the record
+while it runs, so `--reset` undoes it too.

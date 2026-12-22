@@ -101,6 +101,54 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 6. **App-side honesty.** The app computes what *can* be enforced from the probe and the policy, and
    shows a notice for everything it can't do.
 
+### 2a. Who can switch a write on (protocol 4, one-password setup)
+
+Until protocol 4, switching a hardware write on needed root: only a hand-written, root-owned policy
+file did it. From protocol 4 the helper writes that file itself, and a feature comes on when both of
+these hold:
+
+1. **Consent, recorded by root at install.** `install-helper.sh --consent` (which the app's **Install
+   helper** passes, behind the one password) writes
+   `/Library/Application Support/Plateau/setup-consent.json`, root:wheel 644, with a fixed list:
+   `powerMetrics`, `powerMode`, `adapterControl`, `macOSChargeLimit`, `magsafeLED`. The list is in the
+   script, never taken from the app. Without the file the helper runs no check.
+2. **A pass of that feature's check, run by the helper on this Mac.** The same supervised checks as
+   the `--verify-*` commands (§4, §4b), run inside the daemon with the same preconditions, restore and
+   rollback record. A pass records the Mac's stamp and the check's version; a pass from another Mac,
+   macOS build or check version doesn't count.
+
+Any program in the admin group can talk to the socket (§2.4), so without a password such a program can:
+
+- **ask for a consented check to run.** Effect: what the check does (the charger off for up to 5
+  minutes; macOS's limit raised for up to 15 minutes), restored at the end. At most one start per
+  feature per hour, one check at a time, and none while the change record lists anything outstanding
+  (other than Plateau's own held macOS limit). Once `adapterControl` is on, the same program can
+  already switch the charger off with `apply`.
+- **switch features off.** That only makes the Mac do less. A feature switched off can be switched
+  back on the same way, but only through a new pass (`runCheck`); switching off doesn't withdraw
+  consent.
+- **claim the MagSafe light looked right.** Effect: a cosmetic write switched on, and only within 10
+  minutes of a sequence whose every colour was written and read back and whose original value read
+  back at the end.
+
+It can't switch on a feature that failed or wasn't checked, add a feature to the consent, change the
+policy's stamp, or skip a check's preconditions or restore. This replaces the earlier claim that only
+root can switch writes on.
+
+A check that changed macOS's limit is marked in the change record before the write (`checkRestore`),
+so a helper that crashed mid-check puts the limit back at start-up. If macOS hasn't taken the original
+limit back when the check ends, the helper keeps re-applying and watching it, after the app quits too,
+until macOS reports it; the app shows "Putting your limit back" meanwhile. The helper also stops a
+check when the app stops answering for 90 seconds, when the Mac goes to sleep, and when the helper is
+stopped.
+
+**macOS's limit check has two forms.** With a limit on, it raises the limit 10 points and puts it back
+(the form in §4b). With no limit set, it sets an 80% limit and removes it again. **The no-limit form is
+unproven**: until it passes a supervised run on the development Mac, with its results added here, the
+helper refuses it in a check it runs itself (`SetupFeature.noLimitFormApproved` is false), the app
+doesn't ask for it, and the app says it can't check this yet on a Mac with no limit set. The
+`--verify-macos-limit` command run by hand can still use it; that is how it gets its supervised run.
+
 ## 3. Fail-safe behaviour
 
 | Event | What happens |
@@ -426,7 +474,7 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | Disable all writes, keep the helper | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper` |
 | Install, update or remove the helper from the app | **Hardware & Safety → Helper**: **Install helper**, **Update helper**, **Start helper**, **Remove helper**. Each asks for an administrator password in macOS's own dialog, then runs `Plateau.app/Contents/Resources/Helper/plateau-admin.sh` as root, which runs the install script below with `--yes --from` that folder, or the uninstall script. The buttons are disabled while a discharge, Top up or calibration runs, because changing the helper stops it. See §5a |
 | Install the helper | `make helper`, then `shasum -a 256 build/com.plateau.helper` as yourself, then `sudo scripts/install-helper.sh <that checksum>`. It refuses on a checksum mismatch. It writes the launchd file from its own copy and refuses if `scripts/com.plateau.helper.plist` differs from it, then checks both installed files against what it checked before starting the service. The checksum guards against installing a different build than the one you checked; it can't guard against someone who can already change files in your project folder, so review `git status` and `git diff` before running the script with `sudo` |
-| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. It exits 3 when only macOS's limit or the light is left, 4 when the charger key reads "off" with nothing recorded, 1 for any other failure; the app reads these and offers **Remove anyway** only for 3. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket, policy and state, keeping the daemon log and the `verify-*.log` evidence |
+| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. It exits 3 when only macOS's limit or the light is left, 4 when the charger key reads "off" with nothing recorded, 1 for any other failure; the app reads these and offers **Remove anyway** only for 3. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket and state, keeping the daemon log and the `verify-*.log` evidence. The policy, the consent file and the check results (`checks/`) are kept, so a reinstall brings the same features back without a check (unless the stamp changed); `--forget` deletes them too (the app's **Remove and forget the checks**) |
 | Remove it although macOS's limit or the light couldn't be put back | `sudo scripts/uninstall-helper.sh --accept-leftovers` (only when `--reset` exits 3; then set the limit in System Settings) |
 | Remove it although the charger key reads "off" with nothing recorded | `sudo scripts/uninstall-helper.sh --accept-charger-warning` (only when `--reset` exits 4, after the row above) |
 | Also remove the logs | `sudo scripts/uninstall-helper.sh --purge-logs` |
@@ -437,9 +485,9 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 
 ### 5a. The app's password prompt
 
-- **The password is the gate,** as `sudo` is in Terminal. Without it nothing runs as root, and no
-  program can switch on a hardware write: the policy file stays writable by root only. The helper's
-  socket gains no new commands.
+- **The password is the gate,** as `sudo` is in Terminal. Without it nothing runs as root. The one
+  password at install also records consent to the setup checks; after that a feature comes on only
+  through a pass of its check on this Mac (§2a). The policy file stays writable by root only.
 - **macOS shows its own dialog.** On macOS 27 it ignores the text an app asks it to show, so the
   dialog reads "Allow administrator access for a script started by …?" and warns that Apple couldn't
   verify the script. Plateau says what it's about to do on the page before the dialog opens. The
@@ -458,8 +506,8 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   the password dialog is open, Plateau refuses to start a discharge, Top up or calibration, by hand or
   on a schedule, because restarting the helper would end it halfway.
 - **Fixed arguments.** The app passes only a fixed action (`install`, `remove`, `start`), the 64-hex
-  checksum it was built with, and the fixed flag `--accept-leftovers`. The script refuses anything
-  else.
+  checksum it was built with, and the fixed flags `--consent` (install), `--accept-leftovers` and
+  `--forget` (remove, each at most once). The script refuses anything else.
 - **No quarantine flag on the installed helper.** A downloaded app carries macOS's quarantine flag; the
   install script clears it on the copy it installs.
 
