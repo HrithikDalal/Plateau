@@ -186,8 +186,9 @@ checking, on, or didn't pass and why.
 - **Switch off** turns a feature off. **Check and switch on** tests it again and turns it back on if it
   passes.
 - A feature that **didn't pass** stays off. **Check again** runs its test once more.
-- After a **macOS update**, Plateau tests every feature again, since the update may have changed how
-  the Mac charges.
+- After a **macOS update**, Plateau tests every feature that had passed again, since the update may
+  have changed how the Mac charges. A feature that didn't pass waits for **Check again**.
+- A feature whose test fails is switched off, even if it was on before.
 - Plateau posts a notification when a feature passes or doesn't (Settings → Notifications → Feature
   checks).
 

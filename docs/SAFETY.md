@@ -107,15 +107,19 @@ Until protocol 4, switching a hardware write on needed root: only a hand-written
 file did it. From protocol 4 the helper writes that file itself, and a feature comes on when both of
 these hold:
 
-1. **Consent, recorded by root at install.** `install-helper.sh --consent` (which the app's **Install
-   helper** passes, behind the one password) writes
+1. **Consent, recorded by root at install.** `install-helper.sh --consent` (which `plateau-admin.sh` passes
+   when the app installs or updates the helper, behind the one password) writes
    `/Library/Application Support/Plateau/setup-consent.json`, root:wheel 644, with a fixed list:
    `powerMetrics`, `powerMode`, `adapterControl`, `macOSChargeLimit`, `magsafeLED`. The list is in the
    script, never taken from the app. Without the file the helper runs no check.
-2. **A pass of that feature's check, run by the helper on this Mac.** The same supervised checks as
-   the `--verify-*` commands (§4, §4b), run inside the daemon with the same preconditions, restore and
-   rollback record. A pass records the Mac's stamp and the check's version; a pass from another Mac,
-   macOS build or check version doesn't count.
+2. **A pass of that feature's check, run by the helper on this Mac.** For the charger, macOS's limit
+   and the MagSafe light, the same supervised checks as the `--verify-*` commands (§4, §4b), run
+   inside the daemon with the same preconditions, restore and rollback record. Energy Mode is set to
+   another mode on each power source, read back and put back within seconds; that change isn't in the
+   rollback record, so a helper killed in those seconds leaves the other mode set (System Settings →
+   Battery puts it back). Power readings run the read-only `powermetrics` sample. A pass records the
+   Mac's stamp and the check's version; a pass from another Mac, macOS build or check version doesn't
+   count. A check that fails switches its feature off, whatever was on before.
 
 Any program in the admin group can talk to the socket (§2.4), so without a password such a program can:
 
@@ -135,12 +139,15 @@ It can't switch on a feature that failed or wasn't checked, add a feature to the
 policy's stamp, or skip a check's preconditions or restore. This replaces the earlier claim that only
 root can switch writes on.
 
-A check that changed macOS's limit is marked in the change record before the write (`checkRestore`),
-so a helper that crashed mid-check puts the limit back at start-up. If macOS hasn't taken the original
-limit back when the check ends, the helper keeps re-applying and watching it, after the app quits too,
-until macOS reports it; the app shows "Putting your limit back" meanwhile. The helper also stops a
+A check that changes macOS's limit marks what it found in the change record before its first write
+(`checkRestore`), and closes the mark as soon as the preferences read back as they were, so a helper
+that crashed mid-check puts the limit back at start-up, and a closed check never rewrites a limit set
+later. If macOS hasn't taken the original limit back when the check ends, the helper keeps watching
+until macOS reports what the preferences hold, after the app quits too; the app shows "Putting your
+limit back" meanwhile. If the charger is unplugged then, the check counts as not run (macOS takes the
+limit once it's plugged in) and is tried again later. The helper also stops a
 check when the app stops answering for 90 seconds, when the Mac goes to sleep, and when the helper is
-stopped.
+stopped, and doesn't start one while the Mac is going to sleep.
 
 **macOS's limit check has two forms.** With a limit on, it raises the limit 10 points and puts it back
 (the form in §4b). With no limit set, it sets an 80% limit and removes it again. **The no-limit form is
@@ -506,8 +513,8 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   the password dialog is open, Plateau refuses to start a discharge, Top up or calibration, by hand or
   on a schedule, because restarting the helper would end it halfway.
 - **Fixed arguments.** The app passes only a fixed action (`install`, `remove`, `start`), the 64-hex
-  checksum it was built with, and the fixed flags `--consent` (install), `--accept-leftovers` and
-  `--forget` (remove, each at most once). The script refuses anything else.
+  checksum it was built with, and the fixed flags `--accept-leftovers` and `--forget` (remove, each at
+  most once). The script refuses anything else, and adds `--consent` itself when it installs.
 - **No quarantine flag on the installed helper.** A downloaded app carries macOS's quarantine flag; the
   install script clears it on the copy it installs.
 
