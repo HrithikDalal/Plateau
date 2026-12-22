@@ -373,8 +373,10 @@ final class SMCController {
     private(set) var probe: HardwareProbe
     /// Keys the start-up probe couldn't read (other than "not present"), with the error.
     let probeUnreadable: [String: String]
-    let policy: WritePolicy
-    let policyNote: String
+    private(set) var policy: WritePolicy
+    private(set) var policyNote: String
+    /// Where `reloadPolicy` reads the policy (the root-owned file; tests inject their own).
+    var policyLoader: () -> (WritePolicy, String) = { PolicyLoader.load() }
     private let store: HelperStateStore
     /// Current battery percentage (IOKit in production), for the discharge floor.
     private let batteryPercent: () -> Int?
@@ -668,6 +670,12 @@ final class SMCController {
         } catch { return .failed }
         guard macOSLimit.read() == original else { return .failed }
         return clear() ? .restored : .failed
+    }
+
+    /// Reads the policy again, after the setup runner has switched a feature on or off.
+    func reloadPolicy() {
+        (policy, policyNote) = policyLoader()
+        log("policy reloaded: \(policyNote)")
     }
 
     /// What an open macOS-limit check found and must leave behind (call 3); nil when none is open.

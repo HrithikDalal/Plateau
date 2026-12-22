@@ -1,0 +1,177 @@
+import Foundation
+
+/// One setup check, run in the helper: given a stop request and a progress log, it does its work,
+/// restores whatever it changed, and says how it went. The daemon builds these from the CLI checks'
+/// environments (`AdapterVerification`, `MacOSLimitVerification`, `PowerModeVerification`, the LED
+/// sequence, a power sample); tests pass closures.
+typealias SetupCheck = (_ stop: StopRequest, _ log: @escaping (String) -> Void) -> SetupCheckOutcome
+
+enum SetupCheckOutcome: Equatable {
+    case passed(evidence: String)
+    case failed(String)
+    /// A condition wasn't met (charger unplugged, battery too low): nothing is wrong, try later.
+    case refused(String)
+    case stopped(String)
+    /// Over, but macOS hasn't taken its original limit back yet; the helper keeps following it.
+    case restoring(String)
+}
+
+/// Runs consented setup checks one at a time and switches on what passes
+/// (docs/superpowers/specs/2026-12-22-one-password-setup-design.md, "The helper runs checks").
+///
+/// Thread-safe: the service calls it from its queue while a check runs on the thread `start` provides,
+/// so its own state sits behind a lock. The policy file changes only here; `policyGeneration` goes up
+/// each time, and the service reloads the controller's policy on its own queue when it sees that.
+final class SetupCheckRunner: @unchecked Sendable {
+    static let checkRunning = "A setup check is running on this Mac"
+    static let noConsent = "You haven't agreed to setup checks on this Mac. Install the helper from Plateau to agree."
+    /// One start per feature per hour, unless macOS changed in between (spec, Security).
+    static let startGap: TimeInterval = 3600
+    /// `confirmLED` needs a passed LED sequence this recent.
+    static let ledConfirmWindow: TimeInterval = 600
+    static let keptLines = 200
+
+    let store: SetupStore
+    let helperSource: String
+    private let checks: [SetupFeature: SetupCheck]
+    private let clock: () -> Date
+    private let start: (@escaping () -> Void) -> Void
+    private let lock = NSLock()
+    private var _stamp: String
+    private var current: (check: RunningCheck, stop: StopRequest)?
+    private var lastStarts: [SetupFeature: (at: Date, stamp: String)] = [:]
+    private var _policyGeneration = 0
+
+    /// `start` runs a check's work: the daemon on a background thread, tests inline or later.
+    init(store: SetupStore, checks: [SetupFeature: SetupCheck], stamp: String, helperSource: String,
+         clock: @escaping () -> Date, start: @escaping (@escaping () -> Void) -> Void) {
+        self.store = store
+        self.checks = checks
+        self._stamp = stamp
+        self.helperSource = helperSource
+        self.clock = clock
+        self.start = start
+    }
+
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+    /// This Mac's `MachineIdentity.stamp`; a change (a macOS update) lifts the hourly limit.
+    var stamp: String {
+        get { locked { _stamp } }
+        set { locked { _stamp = newValue } }
+    }
+
+    var running: RunningCheck? { locked { current?.check } }
+    var policyGeneration: Int { locked { _policyGeneration } }
+
+    /// Starts `f`'s check. Returns nil once started, otherwise why not.
+    func run(_ f: SetupFeature) -> String? {
+        guard let consent = store.consent() else { return Self.noConsent }
+        guard consent.features.contains(f) else {
+            return "\(f.rawValue) isn't among the checks you agreed to when the helper was installed."
+        }
+        guard let check = checks[f] else { return "This helper has no check for \(f.rawValue)." }
+        let now = clock()
+        let started: Result<StopRequest, RunRefusal> = locked {
+            if current != nil { return .failure(RunRefusal(why: Self.checkRunning)) }
+            if let last = lastStarts[f], last.stamp == _stamp, now.timeIntervalSince(last.at) < Self.startGap {
+                return .failure(RunRefusal(why: "This check was started less than an hour ago. It can run again an hour after it started."))
+            }
+            let stop = StopRequest()
+            current = (RunningCheck(feature: f, startedAt: now), stop)
+            lastStarts[f] = (now, _stamp)
+            return .success(stop)
+        }
+        let stop: StopRequest
+        switch started {
+        case .success(let s): stop = s
+        case .failure(let r): return r.why
+        }
+        start { [self] in
+            let outcome = check(stop) { [self] line in append(line) }
+            finish(f, outcome)
+        }
+        return nil
+    }
+
+    /// Asks the running check to stop: it restores first, then ends as stopped with this reason.
+    func stop(why: String) { locked { current?.stop }?.request(why) }
+
+    private func append(_ line: String) {
+        locked {
+            guard current != nil else { return }
+            current?.check.lines.append(line)
+            if let n = current?.check.lines.count, n > Self.keptLines {
+                current?.check.lines.removeFirst(n - Self.keptLines)
+            }
+        }
+    }
+
+    private func finish(_ f: SetupFeature, _ outcome: SetupCheckOutcome) {
+        let (lines, stamp) = locked { (current?.check.lines ?? [], _stamp) }
+        var record = CheckRecord(feature: f, result: .failed, stamp: stamp, checkVersion: f.checkVersion,
+                                 helperSource: helperSource, finishedAt: clock(), lines: lines)
+        switch outcome {
+        case .passed(let evidence):
+            record.result = .passed
+            // The LED switches on only once the person says the colours matched (`confirmLED`).
+            if f != .magsafeLED {
+                do {
+                    try store.enable(f, evidence: evidence, stamp: stamp)
+                    locked { _policyGeneration += 1 }
+                } catch {
+                    record.result = .failed
+                    record.detail = "The check passed, but the setting couldn't be saved (\(error))."
+                }
+            }
+        case .failed(let why): record.detail = why
+        case .refused(let why): record.result = .refused; record.detail = why
+        case .stopped(let why): record.result = .stopped; record.detail = why
+        case .restoring(let why): record.result = .restoring; record.detail = why
+        }
+        try? store.save(record)
+        locked { current = nil }
+    }
+
+    /// Undoes the feature's change (`undo`), then turns its policy entry off and marks it "switched off
+    /// by you". Nothing is switched off if the undo fails. Consent stays (call 2). Returns why not, or nil.
+    func switchOff(_ f: SetupFeature, undo: () -> Bool) -> String? {
+        if running?.feature == f { return "That feature's check is running. Stop it first." }
+        guard undo() else {
+            return "Plateau couldn't undo its \(f.rawValue) change, so the feature stays on. Try again, or reset the helper."
+        }
+        do { try store.disable(f) } catch { return "The setting couldn't be saved (\(error))." }
+        locked { _policyGeneration += 1 }
+        var record = store.record(f) ?? CheckRecord(feature: f, result: .stopped, detail: "Switched off by you",
+                                                    stamp: stamp, checkVersion: f.checkVersion,
+                                                    helperSource: helperSource, finishedAt: clock())
+        record.switchedOffByYou = true
+        try? store.save(record)
+        return nil
+    }
+
+    /// The person's answer after the LED sequence. Yes switches `magsafeLED` on, but only after a passed
+    /// sequence on this Mac in the last 10 minutes; no records the check as failed.
+    func confirmLED(looked: Bool) -> String? {
+        guard var record = store.record(.magsafeLED), record.result == .passed, record.stamp == stamp,
+              clock().timeIntervalSince(record.finishedAt) <= Self.ledConfirmWindow else {
+            return "Run the MagSafe light check first; it has to have finished in the last 10 minutes."
+        }
+        guard looked else {
+            record.result = .failed
+            record.detail = "You said the light didn't match"
+            do { try store.save(record) } catch { return "The answer couldn't be saved (\(error))." }
+            return nil
+        }
+        let evidence = "LED colours written and read back; the person saw them \(ISO8601DateFormatter().string(from: clock()))"
+        do { try store.enable(.magsafeLED, evidence: evidence, stamp: stamp) } catch {
+            return "The setting couldn't be saved (\(error))."
+        }
+        locked { _policyGeneration += 1 }
+        return nil
+    }
+
+    func status() -> SetupStatus { store.status(running: running) }
+
+    private struct RunRefusal: Error { let why: String }
+}

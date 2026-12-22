@@ -41,6 +41,10 @@ final class HelperService {
     /// Runs `pmset <-b|-c> powermode <0|1|2>` and returns its exit status. Injected: tests never reach pmset.
     private let setEnergyMode: (EnergyMode, PowerSourceScope) throws -> Int32
     private(set) var power = PowerSampleCache()
+    /// Runs the setup checks the person agreed to at install (nil: none here, as in most tests).
+    let setup: SetupCheckRunner?
+    /// The runner's `policyGeneration` last reloaded into the controller.
+    private var policySeen = 0
 
     /// Recovery that must not give up after one try: before sleep, and on SIGTERM.
     static let sleepRetries = 5, sleepRetryDelay: TimeInterval = 0.4        // about 2 s of a ~30 s window
@@ -51,7 +55,9 @@ final class HelperService {
          log: @escaping (String) -> Void = { _ in },
          pause: @escaping (TimeInterval) -> Void = { _ in },
          runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) },
-         setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") }) {
+         setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") },
+         setup: SetupCheckRunner? = nil) {
+        self.setup = setup
         self.runPowerMetrics = runPowerMetrics
         self.setEnergyMode = setEnergyMode
         self.controller = controller
@@ -92,15 +98,30 @@ final class HelperService {
         let isOtherUser = holder != nil && holder != uid
         guard let controller else { return HelperResponse(ok: false, error: "SMC unavailable") }
         func reply(ok: Bool = true, error: String? = nil, refused: [String]? = nil) -> HelperResponse {
-            HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
-                           policy: controller.policy, policyNote: controller.policyNote, refused: refused,
-                           macOSLimitChanged: controller.macOSLimitChanged)
+            syncPolicy()
+            return HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
+                                  policy: controller.policy, policyNote: controller.policyNote, refused: refused,
+                                  macOSLimitChanged: controller.macOSLimitChanged)
+        }
+        func setupReply(_ why: String?) -> HelperResponse {
+            var r = why.map { reply(ok: false, error: $0) } ?? reply()
+            r.setup = setup?.status()
+            return r
+        }
+        // While a setup check runs it owns the hardware: nothing else changes the charge state.
+        let checking = setup?.running != nil
+        switch req.command {
+        case .apply, .setMacOSLimit, .restoreMacOSLimit:
+            if checking { return reply(ok: false, error: SetupCheckRunner.checkRunning) }
+        default: break
         }
         switch req.command {
         case .status:
             return reply()
         case .reset:
-            // Always allowed, from anyone: it only moves back to the Mac's defaults.
+            // Always allowed, from anyone: it only moves back to the Mac's defaults. A running setup
+            // check is asked to stop first; it restores what it changed itself.
+            setup?.stop(why: "Plateau was reset")
             requested = .safeDefault
             holder = nil
             restore(.safeDefault, why: "requested")
@@ -186,8 +207,28 @@ final class HelperService {
             r.powerSample = sample
             return r
         case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
-            // Task 7 of the one-password setup plan answers these.
-            return reply(ok: false, error: "Setup checks aren't available in this helper yet.")
+            guard let setup else { return reply(ok: false, error: Self.setupUnavailable) }
+            switch req.command {
+            case .runCheck:
+                guard let f = req.setupFeature else { return setupReply("Missing feature") }
+                if isOtherUser { return setupReply(Self.otherUserInControl) }
+                let changed = controller.outstandingChanges(ignoringMacOSLimit: true)
+                if !changed.isEmpty, !checking {
+                    return setupReply("Plateau has a change in force (\(changed.joined(separator: ", "))). Checks run once it's undone.")
+                }
+                return setupReply(setup.run(f))
+            case .stopCheck:
+                setup.stop(why: "stopped from Plateau")
+                return setupReply(nil)
+            case .switchOff:
+                guard let f = req.setupFeature else { return setupReply("Missing feature") }
+                return setupReply(setup.switchOff(f) { undoForSwitchOff(f, controller) })
+            case .confirmLED:
+                guard let looked = req.ledLooked else { return setupReply("Missing answer") }
+                return setupReply(setup.confirmLED(looked: looked))
+            default:
+                return setupReply(nil)
+            }
         case .restoreMacOSLimit:
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard controller.macOSLimitChanged else { return reply() }
@@ -196,6 +237,49 @@ final class HelperService {
             case .leftAsIs(let why)?: return reply(ok: false, error: "Left as is: \(why)")
             case .failed?: return reply(ok: false, error: "macOS's Charge Limit couldn't be put back; the record is kept for --reset")
             }
+        }
+    }
+
+    static let setupUnavailable = "Setup checks aren't available in this helper."
+
+    /// Reloads the controller's policy if the setup runner changed the file since the last look.
+    private func syncPolicy() {
+        guard let setup, let controller else { return }
+        let generation = setup.policyGeneration
+        guard generation != policySeen else { return }
+        policySeen = generation
+        controller.reloadPolicy()
+    }
+
+    /// Undoes one feature's change before it is switched off, as `--reset` would for that mechanism.
+    /// True when nothing of it is left changed.
+    private func undoForSwitchOff(_ f: SetupFeature, _ controller: SMCController) -> Bool {
+        func apply(_ change: (inout AppliedState) -> Void) -> Bool {
+            var s = controller.current
+            change(&s)
+            do {
+                try controller.apply(s)
+                change(&requested)
+                if controller.current == .safeDefault { holder = nil }
+                return true
+            } catch {
+                log("switch off \(f.rawValue): undo failed: \(error)")
+                return false
+            }
+        }
+        let listed = Set(controller.outstandingChanges)
+        switch f {
+        case .adapterControl:
+            guard !controller.current.adapterEnabled || listed.contains(Mechanism.adapter.rawValue) else { return true }
+            return apply { $0.adapterEnabled = true } && !controller.outstandingChanges.contains(Mechanism.adapter.rawValue)
+        case .magsafeLED:
+            guard controller.current.led != .system || listed.contains(Mechanism.led.rawValue) else { return true }
+            return apply { $0.led = .system } && !controller.outstandingChanges.contains(Mechanism.led.rawValue)
+        case .macOSChargeLimit:
+            guard controller.macOSLimitChanged else { return true }
+            return controller.restoreMacOSLimit() != .failed
+        case .powerMetrics, .powerMode:
+            return true
         }
     }
 
@@ -221,6 +305,7 @@ final class HelperService {
 
     private func lowPowerModeGate(_ req: HelperRequest, isOtherUser: Bool) -> LowPowerModeGate {
         guard let controller else { return .refuse("SMC unavailable") }
+        if setup?.running != nil { return .refuse(SetupCheckRunner.checkRunning) }
         guard controller.policy.lowPowerMode else { return .refuse("Low Power Mode changes are disabled in the write policy") }
         if isOtherUser { return .refuse(Self.otherUserInControl) }
         guard let on = req.lowPowerMode else { return .refuse("Missing value") }
@@ -241,6 +326,7 @@ final class HelperService {
 
     private func energyModeGate(_ req: HelperRequest, isOtherUser: Bool) -> EnergyModeGate {
         guard let controller else { return .refuse("SMC unavailable") }
+        if setup?.running != nil { return .refuse(SetupCheckRunner.checkRunning) }
         guard controller.policy.powerMode else { return .refuse(Self.energyModeDisabled) }
         if isOtherUser { return .refuse(Self.otherUserInControl) }
         guard let mode = req.energyMode else { return .refuse("Missing value") }
