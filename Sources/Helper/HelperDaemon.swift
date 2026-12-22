@@ -146,10 +146,7 @@ final class HelperDaemon {
             .powerMode: { stop, log in
                 if let why = stop.reason { return .stopped(why) }
                 let check = PowerModeVerification(
-                    read: {
-                        guard case .success(let text) = PmsetReport.run(["-g"], timeout: pmsetTimeout) else { return nil }
-                        return EnergyModeReading.parse(text)
-                    },
+                    read: { PowerModeVerification.readLive(timeout: pmsetTimeout) },
                     set: Self.runPmsetEnergyMode)
                 let (passed, detail) = check.run()
                 log(detail)

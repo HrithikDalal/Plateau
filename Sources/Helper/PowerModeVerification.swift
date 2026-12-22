@@ -6,8 +6,12 @@ import Foundation
 /// first. A source whose change fails or doesn't read back ends the check; what was already changed is
 /// still put back.
 struct PowerModeVerification {
-    /// `pmset -g`, parsed. nil: unreadable.
+    /// Energy Mode on both sources, parsed. nil: unreadable.
     var read: () -> EnergyModeReading?
+
+    /// This Mac's reading, as the daemon's check reads it: `pmset -g custom`, the report with a section
+    /// per power source (plain `pmset -g` shows only the source in use).
+    static func readLive(timeout: TimeInterval) -> EnergyModeReading? { EnergyModeReader.read(timeout: timeout) }
     /// One `pmset` run for one source; returns its exit status.
     var set: (EnergyMode, PowerSourceScope) throws -> Int32
 

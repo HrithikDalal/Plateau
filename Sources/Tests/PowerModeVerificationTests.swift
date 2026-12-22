@@ -77,4 +77,11 @@ struct PowerModeVerificationTests {
         #expect(!PowerSampleCheck.passed(PowerSample(gpuMilliwatts: 40)))
         #expect(!PowerSampleCheck.passed(PowerSample(combinedMilliwatts: 1240)))
     }
+
+    /// Final review I2: the daemon's check read `pmset -g`, which has no per-source sections, so it
+    /// failed on every Mac. Read-only: `pmset -g custom` on the Mac running the tests.
+    @Test func readsBothSourcesOnThisMac() {
+        let reading = PowerModeVerification.readLive(timeout: 5)
+        #expect(reading?.charger != nil && reading?.battery != nil)
+    }
 }
