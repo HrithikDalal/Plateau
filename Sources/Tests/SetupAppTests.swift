@@ -26,6 +26,20 @@ struct SetupAppTests {
                     features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
     }
 
+    /// Final review: quitting mid-check stops the check now, rather than leaving it to run unseen until
+    /// the helper's heartbeat runs out.
+    @Test func quittingStopsTheCheck() async {
+        let mac = FakeMac()
+        mac.setupStatus = checking(.adapterControl, mac)
+        let model = start(mac)
+        mac.run(40, model: model)
+        await drainMain()
+        #expect(model.setupCheckRunning == .adapterControl)
+        model.shutdown()
+        await drainMain()
+        #expect(mac.setupRequests.contains { $0.command == .stopCheck })
+    }
+
     @Test func statusArrivesWithThePoll() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus(features: [passed(.adapterControl, at: mac.now)])

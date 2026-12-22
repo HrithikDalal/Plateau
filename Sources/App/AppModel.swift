@@ -550,7 +550,14 @@ final class AppModel {
         let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
                                  adapterEnabled: true, led: .system, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
-        if hooks != nil { helperSend(request) { _ in }; return }
+        // A check running now would otherwise go on unseen until the helper misses the app's polls.
+        let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck) : nil
+        if hooks != nil {
+            if let stop { helperSend(stop) { _ in } }
+            helperSend(request) { _ in }
+            return
+        }
+        if let stop { _ = try? HelperClient.send(stop) }
         _ = try? HelperClient.send(request)   // synchronous: the app is about to exit
     }
 
