@@ -40,15 +40,32 @@ extension AppModel {
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f), reportRefusal: false)
     }
 
+    /// The LED sequence passed in the last 10 minutes and the person hasn't said what they saw.
+    func awaitingLEDAnswer(now: Date) -> Bool {
+        guard let r = setup?.state(.magsafeLED)?.record, r.result == .passed, !r.switchedOffByYou,
+              r.stillCounts(stamp: Self.machineStamp), !policy.magsafeLED else { return false }
+        let age = now.timeIntervalSince(r.finishedAt)
+        return age >= 0 && age <= 600
+    }
+
     func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }
     func stopCheck() { sendSetup(HelperRequest(command: .stopCheck)) }
     func switchOff(_ f: SetupFeature) { sendSetup(HelperRequest(command: .switchOff, setupFeature: f)) }
     func answerLED(looked: Bool) { sendSetup(HelperRequest(command: .confirmLED, ledLooked: looked)) }
 
+    /// A check that passed or failed since the last status: a notification, if they're on.
+    private func postSetupNews(from old: SetupStatus?, to new: SetupStatus) {
+        guard !simulation, notificationSettings.isOn(.featureChecks), let notifier else { return }
+        for note in SetupNotices.news(from: old, to: new) { notifier.post(note) }
+    }
+
     private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {
         helperSend(request) { [weak self] result in
             guard let self, case .success(let reply) = result else { return }
-            if reply.ok || reply.setup != nil { self.setup = reply.setup }
+            if reply.ok || reply.setup != nil {
+                if let new = reply.setup { self.postSetupNews(from: self.setup, to: new) }
+                self.setup = reply.setup
+            }
             if !reply.ok, reportRefusal, let why = reply.error { self.lastActionMessage = why }
             // A switch-off or a pass changes the policy: the next status poll brings it in.
             if request.command != .checkStatus { self.refreshHelper(force: true) }

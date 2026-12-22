@@ -359,6 +359,8 @@ final class AppModel {
     var setup: SetupStatus?
     var lastSetupPoll = Date.distantPast
     var setupScheduler = SetupScheduler()
+    /// The MagSafe light check's sheet (`LEDCheckSheet`).
+    var ledSheetShowing = false
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
@@ -371,7 +373,7 @@ final class AppModel {
     private let helperQueue = DispatchQueue(label: "com.plateau.app.helper")
     let hooks: AppHooks?   // internal: the model's extensions read through it too
     /// Nil while rendering screenshots and in tests that don't supply one: nothing is posted then.
-    private let notifier: NotificationPort?
+    let notifier: NotificationPort?
     private var notificationPlanner = NotificationPlanner()
     private var lastNotificationState: NotificationState?
     /// The helper answered at least once since launch; only then can contact be "lost".
@@ -1248,7 +1250,7 @@ final class AppModel {
         case .topUpDone: feature = "Top Up"
         case .dischargeDone: feature = "Discharge / automatic discharge"
         case .calibrationDone: feature = "Calibration"
-        case .limitReached, .tooWarm, .weakCharger, .helperProblem: return nil
+        case .limitReached, .tooWarm, .weakCharger, .helperProblem, .featureChecks: return nil
         }
         if simulation || canUse(feature) { return nil }
         return "Can't happen on this Mac as things stand: \(unavailableReason(feature).short.lowercased())."

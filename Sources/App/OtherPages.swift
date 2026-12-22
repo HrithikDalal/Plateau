@@ -358,8 +358,8 @@ struct HardwarePage: View {
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
                 Text(model.safetyGuideURL == nil
-                     ? "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Install the helper here. Switching each feature on still uses the steps in docs/SAFETY.md, in the folder Plateau was built from, for now."
-                     : "Every hardware change is off by default. Each one is switched on separately, only after it's been checked on this Mac. Install the helper here. Switching each feature on still uses the steps in the Safety Guide for now.")
+                     ? "Every hardware change is off until it has passed its check on this Mac. Plateau runs the checks itself once the helper is installed; docs/SAFETY.md, in the folder Plateau was built from, says what each one does."
+                     : "Every hardware change is off until it has passed its check on this Mac. Plateau runs the checks itself once the helper is installed; the Safety Guide says what each one does.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 if let guide = model.safetyGuideURL {
                     Button("Open the Safety Guide") { NSWorkspace.shared.open(guide) }
@@ -368,6 +368,8 @@ struct HardwarePage: View {
                 }
             }
             .id(DashboardNavigation.helperID)
+
+            if !helperUnused { SetupSection() }
 
             PageSection(title: "Builds") {
                 VStack(alignment: .leading, spacing: Space.xs) {

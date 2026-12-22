@@ -16,7 +16,7 @@ struct HelperPromptSheet: View {
             }
             Text(HelperPrompt.what).font(TypeScale.body)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(HelperPrompt.nothingYet).font(TypeScale.body)
+            Text(HelperPrompt.afterwards).font(TypeScale.body)
                 .fixedSize(horizontal: false, vertical: true)
             Text(HelperPrompt.later).font(TypeScale.caption).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

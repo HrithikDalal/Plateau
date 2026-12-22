@@ -3,7 +3,7 @@ import Foundation
 /// The things Plateau can notify about. Each is one switch in Settings.
 /// (Design after Aryan Jasala's planner on origin/main, rebuilt for this code.)
 public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable {
-    case limitReached, topUpDone, dischargeDone, calibrationDone, tooWarm, weakCharger, helperProblem
+    case limitReached, topUpDone, dischargeDone, calibrationDone, tooWarm, weakCharger, helperProblem, featureChecks
 
     public var title: String {
         switch self {
@@ -14,6 +14,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
         case .tooWarm: return "Battery too warm"
         case .weakCharger: return "Charger too weak"
         case .helperProblem: return "Helper problem"
+        case .featureChecks: return "Feature checks"
         }
     }
 
@@ -26,6 +27,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
         case .tooWarm: return "When heat protection pauses charging."
         case .weakCharger: return "When the charger is rated below what the Mac draws, for over a minute."
         case .helperProblem: return "When Plateau loses its helper for over a minute, or the helper is a different version."
+        case .featureChecks: return "When a check on this Mac switches a feature on, or a feature doesn't pass its check."
         }
     }
 
@@ -39,6 +41,8 @@ public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable 
         case .limitReached, .weakCharger: return 3600
         case .topUpDone, .dischargeDone, .calibrationDone: return 600
         case .tooWarm, .helperProblem: return 1800
+        // Posted by the app from the helper's status (`SetupNotices`), once per result: no rate limit.
+        case .featureChecks: return 0
         }
     }
 }
@@ -190,6 +194,8 @@ public struct NotificationPlanner: Codable, Equatable, Sendable {
             case .lostContact: return note("Plateau lost contact with its helper, so it can't change charging. macOS's own settings still apply.")
             case .protocolMismatch: return note("The helper is a different version from the app. Reinstall it from the same build.")
             }
+        case .featureChecks:
+            return nil   // from the helper's setup status, not from a battery reading
         }
     }
 }

@@ -91,8 +91,8 @@ final class HelperPromptTests {
 
     @Test func wordingSaysWhatItDoesAndWhereToFindItLater() {
         #expect(HelperPrompt.title == "Set up the charge controller")
-        #expect(HelperPrompt.what.contains("password"))
-        #expect(HelperPrompt.nothingYet.hasPrefix("Installing changes nothing yet"))
+        #expect(HelperPrompt.what == "Plateau can watch your battery on its own. To control charging it installs a small helper that runs as administrator; macOS asks for your password once.")
+        #expect(HelperPrompt.afterwards == "Afterwards Plateau tests each feature on this Mac when it can (for example, it switches the charger off for a minute and back on) and turns on the ones that pass. You'll see each test as it runs, and you can stop it.")
         #expect(HelperPrompt.later.contains("Hardware & Safety"))
         #expect(HelperPrompt.later.contains("Helper"))
         #expect(HelperPrompt.later.contains("\"No\u{00A0}helper\""))   // the footer's words, on one line

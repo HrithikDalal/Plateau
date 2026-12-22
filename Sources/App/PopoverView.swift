@@ -157,8 +157,14 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            ModeBannerView()
-                .background(HeightReader { bannerHeight = $0 })
+            Group {
+                if let f = model.setupCheckRunning, !model.simulation || asNormal {
+                    SetupBannerView(feature: f)
+                } else {
+                    ModeBannerView()
+                }
+            }
+            .background(HeightReader { bannerHeight = $0 })
             ScrollView(.vertical) {
                 middle
                     .padding(.vertical, 1)   // keeps surface outlines clear of the clip edge

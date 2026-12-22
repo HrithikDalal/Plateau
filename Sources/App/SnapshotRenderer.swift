@@ -221,6 +221,35 @@ enum SnapshotRenderer {
         model.settings.chargeLimit = 80
         model.previewProbe = nil
 
+        // Setting up on this Mac, from made-up statuses (nothing is asked of a helper): mid-check with
+        // the popover's banner, all on, one failed.
+        do {
+            let stamp = AppModel.machineStamp, now = Date()
+            func state(_ f: SetupFeature, _ r: CheckResultKind?, _ detail: String? = nil) -> SetupFeatureState {
+                SetupFeatureState(feature: f, consented: true, record: r.map {
+                    CheckRecord(feature: f, result: $0, detail: detail, stamp: stamp, checkVersion: f.checkVersion,
+                                helperSource: "render", finishedAt: now.addingTimeInterval(-3600))
+                })
+            }
+            model.setup = SetupStatus(running: RunningCheck(feature: .adapterControl, startedAt: now.addingTimeInterval(-130)),
+                                      features: [state(.powerMetrics, .passed), state(.powerMode, .passed), state(.adapterControl, nil),
+                                                 state(.macOSChargeLimit, nil), state(.magsafeLED, nil)])
+            render(SetupSection(), model: model, width: 868, name: "setup-mid-check", to: url, asNormal: true)
+            render(SetupSection(), model: model, width: 868, name: "setup-mid-check-dark", to: url, dark: true, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-setup-check", to: url, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-setup-check-dark", to: url, dark: true, asNormal: true)
+            model.setup = SetupStatus(features: SetupFeature.allCases.map { state($0, .passed) })
+            render(SetupSection(), model: model, width: 868, name: "setup-all-on", to: url, asNormal: true)
+            render(SetupSection(), model: model, width: 868, name: "setup-all-on-dark", to: url, dark: true, asNormal: true)
+            model.setup = SetupStatus(features: [state(.powerMetrics, .passed), state(.powerMode, .passed),
+                                                 state(.adapterControl, .failed, "the charger kept charging with the key set to off"),
+                                                 state(.macOSChargeLimit, .refused, "plug in the charger first"),
+                                                 state(.magsafeLED, nil)])
+            render(SetupSection(), model: model, width: 868, name: "setup-one-failed", to: url, asNormal: true)
+            render(SetupSection(), model: model, width: 868, name: "setup-one-failed-dark", to: url, dark: true, asNormal: true)
+            model.setup = nil
+        }
+
         // Full window chrome (sidebar + detail) once.
         model.controller = ChargeController()
         model.sim = SimulatedBattery(charge: 78, pluggedIn: true, temperatureC: 31)
