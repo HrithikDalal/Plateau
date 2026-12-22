@@ -33,9 +33,6 @@ final class SetupStore {
         return try? Self.decoder.decode(CheckRecord.self, from: data)
     }
 
-    /// A pass on this Mac and build by the current version of `f`'s check.
-    func passes(_ f: SetupFeature, stamp: String) -> Bool { record(f)?.stillCounts(stamp: stamp) == true }
-
     func status(running: RunningCheck?) -> SetupStatus {
         let agreed = consent()?.features ?? []
         return SetupStatus(running: running, features: SetupFeature.allCases.map {
@@ -60,13 +57,15 @@ final class SetupStore {
     /// queue both change it, and a change made between another's read and write would be lost.
     private static let policyLock = NSLock()
 
-    /// Switches one feature on with its evidence and this Mac's stamp, keeping every other key.
+    /// Switches one feature on with its evidence, this Mac's stamp and the version of the check that
+    /// passed, in one write, keeping every other key.
     func enable(_ f: SetupFeature, evidence: String, stamp: String) throws {
         try Self.policyLock.withLock {
             var p = existingPolicy() ?? WritePolicy()
             p.setEnabled(f.rawValue, true)
             p.evidence[f.rawValue] = evidence
             p.verifiedOn[f.rawValue] = stamp
+            p.checkVersions[f.rawValue] = f.checkVersion
             try writePolicy(p)
         }
     }
@@ -107,17 +106,10 @@ final class SetupStore {
         if requireRoot, chown(path, 0, 0) != 0 { throw SetupStoreError.ownership(path) }
     }
 
-    /// A temporary file in the same folder, mode 644 (and root:wheel in production), renamed into place.
+    /// Mode 644 (and root:wheel in production), written whole or not at all (`FileTrust.writeAtomically`).
     private func writeAtomically(_ data: Data, to path: String) throws {
-        let tmp = path + ".tmp-\(getpid())-\(UUID().uuidString)"
-        guard FileManager.default.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o644]) else {
-            throw SetupStoreError.write(path)
-        }
-        if chmod(tmp, 0o644) != 0 || (requireRoot && chown(tmp, 0, 0) != 0) {
-            unlink(tmp)
-            throw SetupStoreError.ownership(path)
-        }
-        guard rename(tmp, path) == 0 else { unlink(tmp); throw SetupStoreError.write(path) }
+        do { try FileTrust.writeAtomically(data, to: path, ownedByRoot: requireRoot) }
+        catch let e as FileWriteError { throw e.step == .ownership ? SetupStoreError.ownership(path) : SetupStoreError.write(path) }
     }
 
     private static var encoder: JSONEncoder {

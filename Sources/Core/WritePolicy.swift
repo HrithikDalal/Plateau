@@ -2,8 +2,9 @@ import Foundation
 
 /// Which hardware writes the helper may perform. Everything is OFF by default: key presence or a
 /// readable value does not verify what writing it does. A mechanism is enabled only in the root-owned
-/// policy file, by the helper when its check passes on this Mac (with the person's consent at install)
-/// or by hand after a supervised check (see docs/SAFETY.md §2a).
+/// policy file, which the helper writes when the mechanism's check passes on this Mac (with the
+/// person's consent at install). The file alone decides: each switch counts only with this Mac's stamp
+/// (`verifiedOn`) and the current version of its check (`checkVersions`). See docs/SAFETY.md §2a.
 public struct WritePolicy: Codable, Equatable, Sendable {
     /// Disable the adapter (run from battery while plugged in) via CHIE / CH0I.
     public var adapterControl = false
@@ -27,10 +28,17 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// For each enabled mechanism, the Mac and macOS build it was checked on (`MachineIdentity.stamp`).
     /// A mechanism whose stamp is missing or names another model or build is loaded as disabled.
     public var verifiedOn: [String: String] = [:]
+    /// For each mechanism a setup check switched on, the version of that check that passed
+    /// (`SetupFeature.checkVersion`). A mechanism with a setup check is loaded as disabled unless this is
+    /// the check's current version, so a pass from a check that has since changed doesn't count
+    /// (security audit L1). A missing entry means 1: every file from before this key was written by
+    /// version 1 of each check.
+    public var checkVersions: [String: Int] = [:]
 
     public init(adapterControl: Bool = false, chargeInhibit: Bool = false,
                 macOSChargeLimit: Bool = false, powerMetrics: Bool = false,
-                powerMode: Bool = false, evidence: [String: String] = [:], verifiedOn: [String: String] = [:]) {
+                powerMode: Bool = false, evidence: [String: String] = [:], verifiedOn: [String: String] = [:],
+                checkVersions: [String: Int] = [:]) {
         self.adapterControl = adapterControl
         self.chargeInhibit = chargeInhibit
         self.macOSChargeLimit = macOSChargeLimit
@@ -38,13 +46,14 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         self.powerMode = powerMode
         self.evidence = evidence
         self.verifiedOn = verifiedOn
+        self.checkVersions = checkVersions
     }
 
     /// A file may still hold `magsafeLED` (from before the MagSafe light was removed) or `lowPowerMode`
     /// (from before Low Power Mode went through Energy Mode, protocol 6): they're ignored, and every
     /// other key keeps its meaning.
     private enum CodingKeys: String, CodingKey {
-        case adapterControl, chargeInhibit, macOSChargeLimit, powerMetrics, powerMode, evidence, verifiedOn
+        case adapterControl, chargeInhibit, macOSChargeLimit, powerMetrics, powerMode, evidence, verifiedOn, checkVersions
     }
 
     /// The switches from before protocol 3 are always written; a newer one only when it's on, so a
@@ -58,6 +67,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         if powerMode { try c.encode(powerMode, forKey: .powerMode) }
         try c.encode(evidence, forKey: .evidence)
         try c.encode(verifiedOn, forKey: .verifiedOn)
+        if !checkVersions.isEmpty { try c.encode(checkVersions, forKey: .checkVersions) }
     }
 
     /// Every field is optional in the file and defaults to off, so a policy written for an older
@@ -71,6 +81,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         powerMode = try c.decodeIfPresent(Bool.self, forKey: .powerMode) ?? false
         evidence = try c.decodeIfPresent([String: String].self, forKey: .evidence) ?? [:]
         verifiedOn = try c.decodeIfPresent([String: String].self, forKey: .verifiedOn) ?? [:]
+        checkVersions = try c.decodeIfPresent([String: Int].self, forKey: .checkVersions) ?? [:]
     }
 
     /// The mechanism names as they appear in the file.
@@ -117,12 +128,14 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         return stale
     }
 
-    /// Turns off every enabled mechanism that has a setup check but no pass from the current version of
-    /// it (`passed`), so a pass from an older check (or a hand-edited policy) doesn't count. Returns their names.
-    public mutating func restrict(toChecks passed: (SetupFeature) -> Bool) -> [String] {
-        let failing = SetupFeature.allCases.filter { isEnabled($0.rawValue) && !passed($0) }.map(\.rawValue)
-        for name in failing { disable(name) }
-        return failing
+    /// Turns off every enabled mechanism whose setup check isn't at the version that passed
+    /// (`checkVersions`; a missing entry means 1). Returns their names.
+    public mutating func restrictToCurrentChecks() -> [String] {
+        let changed = SetupFeature.allCases
+            .filter { isEnabled($0.rawValue) && (checkVersions[$0.rawValue] ?? 1) != $0.checkVersion }
+            .map(\.rawValue)
+        for name in changed { disable(name) }
+        return changed
     }
 
     public static let disabled = WritePolicy()
@@ -133,7 +146,8 @@ public struct WritePolicy: Codable, Equatable, Sendable {
 
     /// Decodes a policy file, accepting it only if it is owned by root and not writable by group or
     /// others. Anything else (missing, wrong owner, loose permissions, malformed) → all writes disabled.
-    /// A mechanism checked on another Mac model or macOS build (or with no stamp) is loaded as disabled.
+    /// A mechanism checked on another Mac model or macOS build (or with no stamp), or by another version
+    /// of its check, is loaded as disabled.
     public static func load(data: Data?, ownerUID: UInt32?, mode: UInt16?, identity: MachineIdentity) -> (WritePolicy, String) {
         guard let data else { return (.disabled, "No policy file: all hardware writes disabled.") }
         guard ownerUID == 0 else { return (.disabled, "Policy file not owned by root: ignored, writes disabled.") }
@@ -142,9 +156,13 @@ public struct WritePolicy: Codable, Equatable, Sendable {
             return (.disabled, "Policy file malformed: writes disabled.")
         }
         let stale = p.restrict(to: identity)
+        let changed = p.restrictToCurrentChecks()
         var note = p.anyEnabled ? "Policy loaded." : "Policy loaded: all writes disabled."
         if !stale.isEmpty {
             note += " Not checked on this Mac and macOS build (\(identity.stamp)), so disabled until checked again: \(stale.joined(separator: ", "))."
+        }
+        if !changed.isEmpty {
+            note += " Its check has changed since it passed, so disabled until the new check passes: \(changed.joined(separator: ", "))."
         }
         return (p, note)
     }

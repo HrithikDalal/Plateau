@@ -26,6 +26,36 @@ struct LogCapTests {
         #expect(try String(contentsOfFile: path, encoding: .utf8).hasSuffix("after\n"))
     }
 
+    /// The daemon's queues log at the same moment, and a trim rewrites the file under them. Every line
+    /// must come out whole, each writer's lines in its own order, and nothing but lines in the file.
+    @Test func linesFromSeveralThreadsStayWholeThroughTrims() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-log-\(UUID().uuidString)").path
+        let fd = open(path, O_WRONLY | O_CREAT, 0o644)      // no O_APPEND: a write beside a trim would tear
+        defer { close(fd); unlink(path) }
+        let log = HelperLog(fd: fd, limit: 20_000, keep: 5_000, checkEvery: 10)
+        let filler = String(repeating: "x", count: 40)
+        DispatchQueue.concurrentPerform(iterations: 8) { t in
+            for i in 0..<500 { log.line("t\(t) line \(i) \(filler)") }
+        }
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        #expect(text.hasSuffix("\n") && !text.contains("\0"))
+        #expect(text.utf8.count <= 20_000 + 10 * 100, "checked every 10 lines")
+        var newest: [Int: Int] = [:], whole = 0, trims = 0
+        for line in text.split(separator: "\n") {
+            if line.hasPrefix("[plateau-helper] log trimmed") { trims += 1; continue }
+            let parts = line.split(separator: " ")
+            guard parts.count == 5, parts[0] == "[plateau-helper]", parts[2] == "line", parts[4] == filler[...],
+                  let t = Int(parts[1].dropFirst()), let i = Int(parts[3]) else {
+                Issue.record("not a whole line: \(line.prefix(90))")
+                continue
+            }
+            #expect(i > newest[t] ?? -1, "thread \(t)'s lines are in order")
+            newest[t] = i
+            whole += 1
+        }
+        #expect(whole > 50 && trims == 1, "the newest part, under one note that it was trimmed")
+    }
+
     @Test func aLogUnderTheLimitIsLeftAlone() throws {
         let (path, fd) = tempFile()
         defer { close(fd); unlink(path) }

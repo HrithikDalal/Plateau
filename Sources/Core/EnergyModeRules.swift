@@ -20,6 +20,11 @@ public enum EnergyMode: Int, Codable, CaseIterable, Sendable {
 public struct EnergyModeReading: Equatable, Sendable {
     public var battery: EnergyMode?
     public var charger: EnergyMode?
+    /// macOS's own Low Power flag per source (the report's `lowpowermode 0|1` line). nil: no such line.
+    /// Plateau switches Low Power Mode as Energy Mode's Low Power (`powermode 1`); the Energy Mode check
+    /// notes whether this flag follows it.
+    public var batteryLowPowerFlag: Bool?
+    public var chargerLowPowerFlag: Bool?
 
     public init(battery: EnergyMode? = nil, charger: EnergyMode? = nil) {
         self.battery = battery
@@ -27,9 +32,10 @@ public struct EnergyModeReading: Equatable, Sendable {
     }
 
     public func mode(for scope: PowerSourceScope) -> EnergyMode? { scope == .battery ? battery : charger }
+    public func lowPowerFlag(for scope: PowerSourceScope) -> Bool? { scope == .battery ? batteryLowPowerFlag : chargerLowPowerFlag }
 
     /// Sections start with "Battery Power:" or "AC Power:" (other sources, a UPS say, are ignored);
-    /// within one, the first `powermode N` line counts.
+    /// within one, the first `powermode N` line counts, and the first `lowpowermode 0|1` line.
     public static func parse(_ text: String) -> EnergyModeReading {
         var reading = EnergyModeReading()
         var section: PowerSourceScope?
@@ -46,7 +52,15 @@ public struct EnergyModeReading: Equatable, Sendable {
             }
             guard let scope = section else { continue }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            guard parts.count == 2, parts[0] == "powermode", let n = Int(parts[1]) else { continue }
+            guard parts.count == 2, let n = Int(parts[1]) else { continue }
+            if parts[0] == "lowpowermode", n == 0 || n == 1 {
+                let key = scope == .battery ? "bf" : "cf"
+                guard !seen.contains(key) else { continue }
+                seen.insert(key)
+                if scope == .battery { reading.batteryLowPowerFlag = n == 1 } else { reading.chargerLowPowerFlag = n == 1 }
+                continue
+            }
+            guard parts[0] == "powermode" else { continue }
             let key = scope == .battery ? "b" : "c"
             guard !seen.contains(key) else { continue }
             seen.insert(key)

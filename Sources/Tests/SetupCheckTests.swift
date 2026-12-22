@@ -40,7 +40,7 @@ struct SetupCheckTests {
 
     @Test func consentOrderIsTheSpecs() {
         #expect(SetupFeature.allCases == [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit])
-        #expect(SetupFeature.allCases.allSatisfy { $0.checkVersion == 1 })
+        #expect(SetupFeature.allCases.allSatisfy { $0.checkVersion >= 1 })
         #expect(SetupFeature.noLimitFormApproved == false)
     }
 

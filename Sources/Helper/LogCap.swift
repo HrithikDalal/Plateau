@@ -34,3 +34,36 @@ enum LogCap {
         lseek(fd, 0, SEEK_END)
     }
 }
+
+/// The helper's one log writer. The daemon logs from several queues (requests, the watchdog, a check's
+/// thread, the controller), and a trim rewrites the file: each line and each trim goes through one
+/// lock, so a line is never written into the middle of a trim, and the line count is counted safely.
+final class HelperLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines = 0
+    private let fd: Int32
+    private let limit: Int, keep: Int, checkEvery: Int
+
+    init(fd: Int32 = STDERR_FILENO, limit: Int = LogCap.limit, keep: Int = LogCap.keep, checkEvery: Int = LogCap.checkEvery) {
+        self.fd = fd
+        self.limit = limit
+        self.keep = keep
+        self.checkEvery = checkEvery
+    }
+
+    /// Writes one line, with the helper's prefix. The size is checked every `checkEvery` lines.
+    func line(_ s: String) {
+        let bytes = Array("[plateau-helper] \(s)\n".utf8)
+        lock.lock()
+        defer { lock.unlock() }
+        lines &+= 1
+        if lines % checkEvery == 1 { LogCap.trim(fd, limit: limit, keep: keep) }
+        var sent = 0
+        while sent < bytes.count {
+            let n = bytes[sent...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { return }
+            sent += n
+        }
+    }
+}

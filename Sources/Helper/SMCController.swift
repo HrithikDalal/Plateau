@@ -76,6 +76,43 @@ enum FileTrust {
         guard let data = try? handle.readToEnd() else { return .notAFile("unreadable") }
         return .file(data: data, ownerUID: st.st_uid, mode: UInt16(st.st_mode & 0o7777))
     }
+
+    /// Writes `data` to a private temporary file beside `path` (created new, never through a symbolic
+    /// link, mode 644 set on the open file, and root:wheel when `ownedByRoot`), syncs it to disk, and
+    /// renames it over `path`. So nothing in the folder can redirect the write, and a crash or a power
+    /// cut leaves the old file or the new one, never a part of one. Used for every file the helper
+    /// keeps: the policy, the check records and the rollback record.
+    static func writeAtomically(_ data: Data, to path: String, ownedByRoot: Bool) throws {
+        let tmp = path + ".tmp-\(getpid())-\(UUID().uuidString)"
+        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw FileWriteError(path: path, step: .create, errno: errno) }
+        var failed: (FileWriteError.Step, Int32)?
+        if fchmod(fd, 0o644) != 0 || (ownedByRoot && fchown(fd, 0, 0) != 0) {
+            failed = (.ownership, errno)
+        } else {
+            let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+            if written != data.count { failed = (.write, written < 0 ? errno : EIO) }
+            else if fsync(fd) != 0 { failed = (.write, errno) }
+        }
+        close(fd)
+        if failed == nil, rename(tmp, path) != 0 { failed = (.write, errno) }
+        if let (step, code) = failed {
+            unlink(tmp)
+            throw FileWriteError(path: path, step: step, errno: code)
+        }
+    }
+}
+
+/// Why `FileTrust.writeAtomically` wrote nothing.
+struct FileWriteError: Error, CustomStringConvertible {
+    enum Step { case create, ownership, write }
+    let path: String
+    let step: Step
+    let errno: Int32
+    var description: String {
+        let what = step == .create ? "can't create a file beside" : step == .ownership ? "can't set the owner and mode of" : "can't save"
+        return "\(what) \(path): \(String(cString: strerror(errno)))"
+    }
 }
 
 /// Loads the root-owned write policy. Anything suspicious means "no writes".
@@ -91,12 +128,9 @@ enum PolicyLoader {
             if folderMustBeRoot && !FileTrust.folderIsTrusted(path) {
                 return (.disabled, "Policy folder isn't root-owned, or others can write to it: ignored, writes disabled.")
             }
-            var (policy, note) = WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
-            // Security audit L1: and only with a pass from the current version of the feature's check.
-            let checks = SetupStore(folder: (path as NSString).deletingLastPathComponent, requireRoot: folderMustBeRoot)
-            let unchecked = policy.restrict(toChecks: { checks.passes($0, stamp: identity.stamp) })
-            if !unchecked.isEmpty { note += " No pass from the current check: \(unchecked.joined(separator: ", ")) off." }
-            return (policy, note)
+            // The file alone decides what may be written: its switches, this Mac's stamp and the
+            // version of the check that passed (security audit L1). A check's record is for showing.
+            return WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
         }
     }
 }
@@ -274,19 +308,8 @@ struct HelperStateStore {
     func save(_ s: HelperState) throws {
         try ensureDirectory()
         let data = try JSONEncoder().encode(s)
-        let tmp = path + ".tmp-\(getpid())"
-        unlink(tmp)
-        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
-        guard fd >= 0 else { throw HelperError.stateNotRecorded("can't create \(tmp): \(String(cString: strerror(errno)))") }
-        fchmod(fd, 0o644)
-        let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-        let synced = fsync(fd) == 0
-        close(fd)
-        guard written == data.count, synced, rename(tmp, path) == 0 else {
-            let e = errno
-            unlink(tmp)
-            throw HelperError.stateNotRecorded("can't save \(path): \(String(cString: strerror(e)))")
-        }
+        do { try FileTrust.writeAtomically(data, to: path, ownedByRoot: false) }
+        catch { throw HelperError.stateNotRecorded("\(error)") }
     }
 
     private func ensureDirectory() throws {

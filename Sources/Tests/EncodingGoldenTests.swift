@@ -52,6 +52,8 @@ struct EncodingGoldenTests {
             ("EnergyModeRules", canon(EnergyModeRules())),
             ("WritePolicy.powerMode", canon(WritePolicy(powerMode: true, verifiedOn: ["powerMode": "Mac16,7 macOS 26C62"]))),
             ("WritePolicy.powerMetrics", canon(WritePolicy(powerMetrics: true, verifiedOn: ["powerMetrics": "Mac16,7 macOS 26C62"]))),
+            ("WritePolicy.checkVersions", canon(WritePolicy(powerMode: true, verifiedOn: ["powerMode": "Mac16,7 macOS 26C62"],
+                                                            checkVersions: ["powerMode": 2]))),
         ]
     }
 
@@ -79,6 +81,8 @@ struct EncodingGoldenTests {
         "EnergyModeRules": #"{"enabled":false,"maxBatteryTemperatureC":40,"minimumChargerWatts":90}"#,
         "WritePolicy.powerMode": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
         "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
+        // The version of the check that passed, written only for switches a check turned on.
+        "WritePolicy.checkVersions": #"{"adapterControl":false,"chargeInhibit":false,"checkVersions":{"powerMode":2},"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
     ]
 
     @Test func eachTypeEncodesExactlyAsFrozen() {

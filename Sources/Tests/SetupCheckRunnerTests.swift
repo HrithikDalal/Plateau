@@ -27,6 +27,19 @@ final class SetupRig {
         }
     }
 
+    /// As after an earlier pass: the policy switch on, with the version of the check that passed, and
+    /// the passing record. `checkVersion` 1 writes no version, as files from before the key have none.
+    func passedEarlier(_ f: SetupFeature, checkVersion: Int? = nil) throws {
+        try store.enable(f, evidence: "checked", stamp: setupIdentity.stamp)
+        let version = checkVersion ?? f.checkVersion
+        if version != f.checkVersion, var p = policyOnDisk {
+            p.checkVersions[f.rawValue] = version == 1 ? nil : version
+            try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: store.policyPath))
+        }
+        try store.save(CheckRecord(feature: f, result: .passed, stamp: setupIdentity.stamp, checkVersion: version,
+                                   helperSource: "test", finishedAt: now))
+    }
+
     func passing(_ f: SetupFeature, evidence: String = "checked") { checks[f] = { _, log in log("ran"); return .passed(evidence: evidence) } }
 
     var policyOnDisk: WritePolicy? {
@@ -145,6 +158,22 @@ struct SetupCheckRunnerTests {
         rig.checks[.adapterControl] = { _, _ in .refused("plug in the charger first") }
         #expect(rig.runner.run(.adapterControl) == nil)
         #expect(rig.policyOnDisk?.adapterControl == true)
+    }
+
+    /// A refusal or a stop leaves a record that isn't a pass. The feature must stay on for the helper
+    /// too, not only in the file: what the helper may write is decided by the policy file alone.
+    @Test func aRefusedOrStoppedRunLeavesAWorkingFeatureWorking() throws {
+        for outcome in [SetupCheckOutcome.refused("plug in the charger first"), .stopped("stopped from Plateau")] {
+            let rig = SetupRig(consent: [.adapterControl])
+            try rig.passedEarlier(.adapterControl)
+            rig.checks[.adapterControl] = { _, _ in outcome }
+            let svc = rig.service()
+            _ = svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0)
+            #expect(rig.store.record(.adapterControl)?.result != .passed, "the run was recorded")
+            let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)),
+                                now: setupT0.addingTimeInterval(5))
+            #expect(r.policy?.adapterControl == true && r.applied?.adapterEnabled == false, "\(outcome)")
+        }
     }
 
     @Test func onceAnHour() {
@@ -371,7 +400,7 @@ struct SetupCheckSafetyTests {
     /// very next request must already act under that, not under the policy from before.
     @Test func aFailedCheckSwitchesTheFeatureOffBeforeTheNextRequestActs() throws {
         let rig = SetupRig(consent: [.adapterControl])
-        try rig.store.enable(.adapterControl, evidence: "checked", stamp: setupIdentity.stamp)
+        try rig.passedEarlier(.adapterControl)
         rig.deferStart = true
         rig.checks[.adapterControl] = { _, _ in .failed("the charger kept charging") }
         let svc = rig.service()
@@ -384,6 +413,39 @@ struct SetupCheckSafetyTests {
                             now: setupT0.addingTimeInterval(5))
         #expect(r.applied?.adapterEnabled == true, "the charger stays on")
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    /// Security audit L1, end to end: the check passes on its own thread (policy written, then the
+    /// record); the very next request must already find the feature on.
+    @Test func theFirstRequestAfterAPassFindsTheFeatureOn() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.deferStart = true
+        rig.passing(.adapterControl)
+        let svc = rig.service()
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        rig.pending.removeFirst()()                     // the check runs and passes on its own thread
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)), now: setupT0.addingTimeInterval(5))
+        #expect(r.ok && r.policy?.adapterControl == true && r.applied?.adapterEnabled == false, "\(r.error ?? "")")
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    /// The update that ships this, end to end: the policy on disk has Energy Mode on from version 1 of
+    /// its check, which is at 2 now. The helper loads it off and says why; the check runs again and
+    /// passes; the next request finds it on, with the new version in the file.
+    @Test func afterACheckChangesItsFeatureIsOffUntilTheNewCheckPasses() throws {
+        let rig = SetupRig(consent: [.powerMode])
+        try rig.passedEarlier(.powerMode, checkVersion: 1)
+        #expect(rig.policyOnDisk?.powerMode == true && rig.policyOnDisk?.checkVersions.isEmpty == true)
+        rig.passing(.powerMode)
+        let svc = rig.service()
+        rig.controller?.reloadPolicy()
+        let before = svc.process(HelperRequest(command: .status), now: setupT0)
+        #expect(before.policy?.powerMode == false)
+        #expect(before.policyNote?.contains("disabled until the new check passes: powerMode") == true, "\(before.policyNote ?? "")")
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .powerMode), now: setupT0).ok)
+        let after = svc.process(HelperRequest(command: .status), now: setupT0.addingTimeInterval(5))
+        #expect(after.policy?.powerMode == true)
+        #expect(rig.policyOnDisk?.checkVersions["powerMode"] == SetupFeature.powerMode.checkVersion)
     }
 
     @Test func terminateWaitsForTheRestore() throws {

@@ -82,4 +82,14 @@ done
 grep -qF 'com.plateau.helper\" --reset' "$SRC/uninstall-helper.sh" || fail "uninstall-helper.sh names the helper beside it" ""
 (( PASSED++ ))
 
+# Security audit H1: the lock files moved into locks/. An update removes the two under their old
+# names (the old helper is stopped by then), after the folder's owner and mode are set.
+grep -qF 'rm -f -- "$SUPPORT/helper-state.json.lock" "$SUPPORT/helper-running.lock"' "$SRC/install-helper.sh" \
+  || fail "install-helper.sh removes the lock files under their old names" ""
+(( PASSED++ ))
+(( $(grep -nF 'chown root:wheel "$SUPPORT"' "$SRC/install-helper.sh" | head -1 | cut -d: -f1) \
+   < $(grep -nF 'rm -f -- "$SUPPORT/helper-state.json.lock"' "$SRC/install-helper.sh" | head -1 | cut -d: -f1) )) 2>/dev/null \
+  || fail "install-helper.sh removes them only after the folder is root's" ""
+(( PASSED++ ))
+
 print "admin script: $PASSED cases passed"

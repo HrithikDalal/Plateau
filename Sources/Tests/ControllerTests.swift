@@ -197,7 +197,7 @@ struct HeatTests {
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         let hot = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true)
         #expect(!hot.adapterEnabled && !hot.allowCharging && hot.mode == .heatPaused)
-        #expect(hot.reason == "Battery at 36.0 °C is above 35 °C: running from the battery until it cools")
+        #expect(hot.reason == "Battery at 36.0 °C is above 35 °C: running from the battery for 5 minutes")
         // With the charger off the battery reads as discharging: the pause holds for its window.
         #expect(!c.step(snap(59, plugged: false, temp: 34, amps: -2000), settings: s, now: t0 + 120,
                         chargerHeldOff: true, heatByCharger: true).adapterEnabled)

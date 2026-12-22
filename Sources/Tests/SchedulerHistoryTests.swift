@@ -122,7 +122,7 @@ struct FeatureMatrixTests {
         let on = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy, macOSLimit: 80)
         #expect(state(on, "Charge limit") == .works && state(on, "Top Up") == .works)
         #expect(state(on, "Sailing mode") == .byMacOS && state(on, "Heat protection") == .works)
-        #expect(on.first { $0.name == "Heat protection" }?.detail.contains("not yet tried on this Mac") == true)
+        #expect(on.first { $0.name == "Heat protection" }?.detail.contains("hasn't had a live trial yet") == true)
         let noCharger = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
                                                policy: WritePolicy(macOSChargeLimit: true), macOSLimit: 80)
         #expect(state(noCharger, "Heat protection") == .writeDisabled, "it needs the charger switch's check")

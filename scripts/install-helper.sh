@@ -157,6 +157,9 @@ xattr -c "$DEST"
 install -o root -g wheel -m 644 "$STAGE/plist" "$PLIST"
 install -d -o root -g wheel -m 755 "$SUPPORT"
 chown root:wheel "$SUPPORT"; chmod 755 "$SUPPORT"   # also when it already existed (e.g. from a check)
+# The helper's lock files live in $SUPPORT/locks now, a folder only root can enter (the helper makes
+# it). The helper from before is stopped by this point, so the two under their old names can go.
+rm -f -- "$SUPPORT/helper-state.json.lock" "$SUPPORT/helper-running.lock"
 if (( CONSENT )); then
   TMP_CONSENT=$(mktemp "$SUPPORT/.setup-consent.XXXXXX")
   print -r -- "{\"features\":[\"${(j:",":)CONSENT_FEATURES}\"]}" > "$TMP_CONSENT"

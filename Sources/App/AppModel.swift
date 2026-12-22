@@ -1557,11 +1557,14 @@ final class AppModel {
             return
         }
         // Low Power Mode is Energy Mode's Low Power. Off means Automatic, but only over Low Power: a
-        // source macOS reads as High Power (or Automatic) already has Low Power off, and stays as it is.
-        // Without a reading, macOS's live Low Power flag answers for the source in use.
-        let lowNow: Bool? = energyModeReading?.mode(for: source).map { $0 == .low }
-            ?? (source == inUse ? snapshot?.lowPowerMode : nil)
-        if !on, lowNow == false {
+        // source that already has it off (High Power, say) stays as it is. Two signals say whether it's
+        // on: macOS's live flag, for the source in use, and the Energy Mode reading, up to a minute old.
+        // Either one saying "on" is enough to send; nothing is sent only when the reading says it's off
+        // and the flag doesn't disagree, or with no reading when the flag says off.
+        let flagLow: Bool? = source == inUse ? snapshot?.lowPowerMode : nil
+        let readingLow: Bool? = energyModeReading?.mode(for: source).map { $0 == .low }
+        let alreadyOff = flagLow != true && (readingLow == false || (readingLow == nil && flagLow == false))
+        if !on, alreadyOff {
             completion?(nil)
             return
         }

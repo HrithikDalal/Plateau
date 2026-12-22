@@ -54,6 +54,8 @@ final class HelperDaemon {
                 Thread.sleep(forTimeInterval: 30)
             }
         }
+        // The controller's own lines go through the same writer, so they count towards the size check.
+        controller?.logSink = { [helperLog] in helperLog.line($0) }
         service = HelperService(controller: controller, now: MonotonicClock.now(),
                                 log: { [weak self] in self?.log($0) },
                                 pause: { Thread.sleep(forTimeInterval: $0) },
@@ -86,13 +88,9 @@ final class HelperDaemon {
         dispatchMain()
     }
 
-    private var linesLogged = 0
-    private func log(_ s: String) {
-        // Called from the daemon's queues; the count only spaces out the size checks.
-        linesLogged &+= 1
-        if linesLogged % LogCap.checkEvery == 1 { fflush(stderr); LogCap.trim(STDERR_FILENO) }
-        fputs("[plateau-helper] \(s)\n", stderr)
-    }
+    /// One writer for every line the daemon logs, from whichever queue (`HelperLog`).
+    private let helperLog = HelperLog()
+    private func log(_ s: String) { helperLog.line(s) }
 
     /// Every request is decided on `queue`. An Energy Mode change is checked there, but `pmset` runs
     /// off it, so the watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it.

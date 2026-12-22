@@ -43,8 +43,11 @@ struct OlderVersionsTests {
          "verifiedOn":{"adapterControl":"Mac16,7 macOS 26C62","macOSChargeLimit":"Mac16,7 macOS 26C62","powerMode":"Mac16,7 macOS 26C62","lowPowerMode":"Mac16,7 macOS 26C62"}}
         """#
         let id = MachineIdentity(model: "Mac16,7", osBuild: "26C62")
-        let (p, _) = WritePolicy.load(data: Data(json.utf8), ownerUID: 0, mode: 0o644, identity: id)
-        #expect(p.adapterControl && p.macOSChargeLimit && p.powerMode && !p.chargeInhibit)
+        let (p, note) = WritePolicy.load(data: Data(json.utf8), ownerUID: 0, mode: 0o644, identity: id)
+        #expect(p.adapterControl && p.macOSChargeLimit && !p.chargeInhibit)
+        // Energy Mode's check is at version 2 (it always tries Low Power now), and this file's pass is
+        // from version 1: off until the new check passes, which the app asks for by itself.
+        #expect(!p.powerMode && note.contains("powerMode"))
         let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any]
         #expect(written?["lowPowerMode"] == nil, "the switch isn't written back")
         #expect(written?["adapterControl"] as? Bool == true)

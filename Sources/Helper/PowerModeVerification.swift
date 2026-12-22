@@ -1,10 +1,15 @@
 import Foundation
 
-/// The setup check for Energy Mode: on each source in turn (charger, then battery) it sets a mode other
-/// than the current one with `pmset -c`/`-b` (never `-a`), reads it back, and then puts every source it
-/// touched back as it found it. PASS needs every change read back and the final reading equal to the
-/// first. A source whose change fails or doesn't read back ends the check; what was already changed is
-/// still put back.
+/// The setup check for Energy Mode: on each source in turn (charger, then battery) it sets Low Power with
+/// `pmset -c`/`-b` (never `-a`), or Automatic on a source already in Low Power, reads it back, and then
+/// puts every source it touched back as it found it. PASS needs every change read back and the final
+/// reading equal to the first. A source whose change fails or doesn't read back ends the check; what
+/// was already changed is still put back.
+///
+/// Version 2 (`SetupFeature.checkVersion`): Low Power Mode is switched as Energy Mode's Low Power, so
+/// the check always writes Low Power (version 1 set "a mode other than the current one", which was Low
+/// Power only when a source happened to be on Automatic). It also notes whether macOS's own Low Power
+/// flag (`lowpowermode`) followed. That is evidence in the result, not a condition for passing.
 struct PowerModeVerification {
     /// Energy Mode on both sources, parsed. nil: unreadable.
     var read: () -> EnergyModeReading?
@@ -20,9 +25,12 @@ struct PowerModeVerification {
             return (false, "Energy Mode couldn't be read for both sources")
         }
         var touched: [(PowerSourceScope, EnergyMode)] = []
+        var tried: [String] = []
+        /// What macOS's own Low Power flag read on each source while that source was set to Low Power.
+        var flags: [Bool?] = []
         var failure: String?
         for (scope, current) in [(PowerSourceScope.charger, charger), (.battery, battery)] {
-            guard let other = EnergyMode.allCases.first(where: { $0 != current }) else { continue }
+            let other: EnergyMode = current == .low ? .automatic : .low
             touched.append((scope, current))
             do {
                 let status = try set(other, scope)
@@ -31,11 +39,14 @@ struct PowerModeVerification {
                 failure = "setting \(other.title) on the \(scope.rawValue) failed: \(error)"
                 break
             }
-            let got = read()?.mode(for: scope)
+            let after = read()
+            let got = after?.mode(for: scope)
             guard got == other else {
                 failure = "the \(scope.rawValue) read back \(got?.title ?? "nothing"), not \(other.title)"
                 break
             }
+            tried.append("\(other.title) on the \(scope.rawValue)")
+            if other == .low { flags.append(after?.lowPowerFlag(for: scope)) }
         }
         // Put back every source touched, the last one first, whatever happened above.
         var notRestored: [String] = []
@@ -49,7 +60,19 @@ struct PowerModeVerification {
             return (false, (failure.map { $0 + "; " } ?? "") + "Energy Mode wasn't put back as found\(why)")
         }
         if let failure { return (false, failure + "; put back as found") }
-        return (true, "set a different mode on the charger and on the battery, read each back, and put both back (\(charger.title) / \(battery.title))")
+        let what = tried == ["Low Power on the charger", "Low Power on the battery"]
+            ? "Low Power on the charger and on the battery" : tried.joined(separator: " and ")
+        return (true, "set \(what), read each back, and put both back (\(charger.title) / \(battery.title)); "
+                + Self.flagWords(flags))
+    }
+
+    /// What the Low Power flag did while a source was set to Low Power, in the result's words.
+    static func flagWords(_ flags: [Bool?]) -> String {
+        let flag = "macOS's own Low Power flag"
+        if flags.isEmpty { return "\(flag) wasn't looked at (no source was set to Low Power)" }
+        if flags.allSatisfy({ $0 == true }) { return "\(flag) followed" }
+        if flags.allSatisfy({ $0 == nil }) { return "\(flag) wasn't reported" }
+        return "\(flag) didn't follow"
     }
 }
 

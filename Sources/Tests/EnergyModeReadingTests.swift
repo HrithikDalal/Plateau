@@ -26,6 +26,17 @@ struct EnergyModeReadingTests {
         #expect(r.battery == nil)
     }
 
+    /// macOS's own Low Power flag per source (`lowpowermode`), read beside the mode: the Energy Mode
+    /// check notes whether it follows `powermode 1`.
+    @Test func theLowPowerFlagIsReadPerSource() {
+        let r = EnergyModeReading.parse(customTwoSources)
+        #expect(r.batteryLowPowerFlag == false && r.chargerLowPowerFlag == false)
+        let on = EnergyModeReading.parse("Battery Power:\n lowpowermode 1\n powermode 1\nAC Power:\n powermode 2\n")
+        #expect(on.batteryLowPowerFlag == true && on.battery == .low)
+        #expect(on.chargerLowPowerFlag == nil && on.charger == .high)
+        #expect(on.lowPowerFlag(for: .battery) == true)
+    }
+
     @Test func aMissingSectionOrAnUnknownNumberIsNil() {
         let r = EnergyModeReading.parse("AC Power:\n powermode 7\n")
         #expect(r.charger == nil)
@@ -86,6 +97,40 @@ struct EnergyModeShownTests {
         await drainMain()
         #expect(reads == 2, "read again straight after the change")
         #expect(model.energyModeShown.value == "Low Power")
+    }
+
+    /// Low Power switched on in System Settings a moment ago: the reading (up to a minute old) still says
+    /// Automatic, but macOS's live flag says on. Turning it off must still be sent.
+    @Test func turningLowPowerOffTrustsTheLiveFlagOverAnOldReading() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac) { EnergyModeReading(battery: .automatic, charger: .automatic) }
+        mac.run(5, model: model)
+        mac.energyMode[.charger] = .low
+        mac.run(5, model: model)
+        model.setLowPowerMode(false)
+        await drainMain()
+        #expect(mac.energyModeCalls.last == EnergyModeChange(.automatic, .charger))
+    }
+
+    /// The other way round: the reading says Low Power and the flag says off. Still sent: leaving Low
+    /// Power on when asked to turn it off is the worse mistake.
+    @Test func turningLowPowerOffTrustsAReadingOfLowPowerToo() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac) { EnergyModeReading(battery: .automatic, charger: .low) }
+        mac.run(5, model: model)
+        model.setLowPowerMode(false)
+        await drainMain()
+        #expect(mac.energyModeCalls.last == EnergyModeChange(.automatic, .charger))
+    }
+
+    /// Both say it's off (High Power on the charger): nothing is sent, so High Power stays.
+    @Test func turningLowPowerOffLeavesHighPowerAlone() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = start(mac) { EnergyModeReading(battery: .automatic, charger: .high) }
+        mac.run(5, model: model)
+        model.setLowPowerMode(false)
+        await drainMain()
+        #expect(mac.energyModeCalls.isEmpty)
     }
 
     @Test func theLiveLowPowerFlagWinsOverAnOldReading() {

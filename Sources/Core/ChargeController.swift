@@ -198,7 +198,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
                     // Heat wins over macOS charging past its limit, and over the limit's own words.
                     return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: false,
                                          mode: .heatPaused,
-                                         reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery until it cools")
+                                         reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery for \(Int(heat.window / 60)) minutes")
                 }
                 // At the floor (or unplugged): the charger stays on for a window.
                 heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))

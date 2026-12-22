@@ -22,17 +22,44 @@ struct SetupStoreTests {
         try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: policyPath))
     }
 
-    /// Security audit L1: a mechanism counts only with a pass from the current version of its check on
-    /// this Mac and build. Today's records (version 1) keep counting, so no live check has to run again.
-    @Test func aMechanismCountsOnlyWithAPassFromTheCurrentCheck() throws {
-        try store.save(CheckRecord(feature: .adapterControl, result: .passed, stamp: stamp, checkVersion: 1,
-                                   helperSource: "x", finishedAt: Date()))
-        try store.save(CheckRecord(feature: .powerMode, result: .passed, stamp: stamp, checkVersion: 0,
-                                   helperSource: "x", finishedAt: Date()))
-        var p = WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)
-        let off = p.restrict(toChecks: { store.passes($0, stamp: stamp) })
-        #expect(Set(off) == ["macOSChargeLimit", "powerMode"])
-        #expect(p.adapterControl && !p.macOSChargeLimit && !p.powerMode)
+    /// Security audit L1: a switch counts only when the version of the check that passed, kept beside it
+    /// in the policy file, is that check's current version.
+    @Test func aPassRecordsTheChecksVersionInThePolicy() throws {
+        try store.enable(.powerMode, evidence: "checked", stamp: stamp)
+        try store.enable(.adapterControl, evidence: "checked", stamp: stamp)
+        #expect(try policy().checkVersions == ["powerMode": SetupFeature.powerMode.checkVersion,
+                                               "adapterControl": SetupFeature.adapterControl.checkVersion])
+        let (loaded, note) = WritePolicy.load(data: try Data(contentsOf: URL(fileURLWithPath: policyPath)), ownerUID: 0, mode: 0o644,
+                                              identity: MachineIdentity(model: "Mac16,7", osBuild: "26C62"))
+        #expect(loaded.powerMode && loaded.adapterControl, "\(note)")
+    }
+
+    /// The files from before the key existed were all written by version 1 of each check, so a missing
+    /// entry means 1: what passed version 1 keeps counting while its check is still at 1.
+    @Test func aSwitchFromAnotherVersionOfItsCheckIsLoadedOff() throws {
+        let stamp = self.stamp
+        func load(_ versions: [String: Int]) throws -> (WritePolicy, String) {
+            var p = WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true,
+                                verifiedOn: ["adapterControl": stamp, "macOSChargeLimit": stamp, "powerMode": stamp])
+            p.checkVersions = versions
+            return WritePolicy.load(data: try JSONEncoder().encode(p), ownerUID: 0, mode: 0o644,
+                                    identity: MachineIdentity(model: "Mac16,7", osBuild: "26C62"))
+        }
+        let (old, note) = try load([:])                 // Energy Mode's check is at 2 now
+        #expect(old.adapterControl && old.macOSChargeLimit && !old.powerMode)
+        #expect(note.contains("Its check has changed since it passed, so disabled until the new check passes: powerMode."), "\(note)")
+        #expect(try load(["powerMode": SetupFeature.powerMode.checkVersion]).0.powerMode)
+        // A version this build doesn't know (a policy kept across a downgrade) doesn't count either.
+        #expect(try !load(["powerMode": SetupFeature.powerMode.checkVersion + 1]).0.powerMode)
+        #expect(try !load(["adapterControl": 0]).0.adapterControl)
+    }
+
+    /// Switching a feature off and on again by a new pass keeps one entry, at the version that passed.
+    @Test func switchingOffKeepsTheVersionAndANewPassRewritesIt() throws {
+        try store.enable(.powerMode, evidence: "checked", stamp: stamp)
+        try store.disable(.powerMode)
+        #expect(try policy().checkVersions["powerMode"] == SetupFeature.powerMode.checkVersion)
+        #expect(try !policy().powerMode)
     }
 
     /// Kiln review (minor 3): the check's thread and the service queue both read, change and rewrite the
