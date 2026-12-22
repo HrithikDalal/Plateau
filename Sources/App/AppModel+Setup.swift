@@ -49,6 +49,22 @@ extension AppModel {
     }
 
     func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }
+
+    /// The light sheet's Start: a refusal shows in the sheet, not behind it.
+    func startLEDCheck() {
+        ledStartedAt = currentDate()
+        ledRefusal = nil
+        sendSetup(HelperRequest(command: .runCheck, setupFeature: .magsafeLED), reportRefusal: false) { [weak self] why in
+            self?.ledRefusal = why
+        }
+    }
+
+    /// What the light sheet shows now.
+    func ledSheetStep(now: Date) -> LEDSheet.Step {
+        LEDSheet.step(setup?.state(.magsafeLED)?.record, running: setupCheckRunning == .magsafeLED,
+                      awaiting: awaitingLEDAnswer(now: now), startedAt: ledStartedAt, refusal: ledRefusal,
+                      stamp: Self.machineStamp)
+    }
     func stopCheck() { sendSetup(HelperRequest(command: .stopCheck)) }
     func switchOff(_ f: SetupFeature) { sendSetup(HelperRequest(command: .switchOff, setupFeature: f)) }
     func answerLED(looked: Bool) { sendSetup(HelperRequest(command: .confirmLED, ledLooked: looked)) }
@@ -59,7 +75,8 @@ extension AppModel {
         for note in SetupNotices.news(from: old, to: new) { notifier.post(note) }
     }
 
-    private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {
+    private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true,
+                           onRefusal: (@MainActor (String) -> Void)? = nil) {
         helperSend(request) { [weak self] result in
             guard let self, case .success(let reply) = result else { return }
             if reply.ok || reply.setup != nil {
@@ -67,6 +84,7 @@ extension AppModel {
                 self.setup = reply.setup
             }
             if !reply.ok, reportRefusal, let why = reply.error { self.lastActionMessage = why }
+            if !reply.ok, let why = reply.error { onRefusal?(why) }
             // A switch-off or a pass changes the policy: the next status poll brings it in.
             if request.command != .checkStatus { self.refreshHelper(force: true) }
         }

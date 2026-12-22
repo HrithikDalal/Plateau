@@ -12,6 +12,8 @@ enum LEDSequence {
     static let colours: [(name: String, led: LEDState)] = [("green", .green), ("orange", .orange), ("off", .off)]
     static let showSeconds: TimeInterval = 4
     static let pollSeconds: TimeInterval = 0.25
+    /// The setup check's reason for a failure, shown in the app on its own (the log lines aren't).
+    static let notTaken = "The light didn't take every colour Plateau wrote, so Plateau leaves it to macOS."
 
     /// True only when every colour was written and read back and the original byte read back at the end.
     static func run(ctl: SMCController, stop: StopRequest, wait: (TimeInterval) -> Void, log: (String) -> Void) -> Bool {

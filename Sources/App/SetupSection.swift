@@ -78,7 +78,8 @@ struct LEDCheckSheet: View {
         let now = model.currentDate()
         VStack(alignment: .leading, spacing: Space.l) {
             Text("Watch the MagSafe light").font(TypeScale.title)
-            if model.awaitingLEDAnswer(now: now) {
+            switch model.ledSheetStep(now: now) {
+            case .question:
                 Text("Did it go green, orange, then off?").font(TypeScale.body)
                 Text("Plateau switches the light on only if you saw all three.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted)
@@ -88,21 +89,28 @@ struct LEDCheckSheet: View {
                     Button("Yes") { model.answerLED(looked: true); model.ledSheetShowing = false }.plateauButton(.primary)
                         .keyboardShortcut(.defaultAction)
                 }
-            } else if model.setupCheckRunning == .magsafeLED {
+            case .watching:
                 HStack(spacing: Space.s) {
                     ProgressView().controlSize(.small)
                     Text("Look at the light on the MagSafe connector now.").font(TypeScale.body)
                 }
-            } else {
+            case .finished(let words), .refused(let words):
+                Text(words).font(TypeScale.body).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.s) {
+                    Spacer(minLength: 0)
+                    Button("Close") { model.ledSheetShowing = false }.plateauButton(.primary)
+                        .keyboardShortcut(.defaultAction)
+                }
+            case .intro:
                 Text("Plateau turns the light on the MagSafe connector green, then orange, then off, and puts it back as it was. It takes a few seconds; keep your eyes on it.")
                     .font(TypeScale.body).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: Space.s) {
                     Spacer(minLength: 0)
                     Button("Cancel") { model.ledSheetShowing = false }.plateauButton(.secondary)
                         .keyboardShortcut(.cancelAction)
-                    Button("Start") { model.requestCheck(.magsafeLED) }.plateauButton(.primary)
+                    Button("Start") { model.startLEDCheck() }.plateauButton(.primary)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(model.setupCheckRunning != nil)
+                        .disabled(model.setupCheckRunning != nil || model.ledStartedAt != nil)
                 }
             }
         }

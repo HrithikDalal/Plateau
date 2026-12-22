@@ -39,6 +39,38 @@ struct SetupScreenTests {
         #expect(w(state(.powerMode, .passed), running: running) == "On, checked 22 Dec")
     }
 
+    /// Seen on this Mac on 2026-12-22: the light check failed in a few seconds and the sheet went back
+    /// to Start; a second Start was refused by the hour's gap, with the reason hidden behind the sheet.
+    @Test func lightSheetSteps() {
+        let started = dec22
+        func step(_ s: SetupFeatureState, running: Bool = false, awaiting: Bool = false,
+                  startedAt: Date? = started, refusal: String? = nil) -> LEDSheet.Step {
+            LEDSheet.step(s.record, running: running, awaiting: awaiting, startedAt: startedAt, refusal: refusal, stamp: stampNow)
+        }
+        #expect(step(state(.magsafeLED), startedAt: nil) == .intro)
+        // A result from before this Start doesn't end it.
+        #expect(step(state(.magsafeLED, .failed, detail: "old", at: dec22.addingTimeInterval(-600))) == .intro)
+        #expect(step(state(.magsafeLED), running: true) == .watching)
+        #expect(step(state(.magsafeLED, .passed, at: dec22.addingTimeInterval(8)), awaiting: true) == .question)
+        // A run that fails ends with what happened, not another Start.
+        #expect(step(state(.magsafeLED, .failed, detail: "The light didn't take orange.", at: dec22.addingTimeInterval(5)))
+                == .finished("Didn't pass: The light didn't take orange."))
+        #expect(step(state(.magsafeLED, .stopped, detail: CheckRecord.stoppedByYou, at: dec22.addingTimeInterval(3)))
+                == .finished("Stopped: you stopped it"))
+        // A refused Start says why in the sheet.
+        #expect(step(state(.magsafeLED), refusal: "This check was started less than an hour ago.")
+                == .refused("This check was started less than an hour ago."))
+        // The run's own result wins over a refusal of a second Start.
+        #expect(step(state(.magsafeLED, .failed, detail: "d", at: dec22.addingTimeInterval(5)), refusal: "r")
+                == .finished("Didn't pass: d"))
+    }
+
+    /// The app shows a failed light check's detail on its own, so it can't point at log lines.
+    @Test func lightFailureWordsStandAlone() {
+        #expect(!LEDSequence.notTaken.contains("lines"))
+        #expect(LEDSequence.notTaken == "The light didn't take every colour Plateau wrote, so Plateau leaves it to macOS.")
+    }
+
     @Test func titlesAndNotices() {
         #expect(SetupRow.title(.adapterControl) == "Charger control")
         #expect(SetupNotices.passed(.adapterControl) == "Charger control is on: it passed its check on this Mac")

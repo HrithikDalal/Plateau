@@ -167,7 +167,7 @@ final class HelperDaemon {
                 guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
                 let ok = awake("MagSafe light") { LEDSequence.run(ctl: ctl, stop: stop, wait: sleep, log: log) }
                 if ok { return .passed(evidence: "green, orange and off written and read back; original restored") }
-                return stop.reason.map { .stopped($0) } ?? .failed("Not every colour was written and read back; see the lines above.")
+                return stop.reason.map { .stopped($0) } ?? .failed(LEDSequence.notTaken)
             },
         ]
         return SetupCheckRunner(store: SetupStore(), checks: checks, stamp: MachineIdentity.current.stamp,

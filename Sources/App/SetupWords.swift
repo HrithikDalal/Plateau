@@ -65,6 +65,26 @@ enum SetupRow {
 }
 
 /// The popover's one line while a check runs.
+/// What the MagSafe light sheet shows. After Start it waits for this run's own result: a failed or
+/// stopped run ends with what happened, and a refused Start says why, both in the sheet.
+enum LEDSheet {
+    enum Step: Equatable { case intro, watching, question, finished(String), refused(String) }
+
+    static func step(_ record: CheckRecord?, running: Bool, awaiting: Bool, startedAt: Date?, refusal: String?,
+                     stamp: String = MachineIdentity.current.stamp) -> Step {
+        if awaiting { return .question }
+        if running { return .watching }
+        guard let startedAt else { return .intro }
+        // The helper's clock and the app's are the same Mac's; a second's slack covers rounding.
+        if let record, record.finishedAt >= startedAt.addingTimeInterval(-1) {
+            let s = SetupFeatureState(feature: .magsafeLED, consented: true, record: record)
+            return .finished(SetupRow.words(s, running: nil, waiting: nil, now: record.finishedAt, stamp: stamp))
+        }
+        if let refusal { return .refused(refusal) }
+        return .intro
+    }
+}
+
 enum SetupBanner {
     static func text(_ f: SetupFeature) -> String {
         let t = SetupRow.title(f)

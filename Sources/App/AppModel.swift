@@ -360,7 +360,10 @@ final class AppModel {
     var lastSetupPoll = Date.distantPast
     var setupScheduler = SetupScheduler()
     /// The MagSafe light check's sheet (`LEDCheckSheet`).
-    var ledSheetShowing = false
+    var ledSheetShowing = false { didSet { if !ledSheetShowing { ledStartedAt = nil; ledRefusal = nil } } }
+    /// When the light sheet's Start was pressed, and the helper's refusal of it, if any (`LEDSheet.step`).
+    var ledStartedAt: Date?
+    var ledRefusal: String?
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
