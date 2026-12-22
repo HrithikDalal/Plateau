@@ -24,7 +24,8 @@ struct AboutPlateauTests {
 
     @Test func aboutWindowSaysWhoMadeItAndThatNothingLeavesTheMac() {
         #expect(AboutPlateau.copyright == "Made by Kiln. MIT licence.")
-        #expect(AboutPlateau.credits.contains("Kiln"))
-        #expect(AboutPlateau.credits.contains("no network access"))
+        // The maker is named once, on the copyright line, not again in the credits.
+        #expect(AboutPlateau.credits == "Everything runs on your Mac: there's no account, no network access and no analytics.")
+        #expect(!AboutPlateau.credits.contains("Kiln"))
     }
 }

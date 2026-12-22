@@ -5,7 +5,7 @@ import AppKit
 /// docs/design-language.md: colour always means a state).
 enum AboutPlateau {
     static let copyright = "Made by Kiln. MIT licence."
-    static let credits = "Plateau is made by Kiln.\nEverything runs on your Mac: there's no account, no network access and no analytics."
+    static let credits = "Everything runs on your Mac: there's no account, no network access and no analytics."
 
     /// "Plateau 0.2.0 (3)" from the bundle's Info.plist values; parts that are missing are left out.
     static func versionLine(info: [String: Any]?) -> String {
