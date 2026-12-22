@@ -169,16 +169,16 @@ public struct ChargeSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = ChargeSettings.defaults
-        chargeLimit = (try c.decodeIfPresent(Int.self, forKey: .chargeLimit) ?? d.chargeLimit).clamped(to: Self.limitRange)
-        sailingEnabled = try c.decodeIfPresent(Bool.self, forKey: .sailingEnabled) ?? d.sailingEnabled
-        sailingRange = (try c.decodeIfPresent(Int.self, forKey: .sailingRange) ?? d.sailingRange).clamped(to: Self.sailingRangeBounds)
-        automaticDischarge = try c.decodeIfPresent(Bool.self, forKey: .automaticDischarge) ?? d.automaticDischarge
-        heatProtectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .heatProtectionEnabled) ?? d.heatProtectionEnabled
-        maxTemperatureC = (try c.decodeIfPresent(Double.self, forKey: .maxTemperatureC) ?? d.maxTemperatureC).clamped(to: Self.temperatureBounds)
-        stopChargingWhenSleeping = try c.decodeIfPresent(Bool.self, forKey: .stopChargingWhenSleeping) ?? d.stopChargingWhenSleeping
-        keepLimitWhenAppClosed = try c.decodeIfPresent(Bool.self, forKey: .keepLimitWhenAppClosed) ?? d.keepLimitWhenAppClosed
-        preventSleepUntilLimit = try c.decodeIfPresent(Bool.self, forKey: .preventSleepUntilLimit) ?? d.preventSleepUntilLimit
-        calibrationLowPercent = (try c.decodeIfPresent(Int.self, forKey: .calibrationLowPercent) ?? d.calibrationLowPercent)
+        chargeLimit = ((try? c.decodeIfPresent(Int.self, forKey: .chargeLimit)) ?? d.chargeLimit).clamped(to: Self.limitRange)
+        sailingEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sailingEnabled)) ?? d.sailingEnabled
+        sailingRange = ((try? c.decodeIfPresent(Int.self, forKey: .sailingRange)) ?? d.sailingRange).clamped(to: Self.sailingRangeBounds)
+        automaticDischarge = (try? c.decodeIfPresent(Bool.self, forKey: .automaticDischarge)) ?? d.automaticDischarge
+        heatProtectionEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .heatProtectionEnabled)) ?? d.heatProtectionEnabled
+        maxTemperatureC = ((try? c.decodeIfPresent(Double.self, forKey: .maxTemperatureC)) ?? d.maxTemperatureC).clamped(to: Self.temperatureBounds)
+        stopChargingWhenSleeping = (try? c.decodeIfPresent(Bool.self, forKey: .stopChargingWhenSleeping)) ?? d.stopChargingWhenSleeping
+        keepLimitWhenAppClosed = (try? c.decodeIfPresent(Bool.self, forKey: .keepLimitWhenAppClosed)) ?? d.keepLimitWhenAppClosed
+        preventSleepUntilLimit = (try? c.decodeIfPresent(Bool.self, forKey: .preventSleepUntilLimit)) ?? d.preventSleepUntilLimit
+        calibrationLowPercent = ((try? c.decodeIfPresent(Int.self, forKey: .calibrationLowPercent)) ?? d.calibrationLowPercent)
             .clamped(to: ChargeController.minimumDischargeTarget...50)
     }
 

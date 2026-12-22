@@ -126,7 +126,9 @@ struct MacOSFullChargeAppTests {
         #expect(!model.notices.contains { $0.contains("past its 80% Charge Limit") })
     }
 
-    @Test func automaticDischargeDoesntUndoIt() {
+    /// Automatic discharge waits while macOS charges past its limit, then goes ahead once the battery is
+    /// full and no longer charging (on purpose: a full charge every few weeks isn't meant to be kept).
+    @Test func automaticDischargeWaitsOnlyWhileMacOSCharges() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs, policy: WritePolicy(adapterControl: true))
         model.settings.automaticDischarge = true

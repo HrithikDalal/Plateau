@@ -56,12 +56,15 @@ public struct CalibrationRun: Codable, Equatable, Sendable {
         }
 
         let label = "Calibration step \(phase.rawValue + 1) of 4, \(phase.title.prefix(1).lowercased() + phase.title.dropFirst())"
+        // Awake only while it can make progress: plugged in (a discharge step counts as plugged in while
+        // the charger is held off) and not stalled.
+        let awake = s.isPluggedIn && !isStalled(now: now)
         switch phase {
         case .chargeToFull, .rechargeToFull:
-            return ControlOutput(allowCharging: true, adapterEnabled: true, preventSleep: true,
+            return ControlOutput(allowCharging: true, adapterEnabled: true, preventSleep: awake,
                                  mode: .calibrating, reason: s.isPluggedIn ? label : "\(label): plug in to continue")
         case .dischargeToLow, .returnToLimit:
-            return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: true,
+            return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: awake,
                                  mode: .calibrating, reason: label)
         case .done:
             return ControlOutput(allowCharging: false, adapterEnabled: true, mode: .holding, reason: "Calibration complete")

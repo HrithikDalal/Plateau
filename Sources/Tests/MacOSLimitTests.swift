@@ -1266,6 +1266,40 @@ struct MacOSLimitLiftTests {
         #expect(prefs.values.limit == 80)
     }
 
+    /// Quitting during Top up puts macOS's limit back at once, not only at the next launch.
+    @Test func quittingDuringTopUpPutsTheLimitBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        model.toggleTopUp()
+        mac.run(10, model: model)
+        #expect(prefs.values.limit == 100)
+        model.shutdown()
+        #expect(prefs.values.limit == 80)
+        #expect(model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    /// battlimit can list a second active entry below 100% (Optimized Charging, say) while the
+    /// preferences still hold Plateau's 100%: the helper, which knows what it wrote, decides.
+    @Test func aSecondEntryInBattlimitDoesntStopThePutBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = {
+            prefs.values.limit == 100
+                ? SystemChargeLimit(.limits([.init(soc: 100, reason: "manualChargeLimit", terminated: false, drain: true),
+                                             .init(soc: 80, reason: "other", terminated: false, drain: true)]))
+                : prefs.limitReading
+        }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.toggleTopUp()
+        mac.run(60, model: model)
+        model.toggleTopUp()
+        mac.run(60, model: model)
+        #expect(prefs.values.limit == 80)
+        #expect(model.controller.macOSLimitLiftedFrom == nil)
+    }
+
     @Test func aLimitChangedElsewhereWhileLiftedIsLeftThere() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)

@@ -44,18 +44,18 @@ public struct ChargeController: Codable, Equatable, Sendable {
     public static let minimumDischargeTarget = 10
     /// Heat protection on the charger switch never runs the battery down to this or below.
     public static let heatChargerFloor = 20
+    /// A new heat pause on the charger switch needs at least this charge, so the floor has a margin.
+    public static let heatChargerStart = 25
     /// At least this many mA into the battery counts as a real charge for heat protection on the charger.
     public static let heatChargingMA = 100
 
     public enum CommandError: Error, Equatable, CustomStringConvertible {
         case dischargeTargetNotBelowCurrent
         case dischargeTargetTooLow
-        case notPluggedIn
         public var description: String {
             switch self {
             case .dischargeTargetNotBelowCurrent: return "Discharge target must be below the current charge."
             case .dischargeTargetTooLow: return "Discharge target must be at least \(ChargeController.minimumDischargeTarget)%."
-            case .notPluggedIn: return "Plug in the charger first."
             }
         }
     }
@@ -184,11 +184,14 @@ public struct ChargeController: Codable, Equatable, Sendable {
             reason = "Charging paused for sleep"
         }
         // On the charger switch a pause starts only on a real charge (under macOS's limit the battery can
-        // sit not charging) and above the floor; once started, its window holds while the battery drains.
-        let heatMayStart = !heatByCharger || heat.pausedUntil != nil
-            || (s.percent > Self.heatChargerFloor && (s.isCharging || s.amperageMA >= Self.heatChargingMA))
-        if allow && heatMayStart && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
-                                                     enabled: settings.heatProtectionEnabled, now: now) {
+        // sit not charging) and from `heatChargerStart`; once started, it holds for its window, then the
+        // charger comes back for a window. It also acts above the limit, where macOS charges to full.
+        if heatByCharger { heat.endPauseIfOver(now: now) }
+        let heatMayStart = !heatByCharger || heat.isPaused(at: now)
+            || (s.percent >= Self.heatChargerStart && (s.isCharging || s.amperageMA >= Self.heatChargingMA))
+        if (allow || heatByCharger) && heatMayStart
+            && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
+                                enabled: settings.heatProtectionEnabled, now: now, extendWhileHot: !heatByCharger) {
             let t = s.temperatureC.map { String(format: "%.1f", $0) } ?? "?"
             if heatByCharger {
                 if s.isPluggedIn && s.percent > Self.heatChargerFloor {
@@ -197,7 +200,8 @@ public struct ChargeController: Codable, Equatable, Sendable {
                                          mode: .heatPaused,
                                          reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery until it cools")
                 }
-                heat.phase = .idle      // at the floor: the charger stays on
+                // At the floor (or unplugged): the charger stays on for a window.
+                heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))
             } else {
                 allow = false
                 mode = .heatPaused

@@ -27,15 +27,14 @@ struct SetupStoreTests {
     @Test func changesFromSeveralThreadsAllLand() throws {
         let features: [SetupFeature] = [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit]
         let folder = self.folder, stamp = self.stamp
-        let failures = Counter()
-        let lock = NSLock()
+        let failures = LockedCount()
         DispatchQueue.concurrentPerform(iterations: 200) { i in
             // A store each, as the runner and the service may hold their own.
             let store = SetupStore(folder: folder, requireRoot: false)
             do { try store.enable(features[i % 4], evidence: "run \(i)", stamp: stamp) }
-            catch { lock.lock(); failures.n += 1; lock.unlock() }
+            catch { failures.add() }
         }
-        #expect(failures.n == 0)
+        #expect(failures.value == 0)
         let p = try policy()
         #expect(p.powerMetrics && p.powerMode && p.adapterControl && p.macOSChargeLimit)
     }
@@ -117,4 +116,12 @@ struct SetupStoreTests {
         #expect(s.state(.adapterControl)?.consented == true)
         #expect(s.state(.powerMetrics)?.consented == false)
     }
+}
+
+/// A count several threads can add to.
+final class LockedCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func add() { lock.lock(); n += 1; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
 }

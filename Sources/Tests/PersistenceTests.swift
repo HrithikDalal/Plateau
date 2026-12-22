@@ -26,6 +26,18 @@ struct PersistenceTests {
         #expect(try decode("{}") == ChargeSettings.defaults)
     }
 
+    /// One field of the wrong type (a hand edit, a future version) costs that field, not every setting.
+    @Test func aWronglyTypedFieldKeepsTheRest() throws {
+        let s = try decode(#"{"chargeLimit": "eighty", "automaticDischarge": true, "maxTemperatureC": 38}"#)
+        #expect(s.chargeLimit == ChargeSettings.defaults.chargeLimit)
+        #expect(s.automaticDischarge && s.maxTemperatureC == 38)
+    }
+
+    /// A saved weekly task with a day outside 1–7 (a hand edit) doesn't crash the schedule's title.
+    @Test func aWeekdayOutOfRangeDoesntCrash() {
+        #expect(RepeatRule.weekly([2, 9, 0]).title == "Weekly on Mon")
+    }
+
     @Test func outOfRangeValuesAreClampedOnLoad() throws {
         let s = try decode(#"{"chargeLimit": 5, "sailingRange": 90, "maxTemperatureC": 99, "calibrationLowPercent": 1}"#)
         #expect(s.chargeLimit == ChargeSettings.limitRange.lowerBound)

@@ -37,7 +37,7 @@ public enum RepeatRule: Codable, Equatable, Hashable, Sendable {
         case .weekdays: return "Weekdays"
         case .weekly(let days):
             let names = Calendar(identifier: .gregorian).shortWeekdaySymbols
-            return "Weekly on " + days.sorted().map { names[$0 - 1] }.joined(separator: ", ")
+            return "Weekly on " + days.filter { (1...7).contains($0) }.sorted().map { names[$0 - 1] }.joined(separator: ", ")
         case .everyTwoWeeks: return "Every 2 weeks"
         case .monthly: return "Monthly"
         case .yearly: return "Yearly"
@@ -103,7 +103,10 @@ public struct Scheduler: Sendable {
         let wd = calendar.component(.weekday, from: date)
         switch task.rule {
         case .weekdays: return (2...6).contains(wd)
-        case .weekly(let days): return days.isEmpty ? wd == calendar.component(.weekday, from: task.start) : days.contains(wd)
+        case .weekly(let saved):
+            // Days outside 1–7 (a hand edit) are ignored, so the search for the next one always ends.
+            let days = saved.filter { (1...7).contains($0) }
+            return days.isEmpty ? wd == calendar.component(.weekday, from: task.start) : days.contains(wd)
         default: return true
         }
     }
@@ -160,9 +163,5 @@ public struct Scheduler: Sendable {
 
     public static func monthlyCalibrationTemplate(start: Date) -> ScheduledTask {
         ScheduledTask(action: .startCalibration, start: start, rule: .monthly)
-    }
-
-    public static func biweeklyCalibrationTemplate(start: Date) -> ScheduledTask {
-        ScheduledTask(action: .startCalibration, start: start, rule: .everyTwoWeeks)
     }
 }

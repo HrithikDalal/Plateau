@@ -33,8 +33,10 @@ extension AppModel {
     /// Plateau's is running. A refusal isn't announced: the person didn't ask for this check.
     func runSetupScheduler(now: Date) {
         guard launchMode == .normal, !simulation, let setup, case .connected = helper else { return }
+        // The charger off for any reason (automatic discharge, a heat pause) counts: the helper refuses a
+        // check then, and a refused check waits an hour.
         let busy = helperBusy != nil || controller.manualDischargeTarget != nil || controller.topUpActive
-            || controller.calibration != nil
+            || controller.calibration != nil || chargerHeldOff || !requested.adapterEnabled
         guard let f = setupScheduler.next(status: setup, battery: snapshot, macOSLimit: systemLimit, busy: busy,
                                           stamp: Self.machineStamp, now: now) else { return }
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f), reportRefusal: false)

@@ -18,21 +18,50 @@ public struct HeatProtection: Codable, Equatable, Sendable {
     public init(window: TimeInterval = 5 * 60) { self.window = window }
 
     /// Returns true when charging should be paused for heat.
-    public mutating func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date) -> Bool {
-        guard enabled, let t = temperature else { phase = .idle; return false }
+    /// - Parameter extendWhileHot: after a window, a battery still above the threshold gets another
+    ///   window. False on the charger switch, where a pause runs the Mac from the battery: there a window
+    ///   is always followed by a charging window, so a battery that stays warm isn't run down.
+    public mutating func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date,
+                                     extendWhileHot: Bool = true) -> Bool {
+        guard enabled else { phase = .idle; return false }
+        dropImplausible(now: now)
+        // A missing reading (one failed SMC read) keeps a pause that hasn't ended.
+        guard let t = temperature else { return isPaused(at: now) }
         switch phase {
         case .paused(let until):
             if now < until { return true }
-            if t > threshold { phase = .paused(until: now.addingTimeInterval(window)); return true }
+            if extendWhileHot && t > threshold { phase = .paused(until: now.addingTimeInterval(window)); return true }
             phase = .forcedCharging(until: now.addingTimeInterval(window))
             return false
         case .forcedCharging(let until):
             if now < until { return false }
             phase = .idle
-            return shouldPause(temperature: t, threshold: threshold, enabled: enabled, now: now)
+            return shouldPause(temperature: t, threshold: threshold, enabled: enabled, now: now,
+                               extendWhileHot: extendWhileHot)
         case .idle:
             if t > threshold { phase = .paused(until: now.addingTimeInterval(window)); return true }
             return false
+        }
+    }
+
+    /// True while a pause's window hasn't ended (and isn't dated implausibly far ahead).
+    public func isPaused(at now: Date) -> Bool {
+        if case .paused(let u) = phase { return now < u && u.timeIntervalSince(now) <= window }
+        return false
+    }
+
+    /// A pause that has ended becomes a charging window. On the charger switch the battery reads as not
+    /// charging while the charger is off, so this can't wait for the next heat check to see it.
+    public mutating func endPauseIfOver(now: Date) {
+        dropImplausible(now: now)
+        if case .paused(let u) = phase, now >= u { phase = .forcedCharging(until: now.addingTimeInterval(window)) }
+    }
+
+    /// A phase dated more than one window ahead means the clock was set back: start over.
+    private mutating func dropImplausible(now: Date) {
+        switch phase {
+        case .paused(let u), .forcedCharging(let u): if u.timeIntervalSince(now) > window { phase = .idle }
+        case .idle: break
         }
     }
 

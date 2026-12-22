@@ -235,12 +235,62 @@ struct HeatTests {
                        chargerHeldOff: true, heatByCharger: true).adapterEnabled)
     }
 
-    /// Heat wins over macOS charging past its limit on purpose.
+    /// Heat wins over macOS charging past its limit on purpose: macOS only does that above the limit.
     @Test func withoutAPauseSwitchHeatWinsOverMacOSChargingToFull() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
-        let out = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, macOSChargingToFull: true, heatByCharger: true)
+        let out = c.step(snap(85, temp: 40, amps: 3000), settings: s, now: t0, macOSChargingToFull: true, heatByCharger: true)
         #expect(!out.adapterEnabled && out.mode == .heatPaused)
+    }
+
+    /// A battery that stays warm (37 °C against 35 °C) under a steady load, for 10 hours. Running from the
+    /// battery doesn't cool it, so the pause must not chain window after window down to the floor.
+    @Test func withoutAPauseSwitchAWarmBatteryIsntRunDown() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        var pct = 60.0, chargerOn = true, switches = 0, lowest = 60.0
+        for minute in 0..<600 {
+            let held = !chargerOn
+            let charging = chargerOn && pct < 80
+            let reading = BatterySnapshot(timestamp: t0, percent: Int(pct), isPluggedIn: !held, isCharging: charging,
+                                          fullyCharged: false, amperageMA: held ? -2000 : (charging ? 3000 : 0),
+                                          temperatureC: 37)
+            let out = c.step(reading, settings: s, now: t0 + Double(minute * 60), chargerHeldOff: held, heatByCharger: true)
+            if out.adapterEnabled != chargerOn { switches += 1; chargerOn = out.adapterEnabled }
+            pct += chargerOn ? (pct < 80 ? 0.6 : 0) : -0.4
+            lowest = min(lowest, pct)
+        }
+        #expect(lowest >= 55, "lowest \(lowest)%")
+        #expect(switches <= 80, "\(switches) charger switches")
+        #expect(chargerOn, "at the limit, not charging: the charger stays on")
+    }
+
+    /// A pause saved before a quit (or left from Top up) that has ended doesn't switch the charger off
+    /// when nothing is charging.
+    @Test func withoutAPauseSwitchAnOldPauseDoesntSwitchTheChargerOff() {
+        var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        let c = Harness(); c.heat = HeatProtection(); c.heat.phase = .paused(until: t0 - 3600)
+        #expect(c.step(snap(79, temp: 37, amps: 0), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        // A pause dated further ahead than one window (the clock was set back) doesn't count either.
+        let c2 = Harness(); c2.heat.phase = .paused(until: t0 + 7200)
+        #expect(c2.step(snap(79, temp: 37, amps: 0), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+    }
+
+    @Test func withoutAPauseSwitchAMissingReadingDoesntEndAPause() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(!c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        #expect(!c.step(snap(59, plugged: false, temp: nil, amps: -2000), settings: s, now: t0 + 60,
+                        chargerHeldOff: true, heatByCharger: true).adapterEnabled)
+    }
+
+    /// After the floor ends a pause, a new one waits for 25%, so the charger doesn't flip at 21%.
+    @Test func withoutAPauseSwitchAfterTheFloorANewPauseWaitsFor25() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(c.step(snap(24, temp: 37, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        #expect(!c.step(snap(25, temp: 37, amps: 3000), settings: s, now: t0 + 60, heatByCharger: true).adapterEnabled)
     }
 
     @Test func extendsPauseWhileStillHot() {
@@ -282,6 +332,22 @@ struct SleepLEDTests {
 
 @Suite("Calibration")
 struct CalibrationTests {
+    /// Unplugged in a charge step ("plug in to continue"), the Mac may sleep: it would otherwise stay
+    /// awake on the battery until it ran flat.
+    @Test func unpluggedItDoesntKeepTheMacAwake() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        c.startCalibration(now: t0)
+        #expect(c.step(snap(85), settings: s, now: t0).preventSleep)
+        #expect(!c.step(snap(85, plugged: false), settings: s, now: t0 + 60).preventSleep)
+    }
+
+    /// A charge step stuck for hours (something else stops it short of 100%) lets the Mac sleep again.
+    @Test func aStalledRunLetsTheMacSleep() {
+        let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
+        c.startCalibration(now: t0)
+        #expect(!c.step(snap(90), settings: s, now: t0 + CalibrationRun.stallInterval + 60).preventSleep)
+    }
+
     @Test func walksAllFourPhases() {
         let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
         c.startCalibration(now: t0)

@@ -150,6 +150,21 @@ struct SetupAppTests {
         #expect(!mac.setupRequests.contains { $0.command == .runCheck })
     }
 
+    /// An automatic discharge (or a heat pause) has the charger off too: the helper would refuse a check
+    /// then, and the refused check would wait an hour.
+    @Test func noCheckIsAskedForDuringAnAutomaticDischarge() async {
+        let mac = FakeMac()
+        mac.level.percent = 95
+        mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
+        let model = start(mac)
+        model.settings.chargeLimit = 80
+        model.settings.automaticDischarge = true
+        mac.run(300, model: model)
+        await drainMain()
+        #expect(model.chargerHeldOff, "the discharge is running")
+        #expect(!mac.setupRequests.contains { $0.command == .runCheck })
+    }
+
     @Test func aRefusedCheckSaysWhy() async {
         let mac = FakeMac()
         let model = start(mac)

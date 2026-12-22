@@ -541,6 +541,7 @@ final class AppModel {
         sleepControl.stop()   // releases any keep-awake assertion
         guard launchMode == .normal else { return }
         guard helperMayBeListening else { return }
+        putBackMacOSLimitOnQuit()
         // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
         // Without a current reading there's no limit to keep: charging comes back (code r4 MAJOR (b)).
         // Nor from the simulator: its pause was taken from a pretend battery (code r5 MAJOR 1).
@@ -1175,20 +1176,12 @@ final class AppModel {
                 lastSystemLimitRead = .distantPast
                 refreshSystemLimit(now: now)
             }
-            guard let after = putBackReadAfter, macOSLimitTracker.lastGood >= after, let reading = systemLimit else { return }
+            guard let after = putBackReadAfter, macOSLimitTracker.lastGood >= after, systemLimit != nil else { return }
             putBackReadAfter = nil
-            // Put back only what Plateau lifted. If macOS shows a limit below 100%, it was changed
-            // elsewhere (System Settings, another app) while lifted, and that newer choice wins, as it
-            // does for --reset and Put back original. "No limit" and 100% both read as "still lifted"
-            // (which one macOS reports after a 100% write isn't known yet); the helper then writes only
-            // if the preferences still hold the 100% Plateau set, so a limit switched off elsewhere stays off.
-            // A lift macOS hasn't taken yet (sent mid-charge) is still Plateau's to put back.
-            guard reading.chargesToFull == true || macOSLimitAwaitingNextPercent?.value == 100 else {
-                controller.macOSLimitLiftedFrom = nil
-                save()
-                lastActionMessage = Self.changedWhileLiftedMessage(reading.effectiveLimit, back: back)
-                return
-            }
+            // Put back only what Plateau lifted. The helper writes only if the preferences still hold what
+            // Plateau wrote: a limit changed or switched off elsewhere (System Settings, another app) while
+            // lifted is the newer choice and stays, as it does for --reset and Put back original. battlimit
+            // isn't the judge: it can list a second entry below 100% while the preferences hold Plateau's 100%.
             controller.macOSLimitLiftedFrom = nil
             save()
             sendMacOSLimit(back, updateSetting: false, onlyIfUnchanged: true) { [weak self] outcome in
@@ -1209,6 +1202,23 @@ final class AppModel {
     }
 
     enum MacOSLimitSend: Equatable { case done, changedElsewhere, failed }
+
+    /// Quitting while macOS's limit is lifted (Top up, calibration) puts it back now, not only at the next
+    /// launch, which may never come. Only over Plateau's own 100%; on failure the next launch tries again.
+    private func putBackMacOSLimitOnQuit() {
+        guard !simulation, let back = controller.macOSLimitLiftedFrom else { return }
+        let request = HelperRequest(command: .setMacOSLimit, macOSLimit: back, onlyIfUnchanged: true)
+        let done: @MainActor (Result<HelperResponse, Error>) -> Void = { [weak self] r in
+            guard let self, case .success(let resp) = r else { return }
+            if resp.ok || resp.macOSLimitChangedElsewhere == true {
+                self.controller.macOSLimitLiftedFrom = nil
+                self.controller.stopTopUp()
+                self.persist()
+            }
+        }
+        if hooks != nil { helperSend(request, done); return }
+        done(Result<HelperResponse, Error> { try HelperClient.send(request) })    // synchronous: the app is about to exit
+    }
 
     static func changedWhileLiftedMessage(_ now: Int?, back: Int) -> String {
         "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it lifted, so Plateau left it there instead of putting \(back)% back."
