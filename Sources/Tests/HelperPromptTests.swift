@@ -56,6 +56,19 @@ final class HelperPromptTests {
         #expect(model.helperActionRunning == .install)
     }
 
+    /// A copy of Plateau that can't install (its helper files missing or changed): Install asks for no
+    /// password, and the Helper section it lands on gives the reason.
+    @Test func installThatCantRunLeavesTheReasonInTheHelperSection() {
+        let runner = FakeAdminRunner()
+        runner.unavailableReason = "This copy of Plateau doesn't carry its helper."
+        let model = launch(helper: false, runner: runner)
+        #expect(model.helperPromptShowing)
+        model.answerHelperPrompt(install: true)
+        #expect(runner.requests.isEmpty)
+        #expect(model.helperActionRunning == nil)
+        #expect(model.helperActionBlocker == "This copy of Plateau doesn't carry its helper.")
+    }
+
     @Test func answeredOnceItNeverShowsAgain() {
         let store = MemoryStateStore()
         launch(helper: false, store: store).answerHelperPrompt(install: false)
