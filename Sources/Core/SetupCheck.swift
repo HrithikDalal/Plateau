@@ -49,6 +49,9 @@ public struct CheckRecord: Codable, Equatable, Sendable {
         self.switchedOffByYou = switchedOffByYou
     }
 
+    /// The detail of a check the person stopped from Plateau: not started again on its own.
+    public static let stoppedByYou = "stopped from Plateau"
+
     /// A pass on this Mac and macOS build, by the current version of the check.
     public func stillCounts(stamp: String) -> Bool {
         result == .passed && self.stamp == stamp && checkVersion == feature.checkVersion

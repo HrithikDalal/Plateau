@@ -358,6 +358,7 @@ final class AppModel {
     /// The helper's setup checks as it last reported them (nil: none reported; see AppModel+Setup.swift).
     var setup: SetupStatus?
     var lastSetupPoll = Date.distantPast
+    var setupScheduler = SetupScheduler()
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
@@ -612,6 +613,7 @@ final class AppModel {
         sleepControl.expire(now: now)   // before the battery read, which can return early
         if launchMode == .normal, setupCheckInProgress(now: now),
            abs(now.timeIntervalSince(lastSetupPoll)) >= Self.setupPollWhileChecking { pollSetup() }
+        runSetupScheduler(now: now)
         if let at = lastActionMessageAt, now.timeIntervalSince(at) >= Self.actionMessageLifetime || now < at {
             lastActionMessage = nil
         }

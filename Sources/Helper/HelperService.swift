@@ -225,7 +225,7 @@ final class HelperService {
                 }
                 return setupReply(setup.run(f))
             case .stopCheck:
-                setup.stop(why: "stopped from Plateau")
+                setup.stop(why: CheckRecord.stoppedByYou)
                 return setupReply(nil)
             case .switchOff:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }

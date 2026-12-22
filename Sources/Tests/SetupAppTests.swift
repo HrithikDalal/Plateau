@@ -113,6 +113,31 @@ struct SetupAppTests {
         #expect(mac.lastSetupCommand?.command == .confirmLED && mac.lastSetupCommand?.ledLooked == false)
     }
 
+    @Test func theAppAsksForTheNextCheckOnItsOwn() async {
+        let mac = FakeMac()
+        mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
+        let model = start(mac)
+        mac.run(60, model: model)
+        await drainMain()
+        #expect(!mac.setupRequests.contains { $0.command == .runCheck }, "conditions must hold for two minutes first")
+        mac.run(120, model: model)
+        await drainMain()
+        let asked = mac.setupRequests.filter { $0.command == .runCheck }
+        #expect(asked.first?.setupFeature == .powerMetrics)
+        #expect(model.lastActionMessage == nil, "a check the app started by itself isn't announced as an action")
+    }
+
+    @Test func noCheckIsAskedForDuringADischarge() async {
+        let mac = FakeMac()
+        mac.level.percent = 70
+        mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
+        let model = start(mac)
+        model.startDischarge(to: 40)
+        mac.run(300, model: model)
+        await drainMain()
+        #expect(!mac.setupRequests.contains { $0.command == .runCheck })
+    }
+
     @Test func aRefusedCheckSaysWhy() async {
         let mac = FakeMac()
         let model = start(mac)

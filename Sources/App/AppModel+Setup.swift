@@ -26,6 +26,20 @@ extension AppModel {
         sendSetup(HelperRequest(command: .checkStatus), reportRefusal: false)
     }
 
+    /// This Mac's model and macOS build, as the helper stamps its results.
+    static let machineStamp = MachineIdentity.current.stamp
+
+    /// Asks for the next check the scheduler picks, while the helper is connected and nothing else of
+    /// Plateau's is running. A refusal isn't announced: the person didn't ask for this check.
+    func runSetupScheduler(now: Date) {
+        guard launchMode == .normal, !simulation, let setup, case .connected = helper else { return }
+        let busy = helperBusy != nil || controller.manualDischargeTarget != nil || controller.topUpActive
+            || controller.calibration != nil
+        guard let f = setupScheduler.next(status: setup, battery: snapshot, macOSLimit: systemLimit, busy: busy,
+                                          stamp: Self.machineStamp, now: now) else { return }
+        sendSetup(HelperRequest(command: .runCheck, setupFeature: f), reportRefusal: false)
+    }
+
     func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }
     func stopCheck() { sendSetup(HelperRequest(command: .stopCheck)) }
     func switchOff(_ f: SetupFeature) { sendSetup(HelperRequest(command: .switchOff, setupFeature: f)) }
