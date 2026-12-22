@@ -173,5 +173,13 @@ final class SetupCheckRunner: @unchecked Sendable {
 
     func status() -> SetupStatus { store.status(running: running) }
 
+    /// A check that ended `.restoring` is over once macOS has its limit back: recorded as failed with `detail`.
+    func restoreFollowed(_ f: SetupFeature, detail: String) {
+        guard var record = store.record(f), record.result == .restoring else { return }
+        record.result = .failed
+        record.detail = detail
+        try? store.save(record)
+    }
+
     private struct RunRefusal: Error { let why: String }
 }

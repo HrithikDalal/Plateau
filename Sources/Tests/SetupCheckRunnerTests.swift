@@ -33,16 +33,51 @@ final class SetupRig {
         (try? Data(contentsOf: URL(fileURLWithPath: store.policyPath))).flatMap { try? JSONDecoder().decode(WritePolicy.self, from: $0) }
     }
 
-    func service() -> HelperService {
-        let smc = FakeSMC.thisMac()
+    let smc = FakeSMC.thisMac()
+    var controller: SMCController?
+    var serviceLog: [String] = []
+    var events: [String] = []
+    /// What `pmset -g battlimit` reports to the service's restore follow-up.
+    var limitReports: [Int?] = []
+    var limitReads = 0
+
+    func service(prefs: FakeMacOSLimit? = nil) -> HelperService {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: .disabled, policyNote: "test",
                                 store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
-                                batteryPercent: { 80 })
+                                batteryPercent: { 80 }, macOSLimit: prefs)
         let path = store.policyPath
         ctl.policyLoader = {
             WritePolicy.load(data: try? Data(contentsOf: URL(fileURLWithPath: path)), ownerUID: 0, mode: 0o644, identity: setupIdentity)
         }
-        return HelperService(controller: ctl, now: setupT0, setLowPowerMode: { _, _ in 0 }, setup: runner)
+        controller = ctl
+        // A pause while waiting for a check lets the (deferred) check run, as its thread would.
+        return HelperService(controller: ctl, now: setupT0, setLowPowerMode: { _, _ in 0 },
+                             log: { [unowned self] in serviceLog.append($0) },
+                             pause: { [unowned self] _ in if !pending.isEmpty { pending.removeFirst()() } },
+                             setup: runner,
+                             readLimit: { [unowned self] in
+                                 limitReads += 1
+                                 let l = limitReports.isEmpty ? nil : limitReports.removeFirst()
+                                 return SystemChargeLimit(l.map { .limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false, drain: true)]) } ?? .none)
+                             })
+    }
+
+    /// A charger check that has switched the charger off (recorded, CHIE off) and, once stopped,
+    /// restores through the controller as the real one does.
+    func midwayChargerCheck() {
+        checks[.adapterControl] = { [unowned self] stop, _ in
+            events.append("check saw stop: \(stop.reason ?? "none")")
+            _ = controller?.rollBack(why: "check restore")
+            events.append("check restored")
+            return .stopped(stop.reason ?? "not stopped")
+        }
+        deferStart = true
+    }
+
+    /// Puts the Mac in the state the midway check holds: charger off, on record.
+    func chargerHeldOff() throws {
+        try controller?.recordForVerification(.adapter)
+        smc.keys["CHIE"] = (smc.keys["CHIE"]!.type, [0x08])
     }
 }
 
@@ -221,5 +256,88 @@ struct SetupCheckRunnerTests {
         #expect(rig.runner.run(.powerMode) == nil)
         let lines = rig.store.record(.powerMode)?.lines ?? []
         #expect(lines.count == 200 && lines.first == "line 51" && lines.last == "line 250")
+    }
+}
+
+@Suite("Setup checks stop safely")
+struct SetupCheckSafetyTests {
+    /// Review Focus 1.
+    @Test func sleepStopsTheCheckFirst() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.midwayChargerCheck()
+        let svc = rig.service()
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        try rig.chargerHeldOff()
+        #expect(svc.systemWillSleep(now: setupT0.addingTimeInterval(30)))
+        #expect(rig.events == ["check saw stop: the Mac went to sleep", "check restored"])
+        #expect(!rig.serviceLog.contains("before sleep: charger switched back on"), "the check restored it, not the sleep path")
+        let record = rig.store.record(.adapterControl)
+        #expect(record?.result == .stopped && record?.detail == "the Mac went to sleep")
+        #expect(rig.runner.running == nil)
+    }
+
+    /// Review Focus 2.
+    @Test func lostAppStopsTheCheck() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.midwayChargerCheck()
+        let svc = rig.service()
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        svc.watchdogTick(now: setupT0.addingTimeInterval(HelperIPC.heartbeatTimeout - 1))
+        #expect(rig.runner.running != nil, "still within the timeout")
+        svc.watchdogTick(now: setupT0.addingTimeInterval(HelperIPC.heartbeatTimeout + 1))
+        rig.pending.removeFirst()()
+        let record = rig.store.record(.adapterControl)
+        #expect(record?.result == .stopped && record?.detail == "Plateau stopped answering")
+    }
+
+    @Test func checkStatusPollsKeepTheCheckAlive() {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.midwayChargerCheck()
+        let svc = rig.service()
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        let later = setupT0.addingTimeInterval(HelperIPC.heartbeatTimeout - 10)
+        #expect(svc.process(HelperRequest(command: .checkStatus), now: later).setup?.running?.feature == .adapterControl)
+        svc.watchdogTick(now: later.addingTimeInterval(HelperIPC.heartbeatTimeout - 1))
+        rig.pending.removeFirst()()
+        #expect(rig.store.record(.adapterControl)?.detail == "not stopped")
+    }
+
+    @Test func terminateWaitsForTheRestore() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        rig.midwayChargerCheck()
+        var ctlLog: [String] = []
+        let svc = rig.service()
+        rig.controller?.logSink = { ctlLog.append($0) }
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        try rig.chargerHeldOff()
+        #expect(svc.terminate(why: "SIGTERM"))
+        #expect(rig.events.first == "check saw stop: SIGTERM")
+        #expect(ctlLog.contains { $0.hasPrefix("rollback (check restore): adapter re-enabled") })
+        #expect(!ctlLog.contains { $0.hasPrefix("rollback (SIGTERM)") }, "nothing left for the shutdown rollback")
+        #expect(rig.store.record(.adapterControl)?.result == .stopped)
+    }
+
+    @Test func restoringIsFollowed() throws {
+        let rig = SetupRig(consent: [.macOSChargeLimit])
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        rig.checks[.macOSChargeLimit] = { [unowned rig] _, _ in
+            try? rig.controller?.setCheckRestore(MCLValues(featureState: 1, limit: 80))
+            return .restoring("macOS still reports 90%")
+        }
+        let svc = rig.service(prefs: prefs)
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
+        #expect(rig.store.record(.macOSChargeLimit)?.result == .restoring)
+        rig.limitReports = [90, 90, 80]
+        for (seconds, reads) in [(30.0, 0), (60, 1), (90, 1), (120, 2), (180, 3)] {
+            // App contact stays fresh: following the restore doesn't depend on the app.
+            _ = svc.process(HelperRequest(command: .checkStatus), now: setupT0.addingTimeInterval(seconds))
+            svc.watchdogTick(now: setupT0.addingTimeInterval(seconds))
+            #expect(rig.limitReads == reads, "at \(seconds) s")
+        }
+        let record = rig.store.record(.macOSChargeLimit)
+        #expect(record?.result == .failed && record?.detail == "macOS took the limit back late")
+        #expect(rig.controller?.checkRestore == nil)
+        svc.watchdogTick(now: setupT0.addingTimeInterval(300))
+        #expect(rig.limitReads == 3, "nothing left to follow")
     }
 }

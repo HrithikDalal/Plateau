@@ -43,6 +43,8 @@ final class HelperService {
     private(set) var power = PowerSampleCache()
     /// Runs the setup checks the person agreed to at install (nil: none here, as in most tests).
     let setup: SetupCheckRunner?
+    /// `pmset -g battlimit`, for following a limit check's restore (call 3).
+    private let readLimit: () -> SystemChargeLimit
     /// The runner's `policyGeneration` last reloaded into the controller.
     private var policySeen = 0
 
@@ -56,8 +58,10 @@ final class HelperService {
          pause: @escaping (TimeInterval) -> Void = { _ in },
          runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) },
          setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") },
-         setup: SetupCheckRunner? = nil) {
+         setup: SetupCheckRunner? = nil,
+         readLimit: @escaping () -> SystemChargeLimit = { SystemChargeLimit(.unknown("battlimit isn't wired here")) }) {
         self.setup = setup
+        self.readLimit = readLimit
         self.runPowerMetrics = runPowerMetrics
         self.setEnergyMode = setEnergyMode
         self.controller = controller
@@ -208,6 +212,9 @@ final class HelperService {
             return r
         case .runCheck, .stopCheck, .checkStatus, .switchOff, .confirmLED:
             guard let setup else { return reply(ok: false, error: Self.setupUnavailable) }
+            // While a check runs, `apply` is refused, so the app's setup requests (its checkStatus polls)
+            // are what show it's still there; the check itself never counts as contact.
+            if !isOtherUser { lastContact = now }
             switch req.command {
             case .runCheck:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }
@@ -241,6 +248,39 @@ final class HelperService {
     }
 
     static let setupUnavailable = "Setup checks aren't available in this helper."
+    /// How long sleep and shutdown wait for a stopped check to restore before restoring themselves
+    /// (about a third of the ~30 s macOS and launchd allow).
+    static let checkStopWaitOnSleep: TimeInterval = 10, checkStopWaitOnTerminate: TimeInterval = 15
+    static let checkStopPoll: TimeInterval = 0.2
+    /// How often a limit check's restore is followed after the check ended (call 3).
+    static let restoreFollowSeconds: TimeInterval = 60
+    private var lastRestoreFollow: Date?
+
+    /// Stops a running setup check and waits for it to restore and end, up to `limit`.
+    private func stopSetupCheck(why: String, waitingUpTo limit: TimeInterval) {
+        guard let setup, setup.running != nil else { return }
+        setup.stop(why: why)
+        var waited: TimeInterval = 0
+        while setup.running != nil, waited < limit {
+            pause(Self.checkStopPoll)
+            waited += Self.checkStopPoll
+        }
+        if setup.running != nil { log("setup check still running \(Int(limit)) s after \(why); restoring anyway") }
+    }
+
+    /// Call 3: once a minute after a limit check ended `.restoring`, put its restore back if needed and
+    /// look whether macOS has taken it. When it has, the record ends as failed: the check didn't show
+    /// what it needed in time, so it isn't a pass.
+    private func followCheckRestore(now: Date, _ controller: SMCController) {
+        guard let setup, setup.running == nil, let record = setup.store.record(.macOSChargeLimit),
+              record.result == .restoring else { lastRestoreFollow = nil; return }
+        guard now.timeIntervalSince(lastRestoreFollow ?? record.finishedAt) >= Self.restoreFollowSeconds else { return }
+        lastRestoreFollow = now
+        guard controller.followCheckRestore(readLimit: readLimit) else { return }
+        setup.restoreFollowed(.macOSChargeLimit, detail: "macOS took the limit back late")
+        log("macOS took back the limit a setup check had changed")
+        lastRestoreFollow = nil
+    }
 
     /// Reloads the controller's policy if the setup runner changed the file since the last look.
     private func syncPolicy() {
@@ -367,6 +407,12 @@ final class HelperService {
     func watchdogTick(now: Date) -> [WatchdogAction] {
         guard let controller else { return [] }
         var acted: [WatchdogAction] = []
+        // The app went quiet during a check: stop it (it restores first). Not waited for here, so the
+        // service keeps answering; the rollback below only repeats the check's own restore.
+        if let setup, setup.running != nil, now.timeIntervalSince(lastContact) > HelperIPC.heartbeatTimeout {
+            setup.stop(why: "Plateau stopped answering")
+        }
+        followCheckRestore(now: now, controller)
         if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
             acted.append(.floor)
@@ -431,6 +477,7 @@ final class HelperService {
     /// 2 s; returns whether the charger is confirmed on (the daemon lets the Mac sleep either way).
     @discardableResult
     func willSleep() -> Bool {
+        stopSetupCheck(why: "the Mac went to sleep", waitingUpTo: Self.checkStopWaitOnSleep)
         guard let controller else { return true }
         let wasOff = !controller.current.adapterEnabled
         for attempt in 1...Self.sleepRetries {
@@ -448,6 +495,7 @@ final class HelperService {
     /// for about 5 s. Returns whether charging is back to the Mac's defaults (the daemon's exit status).
     @discardableResult
     func terminate(why: String) -> Bool {
+        stopSetupCheck(why: why, waitingUpTo: Self.checkStopWaitOnTerminate)
         requested = .safeDefault
         holder = nil
         guard let controller else { return true }
