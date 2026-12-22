@@ -101,6 +101,9 @@ final class HelperService {
         // While someone holds control, a caller who isn't them (or can't be identified) is "another user".
         let isOtherUser = holder != nil && holder != uid
         guard let controller else { return HelperResponse(ok: false, error: "SMC unavailable") }
+        // Act under the policy as the setup runner last left it (a failed check switches its feature off
+        // on its own thread), not the one from before.
+        syncPolicy()
         func reply(ok: Bool = true, error: String? = nil, refused: [String]? = nil) -> HelperResponse {
             syncPolicy()
             return HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
@@ -213,8 +216,9 @@ final class HelperService {
         case .runCheck, .stopCheck, .checkStatus, .switchOff:
             guard let setup else { return reply(ok: false, error: Self.setupUnavailable) }
             // While a check runs, `apply` is refused, so the app's setup requests (its checkStatus polls)
-            // are what show it's still there; the check itself never counts as contact.
-            if !isOtherUser { lastContact = now }
+            // are what show it's still there; the check itself never counts as contact. With no check
+            // running only `apply` counts (SAFETY §3): a script polling here keeps nothing alive.
+            if !isOtherUser, checking { lastContact = now }
             switch req.command {
             case .runCheck:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }
@@ -227,7 +231,9 @@ final class HelperService {
                 if !changed.isEmpty, !checking {
                     return setupReply("Plateau has a change in force (\(changed.joined(separator: ", "))). Checks run once it's undone.")
                 }
-                return setupReply(setup.run(f))
+                let why = setup.run(f)
+                if why == nil { lastContact = now }     // the request that starts a check counts too
+                return setupReply(why)
             case .stopCheck:
                 setup.stop(why: CheckRecord.stoppedByYou)
                 return setupReply(nil)
@@ -347,6 +353,7 @@ final class HelperService {
     }
 
     private func lowPowerModeGate(_ req: HelperRequest, isOtherUser: Bool) -> LowPowerModeGate {
+        syncPolicy()
         guard let controller else { return .refuse("SMC unavailable") }
         if setup?.running != nil { return .refuse(SetupCheckRunner.checkRunning) }
         guard controller.policy.lowPowerMode else { return .refuse("Low Power Mode changes are disabled in the write policy") }
@@ -368,6 +375,7 @@ final class HelperService {
     }
 
     private func energyModeGate(_ req: HelperRequest, isOtherUser: Bool) -> EnergyModeGate {
+        syncPolicy()
         guard let controller else { return .refuse("SMC unavailable") }
         if setup?.running != nil { return .refuse(SetupCheckRunner.checkRunning) }
         guard controller.policy.powerMode else { return .refuse(Self.energyModeDisabled) }

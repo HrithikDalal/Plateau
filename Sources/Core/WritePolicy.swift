@@ -1,8 +1,9 @@
 import Foundation
 
 /// Which hardware writes the helper may perform. Everything is OFF by default: key presence or a
-/// readable value does not verify what writing it does. A mechanism is enabled only by editing the
-/// root-owned policy file after verifying it on the specific Mac (see docs/SAFETY.md).
+/// readable value does not verify what writing it does. A mechanism is enabled only in the root-owned
+/// policy file, by the helper when its check passes on this Mac (with the person's consent at install)
+/// or by hand after a supervised check (see docs/SAFETY.md §2a).
 public struct WritePolicy: Codable, Equatable, Sendable {
     /// Disable the adapter (run from battery while plugged in) via CHIE / CH0I.
     public var adapterControl = false

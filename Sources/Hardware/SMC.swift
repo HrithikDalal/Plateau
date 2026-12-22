@@ -29,6 +29,7 @@ public final class SMC {
         case smcResult(UInt8)
         case keyNotFound(String)
         case sizeMismatch(expected: Int, got: Int)
+        case notWritable(String)
 
         public var description: String {
             switch self {
@@ -39,6 +40,7 @@ public final class SMC {
             case .smcResult(let r): return "SMC returned error 0x\(String(r, radix: 16))"
             case .keyNotFound(let k): return "SMC key \(k) not present on this Mac"
             case .sizeMismatch(let e, let g): return "SMC key size mismatch (expected \(e), got \(g))"
+            case .notWritable(let k): return "SMC key \(k) isn't one Plateau may write"
             }
         }
     }
@@ -132,6 +134,7 @@ public final class SMC {
 
     /// Writes raw bytes. Requires root. Size must match the key's declared size.
     public func write(_ key: String, bytes: [UInt8]) throws {
+        try SMCKeys.checkWritable(key)
         let info = try keyInfo(key)
         guard info.size == bytes.count else { throw SMCError.sizeMismatch(expected: info.size, got: bytes.count) }
         var input = PlateauSMCParam()

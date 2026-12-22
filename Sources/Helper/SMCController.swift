@@ -538,7 +538,9 @@ final class SMCController {
     /// `verifying`: the supervised `--verify-macos-limit` check, which runs before the policy allows it.
     ///
     /// `onlyIfUnchanged`: write only if the preferences still hold what Plateau last wrote (else
-    /// `changedElsewhere`, the record cleared, nothing written). For the put-back after Top up.
+    /// `changedElsewhere`, the record cleared, nothing written; with no written value on record, only
+    /// over the exact 100% lift, else `changedElsewhere` with the record left as it is). For the
+    /// put-back after Top up.
     func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
@@ -549,7 +551,14 @@ final class SMCController {
         let before = macOSLimit.read()
         if onlyIfUnchanged {
             reload()
-            if let written = state.macOSLimitWritten, before != written {
+            // Nothing of Plateau's on record (undone, `--reset` mid-Top up, a lost record): put back only
+            // over the exact 100% lift Top up sets; anything else there now is the person's choice, and
+            // the record is left as it is for `--reset`.
+            guard let written = state.macOSLimitWritten else {
+                guard before == MCLValues(featureState: 1, limit: 100) else { throw HelperError.changedElsewhere }
+                return try setMacOSLimit(percent, verifying: verifying)
+            }
+            if before != written {
                 try? mutate { s in
                     s.dirty.remove(.macOSLimit)
                     s.macOSLimitOriginal = nil

@@ -16,6 +16,13 @@ public enum SMCKeys {
     public static let systemPowerCandidates = ["PSTR"]
     public static let adapterPowerCandidates = ["PDTR"]
 
+    /// Every key Plateau may write. `SMC.write` refuses any other, whatever its caller asks.
+    public static let writable: Set<String> = [chte, ch0b, ch0c, chie, ch0i]
+
+    public static func checkWritable(_ key: String) throws {
+        guard writable.contains(key) else { throw SMC.SMCError.notWritable(key) }
+    }
+
     public static var allProbed: [String] {
         [chte, ch0b, ch0c, chie, ch0i] + temperatureCandidates + systemPowerCandidates + adapterPowerCandidates
     }

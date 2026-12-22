@@ -406,7 +406,7 @@ extension BuildInfo {
 - [ ] **Step 3: Owner's live run, after the owner approves it.** I explain each step first, and the owner runs every step that needs the password.
   0. Owner, before anything else: the exact command the app runs, harmlessly. With the helper running,
      `start` changes nothing. Run:
-     `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/osascript -e 'do shell script "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root /bin/zsh -f '"'"'/Users/hrithikdalal/Documents/Skydive/Plateau/build/Plateau.app/Contents/Resources/Helper/plateau-admin.sh'"'"' '"'"'start'"'"'" with administrator privileges without altering line endings'`
+     `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/osascript -e 'do shell script "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root /bin/zsh -f '"'"'~/Documents/Skydive/Plateau/build/Plateau.app/Contents/Resources/Helper/plateau-admin.sh'"'"' '"'"'start'"'"'" with administrator privileges without altering line endings'`
      Expected: "The helper is running." and `plateau-admin-exit: 0`.
   1. Owner: save the current policy (`sudo cp "/Library/Application Support/Plateau/helper-policy.json" ~/Desktop/plateau-policy-backup.json`), because removal deletes it.
   2. Owner: quit Plateau; I run `make install`; the owner opens Plateau.

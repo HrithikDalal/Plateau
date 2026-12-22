@@ -205,3 +205,16 @@ struct HelperSafetyTests {
         #expect(smc.keys["CHLT"]!.bytes == [0, 0, 0])
     }
 }
+
+
+/// Kiln review (nit): the allowlist lives in the SMC layer itself, not only in its callers.
+@Suite("SMC write allowlist")
+struct SMCWriteAllowlistTests {
+    @Test func onlyTheChargeKeysAreWritable() throws {
+        #expect(SMCKeys.writable == ["CHTE", "CH0B", "CH0C", "CHIE", "CH0I"])
+        for key in SMCKeys.writable { try SMCKeys.checkWritable(key) }
+        for key in ["ACLC", "TB0T", "PSTR", "CHLT", "BCLM"] {
+            #expect(throws: SMC.SMCError.self) { try SMCKeys.checkWritable(key) }
+        }
+    }
+}

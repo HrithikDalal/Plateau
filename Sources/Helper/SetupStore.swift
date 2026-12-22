@@ -53,20 +53,28 @@ final class SetupStore {
         try writeAtomically(Self.encoder.encode(r), to: recordPath(r.feature))
     }
 
+    /// One read-change-write of the policy at a time in this process: the check's thread and the service
+    /// queue both change it, and a change made between another's read and write would be lost.
+    private static let policyLock = NSLock()
+
     /// Switches one feature on with its evidence and this Mac's stamp, keeping every other key.
     func enable(_ f: SetupFeature, evidence: String, stamp: String) throws {
-        var p = existingPolicy() ?? WritePolicy()
-        p.setEnabled(f.rawValue, true)
-        p.evidence[f.rawValue] = evidence
-        p.verifiedOn[f.rawValue] = stamp
-        try writePolicy(p)
+        try Self.policyLock.withLock {
+            var p = existingPolicy() ?? WritePolicy()
+            p.setEnabled(f.rawValue, true)
+            p.evidence[f.rawValue] = evidence
+            p.verifiedOn[f.rawValue] = stamp
+            try writePolicy(p)
+        }
     }
 
     /// Switches one feature off, keeping its evidence and every other key.
     func disable(_ f: SetupFeature) throws {
-        var p = existingPolicy() ?? WritePolicy()
-        p.setEnabled(f.rawValue, false)
-        try writePolicy(p)
+        try Self.policyLock.withLock {
+            var p = existingPolicy() ?? WritePolicy()
+            p.setEnabled(f.rawValue, false)
+            try writePolicy(p)
+        }
     }
 
     /// The policy now on disk, if the helper would trust it. A policy it wouldn't trust (not root's, or
@@ -98,7 +106,7 @@ final class SetupStore {
 
     /// A temporary file in the same folder, mode 644 (and root:wheel in production), renamed into place.
     private func writeAtomically(_ data: Data, to path: String) throws {
-        let tmp = path + ".tmp-\(getpid())"
+        let tmp = path + ".tmp-\(getpid())-\(UUID().uuidString)"
         guard FileManager.default.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o644]) else {
             throw SetupStoreError.write(path)
         }

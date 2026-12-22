@@ -22,6 +22,24 @@ struct SetupStoreTests {
         try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: policyPath))
     }
 
+    /// Kiln review (minor 3): the check's thread and the service queue both read, change and rewrite the
+    /// policy. Changes made at the same moment must all land, and no write may fail on a shared temp name.
+    @Test func changesFromSeveralThreadsAllLand() throws {
+        let features: [SetupFeature] = [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit]
+        let folder = self.folder, stamp = self.stamp
+        let failures = Counter()
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: 200) { i in
+            // A store each, as the runner and the service may hold their own.
+            let store = SetupStore(folder: folder, requireRoot: false)
+            do { try store.enable(features[i % 4], evidence: "run \(i)", stamp: stamp) }
+            catch { lock.lock(); failures.n += 1; lock.unlock() }
+        }
+        #expect(failures.n == 0)
+        let p = try policy()
+        #expect(p.powerMetrics && p.powerMode && p.adapterControl && p.macOSChargeLimit)
+    }
+
     @Test func enableMergesOneKey() throws {
         try writePolicy(WritePolicy(adapterControl: true, evidence: ["adapterControl": "by hand"], verifiedOn: ["adapterControl": stamp]))
         try store.enable(.macOSChargeLimit, evidence: "checked by Plateau on this Mac, 2026-12-22, PASS", stamp: stamp)

@@ -11,7 +11,7 @@
 #   --from <dir>   install the helper and launchd file from <dir> (the app bundle's
 #                  Contents/Resources/Helper) instead of build/ and scripts/
 #
-# Installing the helper does NOT enable any hardware write: with no policy file it refuses every
+# Installing the helper does NOT enable any hardware write: until a policy file exists it refuses every
 # write. A feature is switched on only by a pass of its check on this Mac, which the helper runs at the
 # app's request and only with --consent (docs/SAFETY.md).
 #
@@ -24,6 +24,9 @@
 #   /var/run/com.plateau.helper.sock                     (created by the daemon, root:admin 660)
 #   /var/log/com.plateau.helper.log
 set -euo pipefail
+# Root runs only what's in the system folders, whatever PATH sudo passed on (SAFETY §5a).
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 
 usage() {
   echo "Usage: sudo scripts/install-helper.sh [--yes] [--consent] [--from <dir>] <sha256 of the helper>"
@@ -120,7 +123,11 @@ if ! cmp -s "$STAGE/plist" "$PLIST_REF"; then
 fi
 plutil -lint -s "$STAGE/plist" || { echo "The launchd file isn't a valid property list. Nothing was installed."; exit 1; }
 
-echo "This installs a root launchd daemon. Hardware writes stay disabled until you create a policy file."
+if (( CONSENT )); then
+  echo "This installs a root launchd daemon. Hardware writes stay off until a feature passes its check on this Mac (docs/SAFETY.md §2a)."
+else
+  echo "This installs a root launchd daemon. Hardware writes stay off until a feature passes its check on this Mac; without --consent no check runs."
+fi
 echo "Helper: $("$STAGE/com.plateau.helper" --version | head -1)"
 echo "SHA-256 $SUM (matches the one you gave)"
 echo "launchd file:"; cat "$STAGE/plist"

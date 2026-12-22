@@ -355,6 +355,39 @@ struct SetupCheckSafetyTests {
         #expect(rig.store.record(.adapterControl)?.detail == "not stopped")
     }
 
+    /// Kiln review (minor 1): with no check running, setup requests (a script polling checkStatus) must
+    /// not keep a dead app's charger-off alive; only `apply` counts then, as SAFETY §3 says.
+    @Test func setupPollsWithNoCheckRunningDontKeepADischargeAlive() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.store.enable(.adapterControl, evidence: "checked", stamp: setupIdentity.stamp)
+        let svc = rig.service()
+        rig.controller?.reloadPolicy()
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)), now: setupT0)
+        #expect(r.ok && r.applied?.adapterEnabled == false)
+        _ = svc.process(HelperRequest(command: .checkStatus), now: setupT0.addingTimeInterval(60))
+        #expect(svc.watchdogTick(now: setupT0.addingTimeInterval(95)).contains(.heartbeatLost))
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    /// Kiln review (minor 2): a check that fails switches its feature off on the check's thread; the
+    /// very next request must already act under that, not under the policy from before.
+    @Test func aFailedCheckSwitchesTheFeatureOffBeforeTheNextRequestActs() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.store.enable(.adapterControl, evidence: "checked", stamp: setupIdentity.stamp)
+        rig.deferStart = true
+        rig.checks[.adapterControl] = { _, _ in .failed("the charger kept charging") }
+        let svc = rig.service()
+        rig.controller?.reloadPolicy()
+        #expect(rig.controller?.policy.adapterControl == true)
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        rig.pending.removeFirst()()                     // the check runs and fails on its own thread
+        #expect(rig.policyOnDisk?.adapterControl == false)
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+                            now: setupT0.addingTimeInterval(5))
+        #expect(r.applied?.adapterEnabled == true, "the charger stays on")
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
     @Test func terminateWaitsForTheRestore() throws {
         let rig = SetupRig(consent: [.adapterControl])
         rig.midwayChargerCheck()

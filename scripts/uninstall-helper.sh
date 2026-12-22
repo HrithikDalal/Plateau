@@ -22,6 +22,9 @@
 # If the charger or charging can't be confirmed back at its defaults, nothing is removed: the helper
 # binary and its rollback record are what can still restore it (see docs/SAFETY.md §4).
 set -uo pipefail
+# Root runs only what's in the system folders, whatever PATH sudo passed on (SAFETY §5a).
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 [[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo scripts/uninstall-helper.sh"; exit 1; }
 
 LABEL=com.plateau.helper
@@ -81,7 +84,12 @@ if [[ -x $HELPER ]]; then
 elif [[ -e "$SUPPORT/helper-state.json" ]] && ! grep -q '"dirty" *: *\[ *\]' "$SUPPORT/helper-state.json"; then
   # Missing binary and a record that doesn't plainly say "nothing changed" (unreadable counts too).
   echo "The rollback record may list changes but the helper binary is missing. Nothing was removed."
-  echo "Run 'sudo build/com.plateau.helper --reset' from the project first, then re-run this script."
+  if [[ -x "${0:A:h}/com.plateau.helper" ]]; then
+    # Run from the app bundle: its matching helper sits beside this script.
+    echo "Run 'sudo \"${0:A:h}/com.plateau.helper\" --reset' first, then re-run this script."
+  else
+    echo "Run 'sudo build/com.plateau.helper --reset' from the project first, then re-run this script."
+  fi
   echo "$STOPPED_NOTE"
   exit 1
 fi

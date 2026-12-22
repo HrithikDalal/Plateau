@@ -70,4 +70,16 @@ for bad in "--from" "--bogus $SHA" "--yes --from" "--consent --from"; do
   (( PASSED++ ))
 done
 
+# The scripts run as root from a sudo PATH: each pins PATH before running anything (SAFETY §5a).
+for script in install-helper.sh uninstall-helper.sh plateau-admin.sh; do
+  grep -q '^PATH=/usr/bin:/bin:/usr/sbin:/sbin' "$SRC/$script" || fail "$script pins PATH" ""
+  (( PASSED++ ))
+done
+# Kiln review: no claim that writes wait for a policy file the person creates (--consent writes it).
+! grep -q 'until you create a policy file' "$SRC/install-helper.sh" || fail "install-helper.sh's message matches --consent" ""
+(( PASSED++ ))
+# Kiln review: the recovery hint names the helper beside the script (the app bundle has no build/).
+grep -qF 'com.plateau.helper\" --reset' "$SRC/uninstall-helper.sh" || fail "uninstall-helper.sh names the helper beside it" ""
+(( PASSED++ ))
+
 print "admin script: $PASSED cases passed"

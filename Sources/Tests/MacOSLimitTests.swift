@@ -211,6 +211,44 @@ struct MacOSLimitControllerTests {
         #expect(!ctl.hasOutstandingChanges, "and the record is cleared so uninstall can finish")
     }
 
+    private func putBack(_ ctl: SMCController, _ percent: Int) -> Bool {
+        do { try ctl.setMacOSLimit(percent, onlyIfUnchanged: true); return true }
+        catch HelperError.changedElsewhere { return false }
+        catch { Issue.record("unexpected \(error)"); return false }
+    }
+
+    @Test func thePutBackAfterTopUpWritesWhenMacOSStillHoldsPlateaus100() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(100)
+        #expect(putBack(ctl, 80))
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80))
+    }
+
+    @Test func thePutBackLeavesALimitChangedElsewhereAlone() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(100)
+        prefs.values = MCLValues(featureState: 1, limit: 90)          // changed in System Settings
+        let writes = prefs.writes.count
+        #expect(!putBack(ctl, 80))
+        #expect(prefs.writes.count == writes && prefs.values.limit == 90)
+    }
+
+    /// Kiln review (minor 6): with no record of what Plateau wrote (undone with "Undo Plateau's change"
+    /// or `--reset` mid-Top up), there is nothing of Plateau's to put back: a limit switched off in
+    /// System Settings since then stays off.
+    @Test func thePutBackWithNothingOnRecordWritesNothing() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(100)
+        _ = ctl.restoreMacOSLimit()                                     // "Undo Plateau's change"
+        prefs.values = MCLValues(featureState: 0, limit: 80)            // then switched off in System Settings
+        let writes = prefs.writes.count
+        #expect(!putBack(ctl, 80))
+        #expect(prefs.writes.count == writes && prefs.values.featureState == 0)
+    }
+
     @Test func olderPolicyFilesStillLoadWithTheNewMechanismOff() throws {
         let old = #"{"adapterControl": true, "chargeInhibit": false, "lowPowerMode": false, "evidence": {"adapterControl": "CHIE verified"}}"#
         let here = MachineIdentity(model: "Mac16,7", osBuild: "25D125")
