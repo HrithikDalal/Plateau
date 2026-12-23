@@ -139,10 +139,10 @@ extension AppModel {
         let floor = ChargeController.heatChargerFloor
         let how: String
         if (canHoldLimit && !limitPrefsOff) || !canUse(.discharge) {
-            how = "Stop charging when the battery is warmer than the threshold, by holding macOS's Charge Limit at the charge until the battery has cooled, for at least 5 minutes. The Mac runs from the charger. Then your limit comes back, and charging gets at least 5 minutes before the next pause."
+            how = "Stop charging when the battery is warmer than this, by holding macOS's Charge Limit at the current charge until the battery has cooled (at least 5 minutes). Then charge for at least 5 minutes before the next pause."
                 + (canUse(.discharge) ? " Under \(SystemChargeLimit.settableRange.lowerBound)%, it switches the charger off for 5 minutes at a time instead, never to \(floor)% or below." : "")
         } else {
-            how = "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(floor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
+            how = "Stop charging when the battery is warmer than this, by switching the charger off for 5 minutes at a time, never to \(floor)% or below: the Mac then runs from the battery. The charger stays on for at least 5 minutes before the next pause."
         }
         return how + (snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? "")
     }

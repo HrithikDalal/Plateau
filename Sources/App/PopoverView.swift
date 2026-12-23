@@ -397,9 +397,9 @@ struct PopoverView: View {
             Image(systemName: paused != nil ? "pause.circle.fill" : "pause.circle")
                 .foregroundStyle(paused != nil ? AnyShapeStyle(Theme.ink(Theme.plateau)) : AnyShapeStyle(Theme.muted))
                 .accessibilityHidden(true)
-            Text(model.pauseTitle).font(TypeScale.heading)
+            Text(model.pauseTitle).font(TypeScale.heading).lineLimit(1)
             Spacer(minLength: Space.s)
-            if let why { BlockerCaption(text: why.short) }
+            if let why, !explains { BlockerCaption(text: why.short) }
             PauseButton(blocker: why, explains: explains) { tap(paused == nil ? .pause : .resume) }
         }
     }

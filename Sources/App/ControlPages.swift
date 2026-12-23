@@ -263,19 +263,33 @@ struct BlockerCaption: View {
 struct PauseButton: View {
     @Environment(AppModel.self) private var model
     var blocker: (full: String, short: String)?
-    /// While blocked, a click still runs `action`, which opens the row that says why (as on the tiles).
+    /// While blocked, the button is the reason instead, and a click runs `action`, which opens the row that
+    /// says more (as on the tiles).
     var explains = false
     let action: () -> Void
 
     var body: some View {
         let paused = model.controller.pausedAt != nil
-        Button(paused ? "Resume" : "Pause", action: action)
-            .plateauButton(.secondary, tint: Theme.plateau)
-            .fixedSize()
-            .disabled(blocker != nil && !explains)
-            .help(blocker.map { $0.full + (explains ? ". Click for Hardware & Safety." : "") }
-                  ?? (paused ? "Charge again, up to your limit" : "Stop charging \(AppModel.pauseLasts)"))
-            .accessibilityLabel(paused ? "Resume charging" : "Pause charging")
-            .accessibilityValue(blocker?.short ?? "")
+        Group {
+            if explains, let blocker {
+                Button(action: action) {
+                    Text("\(Text(blocker.short))\u{00A0}\(Image(systemName: "chevron.forward"))")
+                        .font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, Space.s).padding(.vertical, Space.xs)
+                        .background(DisabledAwareBackground(enabled: false, fill: .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TileButtonStyle())
+                .help(blocker.full + ". Click for Hardware & Safety.")
+            } else {
+                Button(paused ? "Resume" : "Pause", action: action)
+                    .plateauButton(.secondary, tint: Theme.plateau)
+                    .disabled(blocker != nil)
+                    .help(blocker?.full ?? (paused ? "Charge again, up to your limit" : "Stop charging \(AppModel.pauseLasts)"))
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel(paused ? "Resume charging" : explains ? "Pause charging, unavailable" : "Pause charging")
+        .accessibilityValue(blocker?.short ?? "")
     }
 }

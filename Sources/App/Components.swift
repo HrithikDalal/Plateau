@@ -641,7 +641,7 @@ struct DisabledAwareBackground: View {
 
 /// The plain style fades a disabled button's whole label, background included; tiles draw their own
 /// disabled look (dashed outline, readable text), so this style only reacts to pressing.
-private struct TileButtonStyle: ButtonStyle {
+struct TileButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
     }
