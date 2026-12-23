@@ -159,8 +159,14 @@ extension AppModel {
     /// Plateau's own "On battery" mode counts too: it's true on battery, so `observed` is nil there.
     var reasonLineUnderGauge: String? {
         if physical?.pluggedIn == false || readoutSaysDrawingOnBattery { return nil }
+        // No limit to measure against: charging heads for 100%, and "not charging" is in the readout.
+        if nothingHoldsALimit { return physical?.charging == true ? "Charging to 100%" : nil }
         return reasonLine
     }
+
+    /// Whether the gauge marks a limit. Not while nothing holds one (macOS's limit off, and Plateau
+    /// can't set it): a "Limit 80%" mark would sit beside "Charge limit: Off".
+    var gaugeShowsLimit: Bool { !nothingHoldsALimit }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.
     var limitInputRange: ClosedRange<Int> { LimitInput.range(macOSLimit: canSetMacOSLimit) }

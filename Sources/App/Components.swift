@@ -12,6 +12,8 @@ struct PlateauGauge: View {
     let color: Color
     var enforced = true
     var editable = true
+    /// False where nothing holds a limit: no mark, no label, and VoiceOver names none.
+    var showsLimit = true
     var range: ClosedRange<Int> = ChargeSettings.limitRange
     var step = 1
     /// Energy moving into the battery (charging) or out of it (a discharge Plateau runs): a slow
@@ -47,7 +49,9 @@ struct PlateauGauge: View {
                     .frame(width: max(barH, x(percent)), height: barH).offset(y: barTop)
                 // The limit: a handle where it can be dragged, otherwise a plain tick. Dashed when
                 // not enforced, in both forms.
-                if editable {
+                if !showsLimit {
+                    EmptyView()
+                } else if editable {
                     Capsule().fill(Theme.handleFill)
                         .overlay(Capsule().strokeBorder(Color.primary, style: StrokeStyle(lineWidth: 2, dash: enforced ? [] : [3, 2.5])))
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
@@ -59,6 +63,7 @@ struct PlateauGauge: View {
                         .frame(width: 2, height: barH + 6)
                         .offset(x: x(shown) - 1, y: barTop - 3)
                 }
+                if showsLimit {
                 Text("Limit \(shown)%")
                     .font(TypeScale.label)
                     .foregroundStyle(labelColor)
@@ -68,6 +73,7 @@ struct PlateauGauge: View {
                         let ideal = tickX - d.width / 2
                         return -min(max(0, ideal), max(0, w - d.width))
                     }
+                }
             }
             .frame(width: w, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
@@ -82,7 +88,8 @@ struct PlateauGauge: View {
             .help(editable ? "Drag along the bar to change the limit (\(range.lowerBound)% to \(range.upperBound)%)" : "")
             .accessibilityElement()
             .accessibilityLabel("Charge limit gauge")
-            .accessibilityValue("Limit \(shown) percent\(enforced ? "" : ", not enforced"). Battery \(percent) percent.")
+            .accessibilityValue(showsLimit ? "Limit \(shown) percent\(enforced ? "" : ", not enforced"). Battery \(percent) percent."
+                                : "No charge limit. Battery \(percent) percent.")
             .modifier(AdjustableLimit(enabled: editable, limit: limit, range: range, step: step, onLimitChange: onLimitChange))
             .accessibilityHint(Spoken.gaugeHint(editable: editable, range: range))
             // Keyboard: Tab reaches the gauge when it can be changed; left and right move the limit a step.

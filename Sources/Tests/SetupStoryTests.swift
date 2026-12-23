@@ -295,6 +295,21 @@ final class SetupStoryAppTests {
                              setup: SetupStatus(features: SetupFeature.allCases.map { checkState($0, .passed, stamp: AppModel.machineStamp) }))
         #expect(settable.canSetMacOSLimit && settable.limitControlEditable)
     }
+
+    /// With macOS's limit off, nothing stops the charge: the gauge marks no limit and the line under it
+    /// names none, beside "Charge limit: Off" (no "Limit 80%", no "Above the 80% limit").
+    @Test func withNothingHoldingALimitTheGaugeNamesNone() {
+        let held = start()
+        #expect(held.gaugeShowsLimit)
+        let off = start(limit: SystemChargeLimit(.none))
+        #expect(off.nothingHoldsALimit)
+        #expect(!off.gaugeShowsLimit)
+        #expect(off.reasonLineUnderGauge == nil, "the readout already says plugged in, not charging")
+        let mac = macs[macs.count - 1]
+        mac.charging = true
+        mac.run(10, model: off)
+        #expect(off.reasonLineUnderGauge == "Charging to 100%")
+    }
 }
 
 /// UX audit #6: each setup row says what a pass of its check switches on, in the names the rest of the
