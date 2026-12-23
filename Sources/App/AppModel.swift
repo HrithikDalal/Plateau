@@ -589,11 +589,22 @@ final class AppModel {
         // A check running now would otherwise go on unseen until the helper misses the app's polls. Not
         // the person's Stop: it runs again the next time Plateau runs. First, since the helper refuses every
         // change while a check runs.
-        if setupCheckInProgress(now: currentDate()) { _ = helperSendAndWait(HelperRequest(command: .stopCheck, appQuitting: true)) }
+        if setupCheckInProgress(now: currentDate()) {
+            _ = helperSendAndWait(HelperRequest(command: .stopCheck, appQuitting: true))
+            if controller.macOSLimitLiftedFrom != nil { waitForCheckToEnd() }
+        }
         // Quitting while macOS's limit is changed for a while puts it back now, not only at the next launch,
         // which may never come. From the simulator too: a change on record is always a real one.
         if settleMacOSLimitNow() { controller.stopTopUp(); persist() }
         _ = helperSendAndWait(HelperRequest(command: .reset))   // the charger always comes back on
+    }
+
+    /// The helper answers a stop at once, while the check still puts its own change back: a few seconds at most.
+    private func waitForCheckToEnd() {
+        for _ in 0..<20 {
+            guard case .success(let reply)? = helperSendAndWait(HelperRequest(command: .checkStatus)), reply.setup?.running != nil else { return }
+            if hooks == nil { Thread.sleep(forTimeInterval: 0.25) }
+        }
     }
 
     // MARK: Helper I/O (the only places that reach the socket)

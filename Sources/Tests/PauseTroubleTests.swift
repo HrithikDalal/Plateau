@@ -261,13 +261,15 @@ struct PauseTroubleTests {
 
     // MARK: Quitting and updating
 
-    /// The check is stopped before the limit goes back: while it runs the helper refuses every change.
+    /// The check is stopped before the limit goes back: while it runs the helper refuses every change, and it
+    /// answers the stop at once, with the check still putting its own change back.
     @Test func quittingDuringACheckPutsTheLimitBack() {
         let m = PausingMac(policy: limitOnly)
         m.mac.setupStatus = SetupStatus(); m.model.controller.startCalibration(now: m.mac.now); m.run(60)
         #expect(m.prefs.values.limit == 100)
         check(m, .adapterControl); m.run(35)
-        m.gate.onStopCheck = { check(m, nil) }
+        var asked = 0
+        m.gate.onStopCheck = { m.gate.onCheckStatus = { asked += 1; if asked == 3 { check(m, nil) } } }
         m.model.shutdown()
         #expect(m.prefs.values.limit == 80)
     }

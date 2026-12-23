@@ -13,6 +13,7 @@ final class Gate {
     /// A setup check has the helper: changes are refused and the preferences aren't reported.
     var checking = false
     var onStopCheck: (() -> Void)?
+    var onCheckStatus: (() -> Void)?
     var held: [(req: HelperRequest, done: Done, send: @MainActor (HelperRequest, @escaping Done) -> Void)] = []
     func pass(_ req: HelperRequest, _ done: @escaping Done, _ send: @escaping @MainActor (HelperRequest, @escaping Done) -> Void) {
         if let h = holds, h(req) { held.append((req, done, send)); return }
@@ -20,6 +21,7 @@ final class Gate {
         if holds == nil || req.command == .setMacOSLimit, !held.isEmpty { release() }
         if let l = losesReply, l(req) { send(req) { _ in done(.failure(HelperClient.ClientError.io("timed out"))) }; return }
         if req.command == .stopCheck { onStopCheck?() }
+        if req.command == .checkStatus { onCheckStatus?() }
         if checking {
             let refused = [.setMacOSLimit, .apply, .restoreMacOSLimit].contains(req.command)
             send(refused ? HelperRequest(command: .status) : req) { r in
