@@ -4,7 +4,7 @@ public enum ScheduleAction: Codable, Equatable, Hashable, Sendable {
     case setChargeLimit(Int)
     case startCalibration
     case topUp
-    case pauseCharging          // sets the limit to the current percentage
+    case pauseCharging          // until it's resumed, unplugged or Plateau quits
     case dischargeTo(Int)
     case lowPowerMode(Bool)
 
@@ -13,7 +13,7 @@ public enum ScheduleAction: Codable, Equatable, Hashable, Sendable {
         case .setChargeLimit(let v): return "Set charge limit to \(v)%"
         case .startCalibration: return "Calibrate"
         case .topUp: return "Top up to 100%"
-        case .pauseCharging: return "Set limit to the current charge"
+        case .pauseCharging: return "Pause charging"
         case .dischargeTo(let v): return "Discharge to \(v)%"
         case .lowPowerMode(let on): return on ? "Turn on Low Power Mode" : "Turn off Low Power Mode"
         }

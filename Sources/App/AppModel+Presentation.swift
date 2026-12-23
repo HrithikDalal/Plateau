@@ -106,9 +106,11 @@ extension AppModel {
     /// macOS's limit while macOS is bringing the battery down to it, else nil.
     var macOSLoweringTo: Int? {
         guard limitHeldByMacOS, let p = physical, let s = snapshot else { return nil }
-        let lowering = MacOSLowering.isHappening(p, macOSLimit: limitInForce, chargerInputW: s.adapterInputW,
+        // While Plateau has the limit changed for a while, macOS follows that one, not the user's.
+        let limit = controller.macOSLimitLiftedFrom != nil ? macOSLimit ?? limitInForce : limitInForce
+        let lowering = MacOSLowering.isHappening(p, macOSLimit: limit, chargerInputW: s.adapterInputW,
                                                 plateauChargerOff: chargerShownOff || chargerMayStillBeOff)
-        return lowering ? limitInForce : nil
+        return lowering ? limit : nil
     }
 
     /// nil while Plateau's mode is true (or nothing has been read yet).
@@ -151,6 +153,7 @@ extension AppModel {
     /// what the battery is really doing next to the limit (the notice says why it isn't enforced).
     var reasonLine: String {
         guard let p = physical else { return requested.reason }
+        if pauseOnItsWay, let hold = limitHold { return "Charging pauses at \(hold)%" }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 

@@ -49,16 +49,12 @@ struct PageChoicesTests {
         #expect(model.scheduleChoices.allSatisfy { $0.note == nil })
     }
 
-    /// "Set limit to the current charge" as a task is always skipped where macOS holds the limit
-    /// (`perform`), so on a real Mac the form doesn't offer it. The simulator, which holds a limit of its
-    /// own, still does.
-    @Test func setLimitToTheCurrentChargeIsOfferedOnlyWhereItCanRun() {
-        for policy in [WritePolicy(), WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)] {
-            let (mac, model) = start(policy: policy)
-            defer { withExtendedLifetime(mac) {} }
-            #expect(!model.scheduleChoices.contains { $0.kind == .limitToCurrentCharge })
-            #expect(model.perform(.pauseCharging).hasPrefix("Skipped"), "and a task saved earlier is skipped")
-        }
+    /// Pause charging needs macOS's limit check: before it, the form marks it and a task is skipped.
+    @Test func pauseChargingIsMarkedUntilTheLimitCheckPasses() {
+        let (mac, model) = start(policy: WritePolicy())
+        defer { withExtendedLifetime(mac) {} }
+        #expect(model.scheduleChoices.first { $0.kind == .pauseCharging }?.note != nil)
+        #expect(model.perform(.pauseCharging).hasPrefix("Skipped"))
         let sim = AppModel(launchMode: .simulationOnly, persist: false)
         #expect(sim.scheduleChoices.map(\.kind) == ScheduleActionKind.allCases)
         #expect(sim.scheduleChoices.allSatisfy { $0.note == nil })
@@ -69,7 +65,7 @@ struct PageChoicesTests {
         #expect(ScheduleActionKind.discharge.action(percent: 50) == .dischargeTo(50))
         #expect(ScheduleActionKind.calibrate.action(percent: 50) == .startCalibration)
         #expect(ScheduleActionKind.topUp.action(percent: 50) == .topUp)
-        #expect(ScheduleActionKind.limitToCurrentCharge.action(percent: 50) == .pauseCharging)
+        #expect(ScheduleActionKind.pauseCharging.action(percent: 50) == .pauseCharging)
         #expect(ScheduleActionKind.lowPowerOn.action(percent: 50) == .lowPowerMode(true))
         #expect(ScheduleActionKind.lowPowerOff.action(percent: 50) == .lowPowerMode(false))
         // The form's words are the task's words without the value.
@@ -86,7 +82,7 @@ struct PageChoicesTests {
         for choice in model.scheduleChoices {
             #expect(model.scheduleNote(for: choice.kind.action(percent: 80)) == choice.note, "\(choice.kind)")
         }
-        #expect(model.scheduleNote(for: .pauseCharging) == "skipped on this Mac", "one saved before it was taken off the form")
+        #expect(model.scheduleNote(for: .pauseCharging) == "needs helper")
         let sim = AppModel(launchMode: .simulationOnly, persist: false)
         #expect(sim.scheduleNote(for: .pauseCharging) == nil)
         for action in [ScheduleAction.setChargeLimit(90), .startCalibration, .topUp, .pauseCharging, .dischargeTo(40),
@@ -116,15 +112,15 @@ struct PageChoicesTests {
         model.sleepControl.stop()
     }
 
-    /// Where macOS's Charge Limit is Plateau's to set, it takes 50% to 100%: the limit and pause links
-    /// say so, rather than promise a limit or "the charge right now" below 50%.
+    /// Where macOS's Charge Limit is Plateau's to set, it takes 50% to 100%: the limit link says
+    /// so, rather than promise a lower one.
     @Test func limitLinksNameTheLimitsThisMacTakes() {
         let (mac, model) = start(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true))
         defer { withExtendedLifetime(mac) {} }
         #expect(model.canSetMacOSLimit)
         let summary = Dictionary(uniqueKeysWithValues: model.shortcutLinks.map { ($0.link, $0.summary) })
         #expect(summary["plateau://limit/80"]?.hasSuffix("from 50% to 100%, in steps of 5%.") == true)
-        #expect(summary["plateau://pause"] == "Sets the charge limit to the charge right now, rounded down to a step of 5%, or to 50% if the charge is lower. It stays there until you change it.")
+        #expect(summary["plateau://pause"] == "Pauses charging until you resume it, unplug or quit Plateau.")
         // Held by macOS, not yet Plateau's to set: still macOS's range, never 20%.
         let (mac2, held) = start(policy: WritePolicy(), helper: false)
         defer { withExtendedLifetime(mac2) {} }
@@ -143,7 +139,7 @@ struct PageChoicesTests {
         #expect(features["plateau://lowpower/1"] == .lowPowerMode)
         #expect(features["plateau://stop"] == .some(nil), "stopping needs nothing")
         #expect(features["plateau://awake/60"] == .some(nil))
-        #expect(features["plateau://pause"] == .chargeLimit)
+        #expect(features["plateau://pause"] == .pauseCharging && features["plateau://resume"] == .pauseCharging)
     }
 }
 

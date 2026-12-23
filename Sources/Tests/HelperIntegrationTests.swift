@@ -519,6 +519,10 @@ final class FakeMac {
     /// A helper of another protocol version: it carries out only a reset (as the real one does, through
     /// `IncomingRequest`), and every reply reads as a version mismatch.
     var helperProtocol: Int?
+    /// The code the helper says it was built from (nil: this app's own).
+    var helperBuild: String?
+    /// While true, the battery can't be read.
+    var batteryUnreadable = false
     var sent: [HelperRequest.Command] = []
     /// Low Power Mode per source: Energy Mode's Low Power, as macOS keeps it.
     var lowPower: [PowerSourceScope: Bool] {
@@ -575,7 +579,7 @@ final class FakeMac {
     var hooks: AppHooks {
         AppHooks(probe: HardwareProber.probe(smc: smc),
                  readBattery: { [unowned self] at in
-                     BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
+                     batteryUnreadable ? nil : BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
                                      isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
                                      amperageMA: amperageMA, temperatureC: temperatureC,
                                      adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
@@ -599,6 +603,7 @@ final class FakeMac {
                      default:
                          reply = service.process(req, now: now)
                      }
+                     if let helperBuild { reply.helperBuild = helperBuild }
                      guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
                      let late = replyDelay > Self.clientTimeout
                      inTransit.append((due: now + min(replyDelay, Self.clientTimeout), deliver: { [unowned self] in

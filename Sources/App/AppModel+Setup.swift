@@ -58,11 +58,11 @@ extension AppModel {
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f))
     }
 
-    static let checkWaitsForMacOSLimit = "macOS's Charge Limit is lifted to 100% for Top up or calibration. Checks run once it's put back."
+    static let checkWaitsForMacOSLimit = "Plateau has changed macOS's Charge Limit for a while, for Top up, calibration or a pause. Checks run once it's put back."
 
-    /// macOS's limit lifted to 100% where Plateau can put it back: for a Top up or calibration that runs,
-    /// or waiting to be put back. A check now would hold the put-back off (the helper changes nothing else
-    /// while a check runs), and quitting during it would leave the limit at 100% until the next launch.
+    /// macOS's limit changed for a while where Plateau can put it back: for a Top up, calibration or pause
+    /// that runs, or waiting to be put back. A check now would hold the put-back off (the helper changes nothing else
+    /// while a check runs), and quitting during it would leave the limit there until the next launch.
     /// Not for a task that waits for a check itself: that check must still run.
     var macOSLimitLiftInUse: Bool {
         guard controller.macOSLimitLiftedFrom != nil, canSetMacOSLimit else { return false }

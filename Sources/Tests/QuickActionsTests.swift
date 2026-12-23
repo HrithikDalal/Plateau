@@ -19,7 +19,7 @@ struct QuickActionsTests {
     @Test func withEverySwitchOffEachSaysWhyAndRunningItDoesNothing() {
         let (mac, model) = start(policy: WritePolicy())
         let items = model.quickItems
-        #expect(items.map(\.action) == [.discharge, .topUp, .calibrate])
+        #expect(items.map(\.action) == [.discharge, .topUp, .calibrate, .pause])
         #expect(items.allSatisfy { $0.disabledReason != nil })
         #expect(items[0].disabledReason == "Waiting for the charger switch check on this Mac")
         model.run(.discharge)
@@ -223,7 +223,7 @@ struct ActionMessageTests {
     }
 }
 
-@Suite("Set limit to the current charge")
+@Suite("The pause and limit links where Plateau can't set the limit")
 @MainActor
 struct PauseChargingTests {
     /// UX #8: where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
@@ -240,7 +240,7 @@ struct PauseChargingTests {
         #expect(model.limitHeldByMacOS && !model.canSetMacOSLimit)
         model.handle(url: try #require(URL(string: "plateau://pause")))
         #expect(model.settings.chargeLimit == before)
-        #expect(model.lastActionMessage?.hasPrefix("The limit wasn't changed") == true)
+        #expect(model.lastActionMessage?.hasPrefix("Charging wasn't paused: ") == true)
     }
 
     /// UX r1 M13: a limit link asked, then nothing changed, with no word.
@@ -258,15 +258,6 @@ struct PauseChargingTests {
         #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
     }
 
-    @Test func inTheSimulatorItSetsTheLimit() {
-        let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        model.simulation = true
-        let p = model.snapshot?.percent ?? 0
-        model.pauseChargingNow()
-        #expect(model.settings.chargeLimit == max(ChargeSettings.limitRange.lowerBound, p))
-    }
 }
 
 @Suite("Schedule form hints")

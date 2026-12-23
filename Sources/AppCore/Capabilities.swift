@@ -32,6 +32,7 @@ public enum FeatureID: String, CaseIterable, Sendable {
     case batteryTemperature = "Battery temperature"
     case chargeLimit = "Charge limit"
     case topUp = "Top Up"
+    case pauseCharging = "Pause charging"
     case heatProtection = "Heat protection"
     case discharge = "Discharge / automatic discharge"
     case calibration = "Calibration"
@@ -50,7 +51,7 @@ extension FeatureID {
     /// needs none. Badges name it ("Waiting for charger check") and each setup row lists what it turns on.
     public var setupCheck: SetupFeature? {
         switch self {
-        case .chargeLimit, .topUp: return .macOSChargeLimit
+        case .chargeLimit, .topUp, .pauseCharging: return .macOSChargeLimit
         case .heatProtection, .discharge, .calibration: return .adapterControl
         case .lowPowerMode, .highPowerRules: return .powerMode
         case .powerBreakdown: return .powerMetrics
@@ -61,8 +62,11 @@ extension FeatureID {
 }
 
 extension SetupFeature {
-    /// The features a pass of this check switches on, in the matrix's order.
-    public var turnsOn: [FeatureID] { FeatureID.allCases.filter { $0.setupCheck == self } }
+    /// The features a pass of this check switches on, in the matrix's order. Heat protection is on both
+    /// lists: it holds macOS's limit where that check has passed, else it uses the charger switch.
+    public var turnsOn: [FeatureID] {
+        FeatureID.allCases.filter { $0.setupCheck == self || ($0 == .heatProtection && self == .macOSChargeLimit) }
+    }
 }
 
 public struct FeatureStatus: Identifiable, Sendable {
@@ -76,6 +80,8 @@ public struct FeatureStatus: Identifiable, Sendable {
     public var technical: String? = nil
     /// Badge words for this feature when the state's general words would mislead (nil: the state's).
     public var label: String? = nil
+    /// The setup check it waits for on this Mac, where that isn't the feature's usual one.
+    public var waitsFor: SetupFeature? = nil
     /// Not listed on this Mac: nothing can do it here and nothing is lost without it. It stays in the
     /// matrix, unusable, so a saved setting for it never steers anything.
     public var hidden: Bool = false
@@ -127,10 +133,23 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .topUp, state: gate(policy.macOSChargeLimit),
                                   detail: "Lifts macOS's Charge Limit to 100% once, until you unplug or stop it, then puts your limit back.",
                                   technical: limitTechnical))
-        if !adapter {
-            list.append(FeatureStatus(id: .heatProtection, state: .unsupported,
-                                      detail: temp ? "The temperature is readable, but stopping the charge needs a way to pause charging or switch the charger off." : "Needs a temperature sensor and a way to pause charging.",
-                                      technical: noPauseKey))
+        let lowest = LimitInput.macOSRange.lowerBound
+        list.append(FeatureStatus(id: .pauseCharging, state: gate(policy.macOSChargeLimit),
+                                  detail: "Stops charging about where it is, from \(lowest)%, while the Mac runs from the charger: holds macOS's Charge Limit there until you resume, unplug or quit Plateau, then puts your limit back.",
+                                  technical: limitTechnical))
+        if temp && policy.macOSChargeLimit {
+            // macOS's limit stops the charge (ChargeController, step 5); the charger switch where it can't.
+            let under = adapter && policy.adapterControl
+                ? " Under \(lowest)%, which macOS takes no limit for, it switches the charger off for 5 minutes at a time instead, never at \(ChargeController.heatChargerFloor)% or below."
+                : " Under \(lowest)% it can't, because macOS takes no lower limit."
+            list.append(FeatureStatus(id: .heatProtection, state: gate(true),
+                                      detail: "Above the threshold while charging, holds macOS's Charge Limit at the charge until the battery has cooled, at least 5 minutes, while the Mac runs from the charger; then it puts your limit back." + under + " Heat protection hasn't had a live trial yet.",
+                                      technical: limitTechnical))
+        } else if !adapter {
+            list.append(FeatureStatus(id: .heatProtection, state: temp ? gate(false) : .unsupported,
+                                      detail: temp ? "Stops charging while the battery is warmer than the threshold, once the macOS Charge Limit check has passed on this Mac."
+                                                   : "Needs a battery temperature sensor, which this Mac doesn't have.",
+                                      technical: noPauseKey, waitsFor: .macOSChargeLimit))
         } else {
             // The charger switch stops the charge (ChargeController, step 5).
             list.append(control(.heatProtection, present: temp, allowed: policy.adapterControl,

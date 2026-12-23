@@ -16,7 +16,7 @@ enum SetupRow {
     static func unlocks(_ f: SetupFeature) -> String {
         switch f {
         case .adapterControl: return "Discharge, Calibration and Heat protection"
-        case .macOSChargeLimit: return "changing the limit from Plateau, and Top up"
+        case .macOSChargeLimit: return "changing the limit from Plateau, Top up, Pause charging and Heat protection"
         case .powerMode: return "Low Power Mode and High Power Mode"
         case .powerMetrics: return "CPU, GPU and Neural Engine power on Overview"
         }

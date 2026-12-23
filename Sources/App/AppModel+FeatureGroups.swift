@@ -131,7 +131,7 @@ enum FeatureWait: Equatable {
     /// nil for a feature that works, or that no check can switch on.
     static func of(_ f: FeatureStatus, setup: SetupStatus?, policy: WritePolicy, macOSLimitOff: Bool,
                    stamp: String) -> FeatureWait? {
-        guard let check = f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
+        guard let check = f.waitsFor ?? f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
         // The limit's features wait for System Settings first: until Charge Limit is on, macOS holds no
         // limit, and the check has nothing to change. Not once the check has passed: Plateau then sets one.
         if check == .macOSChargeLimit, macOSLimitOff, !policy.macOSChargeLimit { return .chargeLimitOff }
@@ -273,7 +273,7 @@ extension AppModel {
         return list.map { f in
             // The preview's pretend helper: what needs a helper then waits for its check.
             let state: FeatureState = f.state == .needsHelper && f.id.setupCheck != nil && helperShownConnected ? .writeDisabled : f.state
-            let shown = FeatureStatus(id: f.id, state: state, detail: f.detail, technical: f.technical, label: f.label, hidden: f.hidden)
+            let shown = FeatureStatus(id: f.id, state: state, detail: f.detail, technical: f.technical, label: f.label, waitsFor: f.waitsFor, hidden: f.hidden)
             if f.id == .chargeLimit, f.state == .byMacOS,
                case .failed? = FeatureWait.of(FeatureStatus(id: .chargeLimit, state: .writeDisabled, detail: ""), setup: setup,
                                               policy: policy, macOSLimitOff: false, stamp: Self.machineStamp) {

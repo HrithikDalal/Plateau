@@ -5,7 +5,7 @@ import Foundation
 
 /// The actions the Schedule page's form offers, in its order.
 enum ScheduleActionKind: CaseIterable, Hashable {
-    case setLimit, calibrate, topUp, limitToCurrentCharge, discharge, lowPowerOn, lowPowerOff
+    case setLimit, calibrate, topUp, pauseCharging, discharge, lowPowerOn, lowPowerOff
 
     /// The words of `ScheduleAction.title`, without the value.
     var title: String {
@@ -13,7 +13,7 @@ enum ScheduleActionKind: CaseIterable, Hashable {
         case .setLimit: return "Set charge limit"
         case .calibrate: return "Calibrate"
         case .topUp: return "Top up to 100%"
-        case .limitToCurrentCharge: return "Set limit to the current charge"
+        case .pauseCharging: return "Pause charging"
         case .discharge: return "Discharge to"
         case .lowPowerOn: return "Turn on Low Power Mode"
         case .lowPowerOff: return "Turn off Low Power Mode"
@@ -26,7 +26,7 @@ enum ScheduleActionKind: CaseIterable, Hashable {
         case .setChargeLimit: self = .setLimit
         case .startCalibration: self = .calibrate
         case .topUp: self = .topUp
-        case .pauseCharging: self = .limitToCurrentCharge
+        case .pauseCharging: self = .pauseCharging
         case .dischargeTo: self = .discharge
         case .lowPowerMode(let on): self = on ? .lowPowerOn : .lowPowerOff
         }
@@ -40,7 +40,7 @@ enum ScheduleActionKind: CaseIterable, Hashable {
         case .setLimit: return .setChargeLimit(percent)
         case .calibrate: return .startCalibration
         case .topUp: return .topUp
-        case .limitToCurrentCharge: return .pauseCharging
+        case .pauseCharging: return .pauseCharging
         case .discharge: return .dischargeTo(percent)
         case .lowPowerOn: return .lowPowerMode(true)
         case .lowPowerOff: return .lowPowerMode(false)
@@ -50,7 +50,8 @@ enum ScheduleActionKind: CaseIterable, Hashable {
     /// The feature a task of this kind needs to do anything.
     var feature: FeatureID {
         switch self {
-        case .setLimit, .limitToCurrentCharge: return .chargeLimit
+        case .setLimit: return .chargeLimit
+        case .pauseCharging: return .pauseCharging
         case .calibrate: return .calibration
         case .topUp: return .topUp
         case .discharge: return .discharge
@@ -70,26 +71,16 @@ struct ScheduleChoice: Equatable {
 
 extension AppModel {
     /// The Schedule form's actions. One this Mac can't do as things stand says so in its menu item, from
-    /// the same check as its button (`canUse`); one that would always be skipped here isn't offered.
+    /// the same check as its button (`canUse`).
     var scheduleChoices: [ScheduleChoice] {
-        ScheduleActionKind.allCases.compactMap { kind in
-            if kind == .limitToCurrentCharge && !limitToCurrentChargeCanRun { return nil }
-            return ScheduleChoice(kind: kind, note: scheduleNote(for: kind.action(percent: limitInForce)))
-        }
+        ScheduleActionKind.allCases.map { ScheduleChoice(kind: $0, note: scheduleNote(for: $0.action(percent: limitInForce))) }
     }
 
     /// A few words when a task with this action can't be carried out here as things stand, for the
-    /// form's menu and the task's line: the feature's short reason, or that it's always skipped here.
+    /// form's menu and the task's line: the feature's short reason.
     func scheduleNote(for action: ScheduleAction) -> String? {
         let kind = ScheduleActionKind(action)
-        if kind == .limitToCurrentCharge && !limitToCurrentChargeCanRun { return "skipped on this Mac" }
         return canUse(kind.feature) ? nil : unavailableReason(kind.feature).short.lowercasedFirst
-    }
-
-    /// A scheduled "Set limit to the current charge" does something only where Plateau holds a limit of
-    /// its own (the simulator). Where macOS's Charge Limit holds the battery, `perform` always skips it.
-    var limitToCurrentChargeCanRun: Bool {
-        !realCapabilities || (canUse(.chargeLimit) && !canSetMacOSLimit && !limitHeldByMacOS)
     }
 }
 
@@ -111,7 +102,8 @@ struct ShortcutLink: Equatable {
             ShortcutLink(link: "plateau://discharge/50", summary: "Runs from the battery down to 50%, then goes back to the charger.", feature: .discharge),
             ShortcutLink(link: "plateau://topup", summary: "Charges to 100% once. It ends when you unplug.", feature: .topUp),
             ShortcutLink(link: "plateau://calibrate", summary: "Starts a calibration run, which takes several hours.", feature: .calibration),
-            ShortcutLink(link: "plateau://pause", summary: "Sets the charge limit to the charge right now\(stepped ? ", rounded down to a step of 5%" : ""), or to \(low)% if the charge is lower. It stays there until you change it.", feature: .chargeLimit),
+            ShortcutLink(link: "plateau://pause", summary: "Pauses charging \(AppModel.pauseLasts).", feature: .pauseCharging),
+            ShortcutLink(link: "plateau://resume", summary: "Resumes charging to your limit after a pause.", feature: .pauseCharging),
             ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running.", feature: nil),
             ShortcutLink(link: "plateau://lowpower/1", summary: "Turns Low Power Mode on for the power source in use. Put 0 at the end to turn it off.", feature: .lowPowerMode),
             ShortcutLink(link: "plateau://awake/60", summary: "Keeps the Mac awake for 60 minutes. Put 30, 180 or on (until you turn it off) at the end instead.", feature: nil),

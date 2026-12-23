@@ -977,9 +977,9 @@ struct MacOSLimitAppWiringTests {
         #expect(model.lastActionMessage == nil)
     }
 
-    @Test func heatProtectionSwitchesTheChargerOffOnThisMac() {
+    @Test func beforeTheLimitCheckPassesHeatProtectionSwitchesTheChargerOff() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        let (mac, model) = start(prefs)
+        let (mac, model) = start(prefs, policy: WritePolicy(adapterControl: true))
         #expect(model.canUse(.heatProtection))
         model.settings.heatProtectionEnabled = true
         model.settings.maxTemperatureC = 35
@@ -1007,7 +1007,7 @@ struct MacOSLimitAppWiringTests {
     /// runs its 5 minutes, instead of a new pause starting as soon as the helper answers again.
     @Test func aDroppedReplyDoesntCutShortTheChargingWindowAfterAHeatPause() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        let (mac, model) = start(prefs)
+        let (mac, model) = start(prefs, policy: WritePolicy(adapterControl: true))
         warm(mac, model)
         mac.run(10, model: model)
         #expect(mac.chargerOff && model.requested.mode == .heatPaused)
@@ -1029,7 +1029,7 @@ struct MacOSLimitAppWiringTests {
         let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
             .appendingPathComponent("plateau-heat-\(UUID().uuidString)", isDirectory: true))
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true), macOSLimit: prefs)
         var hooks = mac.hooks
         hooks.readSystemLimit = { prefs.limitReading }
         let first = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
@@ -1074,39 +1074,6 @@ struct MacOSLimitAppWiringTests {
         model.setLimit(83)
         #expect(prefs.values.limit == 85)
         withExtendedLifetime(mac) {}
-    }
-
-    /// plateau://pause under macOS's limit: the step at or below the charge, so charging stops now.
-    @Test func pauseUnderMacOSsLimitRoundsDownSoChargingStopsNow() {
-        let prefs = FakeMacOSLimit(state: 1, limit: 100)
-        let (mac, model) = start(prefs)
-        mac.level.percent = 87
-        mac.run(10, model: model)
-        #expect(model.snapshot?.percent == 87)
-        model.pauseChargingNow()
-        #expect(prefs.values.limit == 85)
-    }
-
-    /// plateau://pause asks about the limit it will really set, the same one it then sets (final review).
-    @Test func thePauseQuestionNamesTheLimitPauseSets() {
-        let prefs = FakeMacOSLimit(state: 1, limit: 100)
-        let (mac, model) = start(prefs)
-        mac.level.percent = 87
-        mac.run(10, model: model)
-        #expect(model.pauseLimit == 85)
-        mac.level.percent = 72
-        mac.run(10, model: model)
-        #expect(model.pauseLimit == 70)
-        mac.level.percent = 43
-        mac.run(10, model: model)
-        #expect(model.pauseLimit == 50, "never under the lowest limit")
-        mac.level.percent = 87
-        mac.run(10, model: model)
-        #expect(AppModel.linkDescription(["pause"], step: 5, pauseTo: model.pauseLimit)
-                == "Set the charge limit to 85%, the current charge rounded down to a step of 5% (it stays there until changed)")
-        #expect(AppModel.linkDescription(["pause"], pauseTo: 87)
-                == "Set the charge limit to 87%, the current charge (it stays there until changed)")
-        #expect(AppModel.linkDescription(["pause"]) == "Set the charge limit to the current charge (it stays there until changed)")
     }
 
     /// The link's question names the limit that will really be set.
@@ -1161,7 +1128,6 @@ struct MacOSLimitAppWiringTests {
         #expect(model.perform(.setChargeLimit(90)) { final = $0 } == AppModel.sentToHelperOutcome)
         #expect(final == "Done")
         #expect(prefs.values.limit == 90)
-        #expect(model.perform(.pauseCharging).hasPrefix("Skipped: only macOS can pause charging"))
         withExtendedLifetime(mac) {}
     }
 

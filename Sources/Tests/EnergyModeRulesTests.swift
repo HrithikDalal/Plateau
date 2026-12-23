@@ -338,21 +338,23 @@ struct EnergyModeModelTests {
         let storage = AppModel.Storage(defaults: store, historyDirectory: dir)
         // State saved before the rules existed (the frozen saved-state golden) loads, with the defaults.
         store.set(Data(try #require(EncodingGoldenTests.savedStateGolden).utf8), forKey: "plateau.state")
-        let old = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let mac = FakeMac()   // the models' hooks hold it unowned
+        defer { withExtendedLifetime(mac) {} }
+        let old = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(old.energyModeRules == EnergyModeRules() && old.tasks.count == 1)
         old.save()
         #expect(!String(decoding: try #require(store.data(forKey: "plateau.state")), as: UTF8.self).contains("energyModeRules"),
                 "at the defaults nothing new is written")
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 140; r.maxBatteryTemperatureC = 38
         old.energyModeRules = r
-        let reloaded = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let reloaded = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(reloaded.energyModeRules == r)
         // An unreadable value falls back to the defaults without losing the rest.
         let saved = try #require(store.data(forKey: "plateau.state"))
         var raw = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
         raw["energyModeRules"] = "garbage"
         store.set(try JSONSerialization.data(withJSONObject: raw), forKey: "plateau.state")
-        let damaged = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let damaged = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(damaged.energyModeRules == EnergyModeRules() && damaged.tasks.count == 1)
     }
 }

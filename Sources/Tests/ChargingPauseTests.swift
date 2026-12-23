@@ -175,3 +175,330 @@ struct HeatHoldRuleTests {
         #expect(step(&c, reading(66, temp: 37), s, 400).limitHold == 67)
     }
 }
+
+// MARK: - The app and the helper together
+
+/// A Mac whose macOS takes a new limit only at the next percent while it charges, as this one does.
+@MainActor
+final class PausingMac {
+    let prefs: FakeMacOSLimit
+    let mac: FakeMac
+    let hooks: AppHooks
+    let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("plateau-pause-\(UUID().uuidString)", isDirectory: true))
+    var model: AppModel
+
+    init(limit: Int = 80, percent: Int = 60, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true),
+         helperBuild: String? = nil) {
+        prefs = FakeMacOSLimit(state: 1, limit: limit)
+        mac = FakeMac(policy: policy, macOSLimit: prefs)
+        mac.helperBuild = helperBuild
+        var h = mac.hooks
+        h.readSystemLimit = { [prefs] in prefs.limitReading }
+        hooks = h
+        mac.level.percent = percent
+        mac.charging = true; mac.amperageMA = 3000; mac.temperatureC = 30
+        prefs.defersWhile = { [unowned mac] in mac.charging && mac.cablePluggedIn }
+        model = AppModel(launchMode: .normal, persist: true, hooks: h, storage: storage)
+        model.start()
+        run(5)
+    }
+
+    func run(_ seconds: TimeInterval) { mac.run(seconds, model: model) }
+
+    /// The battery's percentage changes: macOS takes what was waiting, and charges only under its limit.
+    func reach(_ percent: Int) {
+        mac.level.percent = percent
+        prefs.registerPending()
+        let on = percent < (prefs.reported ?? 100)
+        mac.charging = on; mac.amperageMA = on ? 3000 : 0
+    }
+
+    func relaunch() {
+        model = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
+        model.start()
+    }
+}
+
+@Suite("Pause charging: the app and the helper")
+@MainActor
+struct ChargingPauseAppTests {
+    @Test func aPauseHoldsTheLimitAndResumePutsYoursBack() {
+        let m = PausingMac(), model = m.model
+        #expect(model.pauseBlocker == nil)
+        #expect(model.startPause() == nil)
+        #expect(m.prefs.values == MCLValues(featureState: 1, limit: 61))
+        m.run(120)
+        #expect(m.prefs.writes.count == 1, "sent once, not again at every reading")
+        #expect(model.limitInForce == 80 && model.settings.chargeLimit == 80, "your limit is still yours")
+        // Still charging until the percentage changes: said as that, not as "Not enforced".
+        #expect(model.isEnforced && model.statusTitle == "Charging")
+        #expect(model.reasonLine == "Charging pauses at 61%")
+        #expect(model.notices == ["Charging pauses when the battery's percentage next changes, usually within a few minutes: macOS doesn't change its limit mid-charge."])
+        m.reach(61); m.run(60)
+        #expect(model.isEnforced && model.statusTitle == "Charging paused")
+        #expect(model.reasonLine == "Charging is paused until you resume it")
+        #expect(model.notices.isEmpty && model.lastActionMessage == nil)
+        #expect(!m.mac.chargerOff, "the Mac stays on the charger")
+        model.stopPause()
+        #expect(m.prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+        m.run(10)
+        #expect(m.prefs.writes.count == 2 && model.requested.mode == .charging && model.limitInForce == 80)
+    }
+
+    @Test func resumingBeforeMacOSTookThePauseLeavesTheLimitAsItWas() {
+        let m = PausingMac()
+        m.model.startPause()
+        m.run(5)
+        m.model.stopPause()
+        #expect(m.prefs.values.limit == 80)
+        m.reach(61); m.run(60)
+        #expect(m.prefs.reported == 80 && m.mac.charging && m.model.lastActionMessage == nil)
+    }
+
+    /// The pause can equal the limit macOS had before Plateau's first change, which clears the helper's record.
+    @Test func aPauseOnTheLimitMacOSHadBeforePlateauStillEnds() {
+        let m = PausingMac(limit: 77, percent: 70)
+        m.model.setLimit(90)
+        m.reach(76); m.run(10)
+        m.model.startPause()
+        #expect(m.prefs.values.limit == 77)
+        m.reach(77); m.run(30)
+        m.model.stopPause()
+        m.run(10)
+        #expect(m.prefs.values.limit == 90 && m.model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    @Test func unpluggingEndsItAndPutsTheLimitBack() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.mac.cablePluggedIn = false; m.mac.amperageMA = -1000
+        m.run(10)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+    }
+
+    @Test func quittingPutsTheLimitBackAndEndsThePause() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.model.shutdown()
+        #expect(m.prefs.values.limit == 80)
+        m.relaunch(); m.run(10)
+        #expect(m.model.controller.pausedAt == nil && m.model.controller.macOSLimitLiftedFrom == nil && m.prefs.values.limit == 80)
+    }
+
+    /// A crash puts nothing back (the helper leaves macOS's limit alone): the next launch does.
+    @Test func afterACrashTheNextLaunchPutsTheLimitBack() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        #expect(m.prefs.values.limit == 61)
+        m.relaunch(); m.run(10)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    @Test func aPauseMacOSNeverTakesEndsAndSaysSo() {
+        let m = PausingMac()
+        m.prefs.dropsPending = true
+        m.model.startPause()
+        m.run(60)
+        m.reach(61); m.run(180)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+    }
+
+    @Test func aLimitChangedElsewhereDuringAPauseStays() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.prefs.values = MCLValues(featureState: 1, limit: 90); m.prefs.reported = 90      // System Settings
+        m.run(70)
+        #expect(m.model.controller.pausedAt == nil && m.model.controller.macOSLimitLiftedFrom == nil)
+        #expect(m.prefs.values.limit == 90)
+        #expect(m.model.lastActionMessage?.contains("changed to 90%") == true)
+    }
+
+    @Test func aRefusedPauseSaysSo() {
+        let m = PausingMac()
+        m.prefs.failWrites = true
+        m.model.startPause()
+        #expect(m.model.controller.pausedAt == nil && m.model.controller.macOSLimitLiftedFrom == nil)
+        #expect(m.model.lastActionMessage == "Charging wasn't paused: macOS's Charge Limit couldn't be changed.")
+        m.run(60)
+        #expect(m.prefs.writes.isEmpty)
+    }
+
+    @Test func aMomentWithoutTheHelperDoesntEndAPause() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.mac.helperDown = true; m.run(40)
+        m.mac.helperDown = false; m.run(40)
+        #expect(m.model.controller.pausedAt == 61 && m.prefs.values.limit == 61 && m.model.limitInForce == 80)
+    }
+
+    @Test func aLimitChosenDuringAPauseIsTheOneThatComesBack() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.model.setLimit(90); m.model.tick()
+        #expect(m.prefs.values.limit == 61 && m.model.controller.pausedAt == 61)
+        m.model.stopPause()
+        #expect(m.prefs.values.limit == 90)
+        m.run(10)
+        m.reach(66); m.run(5)
+        m.model.startPause(); m.reach(67); m.run(10)
+        m.model.setLimit(60); m.model.tick()
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 60, "under the pause: that limit stops the charge now")
+    }
+
+    @Test func pausingATopUpAndGoingOn() {
+        let m = PausingMac(percent: 85)
+        m.mac.charging = false; m.mac.amperageMA = 0
+        m.model.startTopUp()
+        #expect(m.prefs.values.limit == 100)
+        m.reach(90); m.run(10)
+        #expect(m.model.startPause() == nil && m.prefs.values.limit == 91)
+        m.reach(91); m.run(10)
+        #expect(m.model.controller.topUpActive && m.model.requested.mode == .pausedByUser)
+        m.model.stopPause()
+        #expect(m.prefs.values.limit == 100 && m.model.controller.macOSLimitLiftedFrom == 80)
+        m.model.stopTopUp()
+        #expect(m.prefs.values.limit == 80)
+    }
+
+    @Test func whyItCantPause() {
+        func why(_ m: PausingMac) -> String? { m.model.pauseBlocker?.short }
+        #expect(why(PausingMac(percent: 40)) == "Under 50%")
+        #expect(why(PausingMac(percent: 80)) == "At the limit")
+        #expect(why(PausingMac(policy: WritePolicy(adapterControl: true))) != nil)
+        #expect(why(PausingMac(helperBuild: "older")) == "Update helper")
+        let m = PausingMac()
+        m.mac.cablePluggedIn = false; m.run(5)
+        #expect(why(m) == "Plug in first")
+        m.mac.cablePluggedIn = true; m.run(5)
+        m.model.startCalibration(); m.run(5)
+        #expect(why(m) == "Calibrating")
+        let d = PausingMac(percent: 70)
+        #expect(d.model.startDischarge(to: 60) == nil); d.run(5)
+        #expect(why(d) == "Discharging")
+        #expect(d.model.startPause() == d.model.pauseBlocker?.full && d.model.controller.pausedAt == nil)
+    }
+
+    @Test func aBatteryThatCantBeReadEndsAPause() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.mac.batteryUnreadable = true
+        m.run(60)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.lastActionMessage?.contains("the pause") == true)
+    }
+
+    @Test func theMenuTheLinksAndTheScheduleUseTheSamePause() throws {
+        let m = PausingMac(), model = m.model
+        #expect(model.quickItems.contains(AppModel.QuickItem(title: "Pause charging", action: .pause)))
+        model.run(.pause)
+        #expect(model.controller.pausedAt == 61)
+        #expect(model.quickItems.contains(AppModel.QuickItem(title: "Resume charging", action: .resume)))
+        model.run(.resume)
+        #expect(model.controller.pausedAt == nil)
+        var asked: [String] = []
+        model.confirmLink = { asked.append($0); return true }
+        model.handle(url: try #require(URL(string: "plateau://pause")))
+        #expect(model.controller.pausedAt == 61 && asked == ["Pause charging until you resume it, unplug or quit Plateau"])
+        model.handle(url: try #require(URL(string: "plateau://resume")))
+        #expect(model.controller.pausedAt == nil && asked.count == 1, "going back to normal isn't asked about")
+        #expect(model.perform(.pauseCharging) == "Done" && model.controller.pausedAt == 61)
+        #expect(model.scheduleHint(for: .pauseCharging) == "Charging stays paused until you resume it, unplug or quit Plateau.")
+        model.stopPause()
+        m.mac.level.percent = 40; m.run(5)
+        #expect(model.perform(.pauseCharging).hasPrefix("Skipped: "))
+        model.handle(url: try #require(URL(string: "plateau://pause")))
+        #expect(asked.count == 1 && model.lastActionMessage?.hasPrefix("Charging wasn't paused: ") == true, "said at once, not after asking")
+    }
+
+    @Test func setupChecksAndHelperChangesWaitForAPause() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        #expect(m.model.macOSLimitLiftInUse)
+        #expect(AppModel.checkWaitsForMacOSLimit.contains("pause"))
+    }
+
+    @Test func theSimulatorPausesItsOwnBattery() {
+        let model = AppModel(launchMode: .simulationOnly, persist: false)
+        model.sim = SimulatedBattery(charge: 60, pluggedIn: true)
+        model.tick()
+        #expect(model.startPause() == nil)
+        let at = model.sim.charge
+        for _ in 0..<10 { model.tick() }
+        #expect(model.sim.charge <= at && model.statusTitle == "Charging paused" && model.notices.isEmpty)
+        model.stopPause()
+        for _ in 0..<5 { model.tick() }
+        #expect(model.sim.charge > at)
+    }
+}
+
+@Suite("Heat protection on macOS's limit: the app and the helper")
+@MainActor
+struct HeatHoldAppTests {
+    private func warm(_ m: PausingMac) {
+        m.model.settings.heatProtectionEnabled = true
+        m.model.settings.maxTemperatureC = 35
+        m.mac.temperatureC = 37
+    }
+
+    @Test func aWarmBatteryHoldsTheLimitWithTheChargerOnAndCoolingPutsItBack() {
+        let m = PausingMac()
+        warm(m); m.run(10)
+        #expect(!m.mac.chargerOff && m.prefs.values.limit == 61 && m.model.requested.mode == .heatPaused)
+        m.reach(61); m.run(900)
+        #expect(m.prefs.writes.count == 1, "hot for 15 minutes: one pause")
+        #expect(m.model.isEnforced && m.model.statusTitle == "Too warm, paused" && m.model.notices.isEmpty)
+        m.mac.temperatureC = 32; m.run(310)
+        #expect(m.prefs.values.limit == 80 && m.model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    /// macOS would keep the held limit all night, with nothing awake to put it back.
+    @Test func sleepPutsTheLimitBackFirst() {
+        let m = PausingMac()
+        warm(m); m.run(10); m.reach(61); m.run(10)
+        m.model.systemWillSleep()
+        #expect(m.prefs.values.limit == 80 && m.model.controller.macOSLimitLiftedFrom == nil)
+        m.mac.now += 3600
+        m.model.systemDidWake(); m.run(10)
+        #expect(m.model.limitInForce == 80)
+    }
+
+    /// A pause you asked for stays through sleep.
+    @Test func sleepKeepsAPauseYouAskedFor() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(10)
+        m.model.systemWillSleep()
+        #expect(m.prefs.values.limit == 61)
+        m.model.systemDidWake(); m.run(10)
+        #expect(m.model.controller.pausedAt == 61)
+    }
+
+    @Test func aHelperFromAnotherVersionKeepsTheChargerSwitch() {
+        let m = PausingMac(helperBuild: "older")
+        warm(m); m.run(10)
+        #expect(m.mac.chargerOff && m.prefs.writes.isEmpty)
+    }
+
+    @Test func theLimitCheckAloneIsEnough() {
+        let m = PausingMac(policy: WritePolicy(macOSChargeLimit: true))
+        #expect(m.model.canUse(.heatProtection))
+        warm(m); m.run(10)
+        #expect(m.prefs.values.limit == 61)
+        let low = PausingMac(percent: 40, policy: WritePolicy(macOSChargeLimit: true))
+        warm(low); low.run(10)
+        #expect(!low.mac.chargerOff && low.prefs.writes.isEmpty && low.model.requested.mode == .charging)
+    }
+
+    @Test func duringATopUpItGoesBackTo100() {
+        let m = PausingMac()
+        m.model.startTopUp(); m.reach(61); m.run(10)
+        warm(m); m.run(10)
+        #expect(m.prefs.values.limit == 62)
+        m.reach(62); m.mac.temperatureC = 30; m.run(310)
+        #expect(m.prefs.values.limit == 100 && m.model.controller.topUpActive)
+        m.model.stopTopUp()
+        #expect(m.prefs.values.limit == 80)
+    }
+}

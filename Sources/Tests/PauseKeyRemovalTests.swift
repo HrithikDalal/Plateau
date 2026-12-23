@@ -32,7 +32,9 @@ struct PauseKeyRemovalTests {
         let store = MemoryStateStore()
         let storage = AppModel.Storage(defaults: store, historyDirectory: URL(fileURLWithPath: dir + "/history"))
         store.set(Data(Self.oldSavedState.utf8), forKey: "plateau.state")
-        let model = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let mac = FakeMac()   // the model's hooks hold it unowned
+        defer { withExtendedLifetime(mac) {} }
+        let model = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(model.settings.chargeLimit == 75 && model.settings.heatProtectionEnabled, "nothing else is lost")
         #expect(model.tasks.count == 1)
         model.save()

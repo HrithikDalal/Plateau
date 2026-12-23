@@ -63,7 +63,7 @@ struct SetupStoryMatrixTests {
     /// The table behind every "Turns on" line and every "Waiting for … check" badge.
     @Test func eachFeatureNamesItsCheck() {
         #expect(SetupFeature.adapterControl.turnsOn == [.heatProtection, .discharge, .calibration])
-        #expect(SetupFeature.macOSChargeLimit.turnsOn == [.chargeLimit, .topUp])
+        #expect(SetupFeature.macOSChargeLimit.turnsOn == [.chargeLimit, .topUp, .pauseCharging, .heatProtection])
         #expect(SetupFeature.powerMode.turnsOn == [.lowPowerMode, .highPowerRules])
         #expect(SetupFeature.powerMetrics.turnsOn == [.powerBreakdown])
         #expect(FeatureID.batteryMonitoring.setupCheck == nil && FeatureID.schedule.setupCheck == nil)
@@ -318,11 +318,11 @@ final class SetupStoryAppTests {
 struct SetupRowStoryTests {
     @Test func eachRowSaysWhatItTurnsOn() {
         #expect(SetupRow.turnsOn(.adapterControl) == "Turns on: Discharge, Calibration and Heat protection")
-        #expect(SetupRow.turnsOn(.macOSChargeLimit) == "Turns on: changing the limit from Plateau, and Top up")
+        #expect(SetupRow.turnsOn(.macOSChargeLimit) == "Turns on: changing the limit from Plateau, Top up, Pause charging and Heat protection")
         #expect(SetupRow.turnsOn(.powerMode) == "Turns on: Low Power Mode and High Power Mode")
         #expect(SetupRow.turnsOn(.powerMetrics) == "Turns on: CPU, GPU and Neural Engine power on Overview")
         // Every feature the check really switches on (tested against the matrix above) is named.
-        let words: [FeatureID: String] = [.chargeLimit: "limit", .topUp: "Top up", .heatProtection: "Heat protection",
+        let words: [FeatureID: String] = [.chargeLimit: "limit", .topUp: "Top up", .pauseCharging: "Pause charging", .heatProtection: "Heat protection",
                                           .discharge: "Discharge", .calibration: "Calibration", .lowPowerMode: "Low Power Mode",
                                           .highPowerRules: "High Power Mode", .powerBreakdown: "power"]
         for f in SetupFeature.allCases {
