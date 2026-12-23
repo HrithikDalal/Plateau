@@ -78,6 +78,15 @@ final class SetupCheckRunner: @unchecked Sendable {
     private var current: (check: RunningCheck, stop: StopRequest)?
     private var lastStarts: [SetupFeature: (at: Date, stamp: String)] = [:]
     private var _policyGeneration = 0
+    /// What the end of a check couldn't save (a full disk, say): the switch-off of a feature whose check
+    /// didn't pass, and records. In force all the same until saved: the service keeps the feature off
+    /// (`heldOff`), `status` shows the record, and `saveWhatWasntSaved` tries again at the service's next
+    /// look. A restart of the helper before then loses them.
+    private var unsavedOff: Set<SetupFeature> = []
+    private var unsavedRecords: [SetupFeature: CheckRecord] = [:]
+    /// Held while a check's end, or a retry of what it couldn't save, writes its files, so a retried
+    /// switch-off can't land after a newer pass of the same feature.
+    private let saving = NSLock()
 
     /// `start` runs a check's work: the daemon on a background thread, tests inline or later.
     init(store: SetupStore, checks: [SetupFeature: SetupCheck], stamp: String, helperSource: String,
@@ -102,6 +111,11 @@ final class SetupCheckRunner: @unchecked Sendable {
     /// Wall-clock time, as the records use (the service's own `now` is monotonic in the daemon).
     var now: Date { clock() }
     var policyGeneration: Int { locked { _policyGeneration } }
+    /// Features whose check didn't pass but whose switch-off couldn't be saved yet: off all the same.
+    var heldOff: Set<SetupFeature> { locked { unsavedOff } }
+
+    /// A feature's last result: one that couldn't be saved yet, else the one on disk.
+    func record(_ f: SetupFeature) -> CheckRecord? { locked { unsavedRecords[f] } ?? store.record(f) }
 
     /// Starts `f`'s check. Returns nil once started, otherwise why not.
     func run(_ f: SetupFeature) -> String? {
@@ -147,6 +161,8 @@ final class SetupCheckRunner: @unchecked Sendable {
     }
 
     private func finish(_ f: SetupFeature, _ outcome: SetupCheckOutcome) {
+        saving.lock()
+        defer { saving.unlock() }
         let (lines, stamp) = locked { (current?.check.lines ?? [], _stamp) }
         var record = CheckRecord(feature: f, result: .failed, stamp: stamp, checkVersion: f.checkVersion,
                                  helperSource: helperSource, finishedAt: clock(), lines: lines)
@@ -155,7 +171,7 @@ final class SetupCheckRunner: @unchecked Sendable {
             record.result = .passed
             do {
                 try store.enable(f, evidence: evidence, stamp: stamp)
-                locked { _policyGeneration += 1 }
+                locked { unsavedOff.remove(f); _policyGeneration += 1 }
             } catch {
                 record.result = .failed
                 record.detail = "The check passed, but the setting couldn't be saved (\(error))."
@@ -167,7 +183,7 @@ final class SetupCheckRunner: @unchecked Sendable {
         case .stopped(let why): record.result = .stopped; record.detail = why
         case .restoring(let why): record.result = .restoring; record.detail = why
         }
-        try? store.save(record)
+        saveRecord(record)
         // The check ran with its own controller: the service re-reads the record (and the policy).
         locked { current = nil; _policyGeneration += 1 }
     }
@@ -180,32 +196,60 @@ final class SetupCheckRunner: @unchecked Sendable {
             return "Plateau couldn't undo its \(f.rawValue) change, so the feature stays on. Try again, or reset the helper."
         }
         do { try store.disable(f) } catch { return "The setting couldn't be saved (\(error))." }
-        locked { _policyGeneration += 1 }
-        var record = store.record(f) ?? CheckRecord(feature: f, result: .stopped, detail: "Switched off by you",
+        locked { unsavedOff.remove(f); _policyGeneration += 1 }
+        var record = self.record(f) ?? CheckRecord(feature: f, result: .stopped, detail: "Switched off by you",
                                                     stamp: stamp, checkVersion: f.checkVersion,
                                                     helperSource: helperSource, finishedAt: clock())
         record.switchedOffByYou = true
-        try? store.save(record)
+        saveRecord(record)
         return nil
     }
 
-    func status() -> SetupStatus { store.status(running: running) }
+    func status() -> SetupStatus {
+        var s = store.status(running: running)
+        let unsaved = locked { unsavedRecords }
+        for i in s.features.indices { if let r = unsaved[s.features[i].feature] { s.features[i].record = r } }
+        return s
+    }
 
     /// A check that ended `.restoring` is over once macOS has its limit back: recorded as failed with `detail`.
     func restoreFollowed(_ f: SetupFeature, detail: String) {
-        guard var record = store.record(f), record.result == .restoring else { return }
+        guard var record = self.record(f), record.result == .restoring else { return }
         record.result = .failed
         record.detail = detail
-        try? store.save(record)
+        saving.lock()
+        defer { saving.unlock() }
+        saveRecord(record)
         switchOffAfterFailure(f)
+    }
+
+    /// Tries again to save what the end of a check couldn't (`unsavedOff`, `unsavedRecords`).
+    func saveWhatWasntSaved() {
+        guard locked({ !unsavedOff.isEmpty || !unsavedRecords.isEmpty }) else { return }
+        saving.lock()
+        defer { saving.unlock() }
+        for f in locked({ unsavedOff }) where (try? store.disable(f)) != nil {
+            locked { unsavedOff.remove(f); _policyGeneration += 1 }
+        }
+        for r in locked({ Array(unsavedRecords.values) }) { saveRecord(r) }
+    }
+
+    /// Saves a record, or keeps it to show and to save later.
+    private func saveRecord(_ r: CheckRecord) {
+        let saved = (try? store.save(r)) != nil
+        locked { unsavedRecords[r.feature] = saved ? nil : r }
     }
 
     /// A feature whose check didn't pass is off, whatever was on before (an older pass, a hand-written
     /// policy): the row says "Didn't pass", and the policy agrees. The check has already undone its own
-    /// change; anything it couldn't undo stays on record for the rollback.
+    /// change; anything it couldn't undo stays on record for the rollback. A switch-off that can't be
+    /// saved is held (`heldOff`) until it can.
     private func switchOffAfterFailure(_ f: SetupFeature) {
-        guard (try? store.disable(f)) != nil else { return }
-        locked { _policyGeneration += 1 }
+        let saved = (try? store.disable(f)) != nil
+        locked {
+            if saved { unsavedOff.remove(f) } else { unsavedOff.insert(f) }
+            _policyGeneration += 1
+        }
     }
 
     private struct RunRefusal: Error { let why: String }

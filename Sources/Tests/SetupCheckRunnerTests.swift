@@ -176,6 +176,52 @@ struct SetupCheckRunnerTests {
         }
     }
 
+    /// A check that fails while nothing can be saved (a full disk): the feature is off all the same, its
+    /// row says it didn't pass, and both are saved once there's room again.
+    @Test func aFailedCheckThatCantBeSavedStillSwitchesItsFeatureOff() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.passedEarlier(.adapterControl)
+        rig.checks[.adapterControl] = { _, _ in .failed("the battery kept charging") }
+        let svc = rig.service()
+        rig.store.writeFile = { _, path, _ in throw FileWriteError(path: path, step: .write, errno: ENOSPC) }
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        #expect(rig.policyOnDisk?.adapterControl == true, "nothing could be saved")
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+                            now: setupT0.addingTimeInterval(5))
+        #expect(r.policy?.adapterControl == false && r.applied?.adapterEnabled == true, "the charger isn't switched off")
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
+        let row = svc.process(HelperRequest(command: .checkStatus), now: setupT0.addingTimeInterval(6)).setup?.state(.adapterControl)
+        #expect(row?.record?.result == .failed && row?.record?.detail == "the battery kept charging", "the row says it didn't pass")
+        // Room again: the next look saves both.
+        rig.store.writeFile = FileTrust.writeAtomically(_:to:ownedByRoot:)
+        _ = svc.process(HelperRequest(command: .status), now: setupT0.addingTimeInterval(10))
+        #expect(rig.policyOnDisk?.adapterControl == false)
+        #expect(rig.store.record(.adapterControl)?.result == .failed)
+        let later = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+                                now: setupT0.addingTimeInterval(15))
+        #expect(later.policy?.adapterControl == false && rig.smc.keys["CHIE"]!.bytes == [0x00])
+    }
+
+    /// The same, when the failed check also left the charger off on record (its restore didn't read
+    /// back): keeping the feature off never keeps the charger off. The next request switches it on.
+    @Test func aFailedCheckThatCantBeSavedNeverKeepsTheChargerOff() throws {
+        let rig = SetupRig(consent: [.adapterControl])
+        try rig.passedEarlier(.adapterControl)
+        rig.checks[.adapterControl] = { [unowned rig] _, _ in
+            try? rig.chargerHeldOff()
+            return .failed("the charger key didn't read back as on after the check (08); Plateau keeps it on record to restore")
+        }
+        let svc = rig.service()
+        rig.store.writeFile = { _, path, _ in throw FileWriteError(path: path, step: .write, errno: ENOSPC) }
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x08])
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+                            now: setupT0.addingTimeInterval(5))
+        #expect(r.policy?.adapterControl == false && r.applied?.adapterEnabled == true)
+        #expect(rig.smc.keys["CHIE"]!.bytes == [0x00], "switched back on")
+        #expect(rig.controller?.hasOutstandingChanges == false)
+    }
+
     @Test func onceAnHour() {
         let rig = SetupRig(consent: [.powerMode])
         rig.passing(.powerMode)

@@ -704,10 +704,15 @@ final class SMCController {
         return clear() ? .restored : .failed
     }
 
-    /// Reads the policy again, after the setup runner has switched a feature on or off.
-    func reloadPolicy() {
+    /// Reads the policy again, after the setup runner has switched a feature on or off. `keepingOff`:
+    /// features whose check failed but whose switch-off couldn't be saved yet; off all the same.
+    func reloadPolicy(keepingOff: Set<String> = []) {
         let note = policyNote
         (policy, policyNote) = policyLoader()
+        if !keepingOff.isEmpty {
+            for name in keepingOff { policy.setEnabled(name, false) }
+            policyNote += " Off after a failed check, not saved yet: \(keepingOff.sorted().joined(separator: ", "))."
+        }
         if policyNote != note { log("policy reloaded: \(policyNote)") }
     }
 

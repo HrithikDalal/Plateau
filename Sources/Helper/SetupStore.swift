@@ -106,9 +106,12 @@ final class SetupStore {
         if requireRoot, chown(path, 0, 0) != 0 { throw SetupStoreError.ownership(path) }
     }
 
+    /// Writes one file whole or not at all. Tests make it fail, as a full disk would.
+    var writeFile: (_ data: Data, _ path: String, _ ownedByRoot: Bool) throws -> Void = FileTrust.writeAtomically(_:to:ownedByRoot:)
+
     /// Mode 644 (and root:wheel in production), written whole or not at all (`FileTrust.writeAtomically`).
     private func writeAtomically(_ data: Data, to path: String) throws {
-        do { try FileTrust.writeAtomically(data, to: path, ownedByRoot: requireRoot) }
+        do { try writeFile(data, path, requireRoot) }
         catch let e as FileWriteError { throw e.step == .ownership ? SetupStoreError.ownership(path) : SetupStoreError.write(path) }
     }
 

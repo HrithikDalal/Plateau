@@ -301,7 +301,7 @@ final class HelperService {
     /// look whether macOS has taken it. When it has, the record ends as failed: the check didn't show
     /// what it needed in time, so it isn't a pass.
     private func followCheckRestore(_ controller: SMCController) {
-        guard let setup, setup.running == nil, let record = setup.store.record(.macOSChargeLimit),
+        guard let setup, setup.running == nil, let record = setup.record(.macOSChargeLimit),
               record.result == .restoring else { lastRestoreFollow = nil; return }
         let now = setup.now   // the record's clock, not the service's monotonic one
         guard now.timeIntervalSince(lastRestoreFollow ?? record.finishedAt) >= Self.restoreFollowSeconds else { return }
@@ -313,13 +313,15 @@ final class HelperService {
     }
 
     /// Reloads the controller's policy and record if the setup runner changed the policy or a check
-    /// ended since the last look.
+    /// ended since the last look. A feature whose check failed is kept off even when its switch-off
+    /// couldn't be saved yet (a full disk); the save is tried again here first.
     private func syncPolicy() {
         guard let setup, let controller else { return }
+        setup.saveWhatWasntSaved()
         let generation = setup.policyGeneration
         guard generation != policySeen else { return }
         policySeen = generation
-        controller.reloadPolicy()
+        controller.reloadPolicy(keepingOff: Set(setup.heldOff.map(\.rawValue)))
         controller.refreshFromRecord()
     }
 
