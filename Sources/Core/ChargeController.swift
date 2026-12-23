@@ -44,10 +44,12 @@ public struct ChargeController: Codable, Equatable, Sendable {
     public static let minimumDischargeTarget = 10
     /// Heat protection on the charger switch never runs the battery down to this or below.
     public static let heatChargerFloor = 20
-    /// A pause on the charger switch ends at a reading this many points above the floor, not at the floor:
-    /// the battery gauge refreshes the charge about once a minute (SAFETY §1), so under a heavy load (up to
-    /// 2% a minute) the reading after the last one above the margin is still above the floor.
-    public static let heatChargerFloorMargin = 2
+    /// A pause on the charger switch ends at a reading this many points above the floor, not at the floor.
+    /// The battery gauge refreshes the charge about once a minute (SAFETY §1) and Plateau acts on it up to an
+    /// update interval later (20 s at the slowest), so the battery keeps draining for up to 80 s after the
+    /// last reading above this. Three points cover a drain of up to 2% a minute (120 W from a 100 Wh battery)
+    /// at any update interval, with room to spare.
+    public static let heatChargerFloorMargin = 3
     /// A new heat pause on the charger switch needs at least this charge, so the floor has a margin.
     public static let heatChargerStart = 25
     /// At least this many mA into the battery counts as a real charge for heat protection on the charger.

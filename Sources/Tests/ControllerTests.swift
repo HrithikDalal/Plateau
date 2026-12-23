@@ -358,29 +358,39 @@ struct HeatTests {
                 "a charging window, not a new pause")
     }
 
-    /// A battery that stays warm under a heavy load: 1.5% a minute out of it while the charger is off (about
-    /// 90 W from this Mac's battery), 0.5% a minute into it while the charger is on. The charge is read every
-    /// 5 s (the default), every 20 s (the slowest setting) and once a minute (how often the battery gauge
-    /// refreshes it, SAFETY §1). However it's read, no reading is 20% or below.
+    /// A battery that stays warm under a heavy load: 2% a minute out of it while the charger is off (120 W
+    /// from this Mac's 100 Wh battery), 0.5% a minute into it while the charger is on. The battery gauge
+    /// refreshes the charge once a minute (SAFETY §1), and Plateau reads it every 5 s (the default) or every
+    /// 20 s (the slowest setting), at any offset from the gauge's refresh. No reading is 20% or below.
     @Test func withoutAPauseSwitchAHeavyLoadNeverTakesTheBatteryTo20() {
         var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
-        for every in [5.0, 20, 60] {
-            let c = Harness()
-            var pct = 60.0, chargerOn = true, lowest = 100, seconds = 0.0
-            while seconds < 8 * 3600 {
-                let held = !chargerOn
-                let charging = chargerOn && pct < 80
-                let reading = BatterySnapshot(timestamp: t0, percent: Int(pct), isPluggedIn: !held, isCharging: charging,
-                                              fullyCharged: false, amperageMA: held ? -7000 : (charging ? 2000 : 0),
-                                              temperatureC: 38)
-                lowest = min(lowest, reading.percent)
-                chargerOn = c.step(reading, settings: s, now: t0 + seconds, chargerHeldOff: held, heatByCharger: true).adapterEnabled
-                pct += (chargerOn ? (pct < 80 ? 0.5 : 0) : -1.5) * every / 60
-                seconds += every
+        var lowest: [String: Int] = [:]
+        for every in [5, 20] {
+            for offset in 0..<every {
+                for start in 0..<20 {
+                    let c = Harness()
+                    var pct = 60 + Double(start) / 20, chargerOn = true, gauge = 60, low = 100
+                    for second in 0..<(3 * 3600) {
+                        if second % 60 == 0 { gauge = Int(pct); low = min(low, gauge) }
+                        if second % every == offset {
+                            let held = !chargerOn
+                            let charging = chargerOn && pct < 80
+                            let reading = BatterySnapshot(timestamp: t0, percent: gauge, isPluggedIn: !held, isCharging: charging,
+                                                          fullyCharged: false, amperageMA: held ? -9000 : (charging ? 2000 : 0),
+                                                          temperatureC: 38)
+                            chargerOn = c.step(reading, settings: s, now: t0 + Double(second), chargerHeldOff: held,
+                                               heatByCharger: true).adapterEnabled
+                        }
+                        pct += (chargerOn ? (pct < 80 ? 0.5 : 0) : -2) / 60
+                    }
+                    if low <= ChargeController.heatChargerFloor {
+                        lowest["every \(every) s, \(offset) s after the gauge, from \(60 + Double(start) / 20)%"] = low
+                    }
+                }
             }
-            #expect(lowest > ChargeController.heatChargerFloor, "read every \(Int(every)) s: lowest reading \(lowest)%")
         }
+        #expect(lowest.isEmpty, "read \(lowest.count) ways, the battery read 20% or below: \(lowest.sorted { $0.key < $1.key }.prefix(3))")
     }
 
     @Test func extendsPauseWhileStillHot() {
