@@ -2,7 +2,7 @@
 
 # Plateau
 
-<sub>Made by <a href="#made-by-kiln">Kiln</a></sub>
+<sub>Made by <a href="https://hrithikdalal.com/kiln/">Kiln</a></sub>
 
 **A menu-bar app that looks after your Mac's battery.** Plateau shows what the battery is doing right
 now and how it has behaved over the last week. It can hold the charge at a limit that's gentler on the
@@ -406,14 +406,12 @@ repository's social preview (on GitHub: **Settings → General → Social previe
 
 ## Made by Kiln
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/kiln-wordmark-white.svg">
-  <img src="docs/brand/kiln-wordmark.svg" height="44" alt="kiln">
-</picture>
+<a href="https://hrithikdalal.com/kiln/"><img src="docs/brand/kiln-badge.svg" height="56" alt="Kiln"></a>
 
-Plateau is made by Kiln, which also makes plugins for WordPress. Plateau keeps its own icon and
-colours: inside the app, each colour stands for a battery state. Kiln's logo files are in
-[docs/brand](docs/brand).
+Plateau is made by [Kiln](https://hrithikdalal.com/kiln/), which also makes plugins for WordPress.
+Plateau keeps its own icon and colours: inside the app, each colour stands for a battery state. Kiln's
+logo files are in [docs/brand](docs/brand), and Plateau has a page on Kiln's site:
+[hrithikdalal.com/kiln/plateau](https://hrithikdalal.com/kiln/plateau/).
 
 ## Licence
 
