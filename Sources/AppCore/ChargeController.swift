@@ -261,7 +261,6 @@ public struct ChargeController: Codable, Equatable, Sendable {
         // The pause that holds the limit now can be extended; any other that is over gets its charging window.
         let mayExtend = holding && heatHeld != nil
         if heatOn && !mayExtend { heat.endPauseIfOver(now: now) }
-        if way == .none, heatHeld != nil { heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window)) }
         let realCharge = s.isCharging || s.amperageMA >= Self.heatChargingMA
         let heatMayStart = !heatOn || heat.isPaused(at: now) || mayExtend
             || (realCharge && (holding || (way == .charger && s.percent >= Self.heatChargerStart)))

@@ -98,12 +98,13 @@ struct HeatHoldRuleTests {
         #expect(out.reason == "Battery at 36.0 °C is above 35 °C: charging is paused until it cools")
     }
 
-    /// Hot for 20 minutes: one pause at one value, not one every five minutes a little higher.
+    /// Hot for 20 minutes: one pause at one value, not one every five minutes a little higher, nor one that
+    /// follows the battery down while it rests under macOS's limit.
     @Test func itStaysPausedWhileTheBatteryIsHot() {
         var c = ChargeController(); let s = settings(heat: true)
         #expect(step(&c, reading(60, temp: 37), s, 0).limitHold == 61)
         for minute in 1...20 {
-            #expect(step(&c, reading(61, temp: 37, charging: false), s, Double(minute * 60)).limitHold == 61, "minute \(minute)")
+            #expect(step(&c, reading(minute < 10 ? 61 : 59, temp: 37, charging: false), s, Double(minute * 60)).limitHold == 61, "minute \(minute)")
         }
         let cooled = step(&c, reading(61, temp: 33, charging: false), s, 26 * 60)
         #expect(cooled.limitHold == nil && cooled.allowCharging)
@@ -153,6 +154,11 @@ struct HeatHoldRuleTests {
         c.sleepPending = true
         let out = step(&c, reading(61, temp: 37, charging: false), s, 60)
         #expect(out.limitHold == nil && out.adapterEnabled)
+        // It has ended, so waking up warm charges for its five minutes first, on either way of pausing.
+        c.sleepPending = false
+        let awake = step(&c, reading(61, temp: 37), s, 90)
+        #expect(awake.limitHold == nil && awake.adapterEnabled && awake.mode == .charging)
+        #expect(step(&c, reading(63, temp: 37), s, 400).limitHold == 64)
     }
 
     @Test func switchingItOffEndsThePauseAndResumingAPauseDoesntRestartIt() {
@@ -389,6 +395,21 @@ struct ChargingPauseAppTests {
         #expect(m.prefs.values.limit == 100 && m.model.controller.macOSLimitLiftedFrom == 80)
         m.model.stopTopUp()
         #expect(m.prefs.values.limit == 80)
+    }
+
+    /// As above, with the pause on the limit macOS had before Plateau's first change.
+    @Test func aTopUpPausedOnTheOriginalLimitGoesOn() {
+        let m = PausingMac(limit: 77, percent: 70)
+        m.model.setLimit(90)
+        m.model.startTopUp()
+        m.reach(76); m.run(10)
+        m.model.startPause()
+        m.reach(77); m.run(10)
+        #expect(m.prefs.values.limit == 77)
+        m.model.stopPause(); m.run(10)
+        #expect(m.prefs.values.limit == 100 && m.model.controller.topUpActive && m.model.controller.macOSLimitLiftedFrom == 90)
+        m.model.stopTopUp(); m.run(10)
+        #expect(m.prefs.values.limit == 90)
     }
 
     @Test func whyItCantPause() {
