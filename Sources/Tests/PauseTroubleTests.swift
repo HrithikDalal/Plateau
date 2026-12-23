@@ -285,6 +285,33 @@ struct PauseTroubleTests {
         #expect(m.prefs.values.limit == 90)
     }
 
+    /// System Settings' slider passes 85% on its way to 95%, and 70% is chosen in Plateau right after.
+    @Test(arguments: Array(stride(from: 0.0, through: 30, by: 5))) func aSliderDraggedInSystemSettingsDoesntOutlastPlateausChoice(after: Double) {
+        let m = PausingMac()
+        m.model.startTopUp(); m.reach(61); m.run(60 + after)
+        m.prefs.values = MCLValues(featureState: 1, limit: 85); m.prefs.notifyChanged(); m.run(5)
+        guard m.model.controller.macOSLimitLiftedFrom != nil else { return }     // 85% heard: the Top up has ended
+        m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()
+        m.model.setLimit(70); m.run(60)
+        m.model.stopTopUp(); m.run(60)
+        #expect(m.prefs.values.limit == 70)
+    }
+
+    @Test(arguments: ["unreachable", "refuses", "no answer"]) func thatChoiceIsKeptInTheSimulatorToo(how: String) {
+        let m = paused()
+        m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()
+        m.model.setLimit(90)
+        switch how {
+        case "unreachable": m.mac.helperDown = true
+        case "refuses": m.prefs.failWrites = true
+        default: m.gate.losesReply = { _ in true }
+        }
+        m.model.simulation = true
+        m.mac.helperDown = false; m.prefs.failWrites = false; m.gate.losesReply = nil
+        m.run(120)
+        #expect(m.prefs.values.limit == 90)
+    }
+
     @Test func quittingRightAfterThatChoiceKeepsItToo() {
         let m = paused()
         m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()

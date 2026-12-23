@@ -109,7 +109,8 @@ extension AppModel {
     /// have told of it: theirs from Plateau is the later choice.
     private func replacesEarlierChoice(_ now: Int?) -> Bool {
         guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsSince <= chosen.afterReply + 1, let now else { return false }
-        limitWork.chosenMeanwhile = nil
+        // Kept until a reply made after the choice: System Settings may have moved again before it.
+        if link.macOSLimitPrefsCount > chosen.afterReply { limitWork.chosenMeanwhile = nil }
         controller.replaceLimit(now, with: chosen.value)
         return true
     }
@@ -164,6 +165,7 @@ extension AppModel {
         case .none, .limitOff: return
         case .finished: controller = next
         case .changedElsewhere(let now, let yours):
+            if replacesEarlierChoice(now) { return }        // the next look sends it on
             controller = next
             lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
         case .send(let value, let over):

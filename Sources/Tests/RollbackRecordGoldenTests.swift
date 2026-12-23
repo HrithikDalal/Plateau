@@ -45,6 +45,13 @@ struct RollbackRecordGoldenTests {
             let actual = try bytes(state)
             #expect(actual == golden)
         }
+        // Only while a write isn't confirmed.
+        var unconfirmed = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                                      macOSLimitWritten: MCLValues(featureState: 1, limit: 90))
+        unconfirmed.macOSLimitReplaced = MCLValues(featureState: 1, limit: 61)
+        let golden = #"{"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitReplaced":{"featureState":1,"limit":61},"macOSLimitWritten":{"featureState":1,"limit":90},"schema":1}"#
+        #expect(try bytes(unconfirmed) == golden)
+        #expect(try JSONDecoder().decode(HelperState.self, from: Data(golden.utf8)) == unconfirmed)
     }
 
     @Test func twoMechanismsAreBothListed() throws {
