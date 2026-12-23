@@ -287,6 +287,13 @@ final class AppModel {
     /// macOS's Energy Mode per source as last read (`pmset -g custom`, once a minute); nil before a read.
     var energyModeReading: EnergyModeReading?
     var lastEnergyModeRead = Date.distantPast
+    /// When the read behind `energyModeReading` started (nil: none yet), and when Plateau last had an Energy
+    /// Mode change confirmed: a reading started before that change doesn't say what macOS holds now.
+    var energyModeReadingStartedAt: Date?
+    var energyModeChangedAt = Date.distantPast
+    /// Since when putting back Plateau's High has been wanted: it waits for a reading started since then
+    /// (nil: not wanted).
+    var energyModePutBackSince: Date?
     var energyModeReadInFlight = false
     var notificationSettings = NotificationSettings() { didSet { if notificationSettings != oldValue { save() } } }
     /// Low Power Mode can actually be switched: in the simulator, or through the helper with the policy allowing it.
@@ -1596,7 +1603,12 @@ final class AppModel {
             default: break
             }
             if let why { self?.lastActionMessage = "Low Power Mode wasn't changed: \(why)." }
-            else { self?.lastEnergyModeRead = .distantPast }   // Energy Mode shows the change at once (UI r4 M3)
+            else {
+                self?.energyModeChanged(source)
+                // The newest choice for this source: a High Power rule's change still being retried there
+                // (a put-back, say) gives way to it.
+                if self?.energyModePending?.source == source { self?.energyModePending = nil }
+            }
             self?.tick(advanceSimulation: false)
             completion?(why)
         }

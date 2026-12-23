@@ -29,6 +29,8 @@ extension AppModel {
     /// - a change is kept until the helper confirms it, and sent again every `energyModeRetryInterval`;
     /// - High that Plateau set is put back to Automatic whenever the rules no longer want High (too warm,
     ///   a weak charger) or are switched off, even with no transition (after a relaunch, say): it's saved.
+    ///   Only Plateau's own High, though: macOS is read again first, and a charger it shows in another
+    ///   mode (chosen in System Settings, or Low Power from Plateau) is left as it is (`highPutBack`).
     func stepEnergyModeRules(_ s: BatterySnapshot) {
         guard canSwitchEnergyMode else { return }
         let now = currentDate()
@@ -38,16 +40,26 @@ extension AppModel {
         // Rules switched off: a High still waiting isn't wanted any more (the put-back below handles High
         // already set).
         if !energyModeRules.enabled, energyModePending?.mode == .high { energyModePending = nil }
+        let putBackWanted = energyModeSetHigh && (!energyModeRules.enabled || energyModeEngine.lastSituation == .chargerAutomatic)
+        if !putBackWanted { energyModePutBackSince = nil }
+        else if energyModePutBackSince.map({ now < $0 }) ?? true { energyModePutBackSince = now }
         if let c = changes.last {
             energyModePending = c
             energyModeFailures = 0   // a new situation: try again
             fresh = true
-        } else if energyModeSetHigh, energyModePending == nil,
+        } else if putBackWanted, energyModePending == nil,
                   energyModeFailures < Self.energyModeMaxTries
-                    || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModePutBackSlowRetry || now < energyModeLastAttempt,
-                  !energyModeRules.enabled || energyModeEngine.lastSituation == .chargerAutomatic {
-            energyModePending = EnergyModeChange(.automatic, .charger)
-            fresh = true
+                    || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModePutBackSlowRetry || now < energyModeLastAttempt {
+            switch Self.highPutBack(energyModeReading, startedAt: energyModeReadingStartedAt, changedAt: energyModeChangedAt,
+                                    wantedSince: energyModePutBackSince ?? now) {
+            case .send:
+                energyModePending = EnergyModeChange(.automatic, .charger)
+                fresh = true
+            case .dropMark:
+                energyModeSetHigh = false      // another mode was chosen since: that choice stays
+            case .waitForReading:
+                if !energyModeReadInFlight { lastEnergyModeRead = .distantPast }   // read at the next tick
+            }
         }
         guard let pending = energyModePending,
               fresh || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModeRetryInterval
@@ -56,6 +68,26 @@ extension AppModel {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated { self?.sendEnergyMode(pending) }
         }
+    }
+
+    enum HighPutBack: Equatable { case send, dropMark, waitForReading }
+
+    /// Whether to put back a High that Plateau set, by macOS's reading. It counts only if its read started
+    /// after Plateau's last confirmed change (an older one can't tell that the High is gone) and since the
+    /// put-back was wanted (so a mode chosen a moment ago is seen). A charger read in another mode isn't
+    /// Plateau's any more. Read with nothing reported for the charger: put back, as before readings existed.
+    static func highPutBack(_ reading: EnergyModeReading?, startedAt: Date?, changedAt: Date, wantedSince: Date) -> HighPutBack {
+        guard let startedAt, startedAt >= changedAt, startedAt >= wantedSince else { return .waitForReading }
+        guard let mode = reading?.charger else { return .send }
+        return mode == .high ? .send : .dropMark
+    }
+
+    /// A change the helper confirmed. Anything but High on the charger replaces whatever High was there,
+    /// so that High isn't Plateau's to put back any more.
+    func energyModeChanged(_ source: PowerSourceScope, toHigh: Bool = false) {
+        energyModeChangedAt = currentDate()
+        lastEnergyModeRead = .distantPast   // read again at the next tick, so the change shows (UI r4 M3)
+        if source == .charger && !toHigh { energyModeSetHigh = false }
     }
 
     /// Sets macOS's Energy Mode for one power source through the helper (`pmset -b|-c powermode`).
@@ -76,8 +108,9 @@ extension AppModel {
               now.timeIntervalSince(lastEnergyModeRead) >= Self.energyModeReadInterval || now < lastEnergyModeRead else { return }
         lastEnergyModeRead = now
         if let hooks {
-            guard let read = hooks.readEnergyModes else { return }
-            energyModeReading = read()
+            // Tests without a reader: read, and nothing reported.
+            if let read = hooks.readEnergyModes { energyModeReading = read() }
+            energyModeReadingStartedAt = now
             return
         }
         energyModeReadInFlight = true
@@ -88,6 +121,7 @@ extension AppModel {
                     guard let self else { return }
                     self.energyModeReadInFlight = false
                     self.energyModeReading = reading
+                    self.energyModeReadingStartedAt = now
                 }
             }
         }
@@ -130,6 +164,10 @@ extension AppModel {
     }
 
     private func sendEnergyMode(_ change: EnergyModeChange) {
+        // High over a charger macOS already shows in High Power (chosen in System Settings, as on this Mac)
+        // changes nothing, so it isn't Plateau's to put back later.
+        let alreadyHigh = change == EnergyModeChange(.high, .charger) && !energyModeSetHigh
+            && energyModeReadingStartedAt.map { $0 >= energyModeChangedAt } == true && energyModeReading?.charger == .high
         helperSend(HelperRequest(command: .setEnergyMode, energyMode: change.mode, energyModeSource: change.source)) { [weak self] r in
             guard let self else { return }
             switch r {
@@ -138,8 +176,8 @@ extension AppModel {
                 if self.energyModePending == change { self.energyModePending = nil }
                 self.energyModeLastSwitched = change
                 self.energyModeLastSwitchedAt = self.currentDate()
-                if change.source == .charger { self.energyModeSetHigh = change.mode == .high }
-                self.lastEnergyModeRead = .distantPast   // show the change at the next reading
+                self.energyModeChanged(change.source, toHigh: change.mode == .high)
+                if change.source == .charger && change.mode == .high { self.energyModeSetHigh = self.energyModeSetHigh || !alreadyHigh }
             case .success(let resp):
                 self.energyModeFailed(change, why: resp.error ?? "the helper refused")
             case .failure:

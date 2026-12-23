@@ -6,9 +6,12 @@ import Testing
 @Suite("High Power rules: Plateau's High is always put back")
 @MainActor
 struct EnergyModeRecoveryTests {
-    func start(_ mac: FakeMac, storage: AppModel.Storage? = nil) -> AppModel {
-        let model = storage.map { AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: $0) }
-            ?? AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+    /// `reads`: macOS's Energy Mode is read from the fake (`pmset -g custom`), as the app reads it.
+    func start(_ mac: FakeMac, storage: AppModel.Storage? = nil, reads: Bool = false) -> AppModel {
+        var hooks = mac.hooks
+        if reads { hooks.readEnergyModes = { [unowned mac] in EnergyModeReading(battery: mac.energyMode[.battery], charger: mac.energyMode[.charger]) } }
+        let model = storage.map { AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: $0) }
+            ?? AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
         return model
     }
@@ -178,5 +181,110 @@ struct EnergyModeRecoveryTests {
         // check is what Plateau sent: the one High that failed, and nothing after the rules went off.
         #expect(mac.energyModeCalls == [EnergyModeChange(.high, .charger)])
         #expect(model.energyModePending == nil)
+    }
+
+    // MARK: Only Plateau's own High is put back
+
+    /// Low Power turned on from Plateau over its own High: the charger isn't on Plateau's High any more,
+    /// so switching the rules off leaves the Low Power (even with no reading to tell).
+    @Test func lowPowerChosenInPlateauIsNotUndoneByThePutBack() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        mac.energyMode[.charger] = .automatic
+        let model = start(mac)
+        await pluggedInHigh(mac, model)
+        #expect(mac.energyMode[.charger] == .high && model.energyModeSetHigh)
+        model.setLowPowerMode(true)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .low && !model.energyModeSetHigh)
+        model.energyModeRules.enabled = false
+        mac.run(60, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .low, "\(mac.energyModeCalls)")
+    }
+
+    /// A put-back still being retried gives way to Low Power turned on from Plateau meanwhile.
+    @Test func aPutBackStillWaitingGivesWayToLowPowerChosenInPlateau() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        mac.energyMode[.charger] = .automatic
+        let model = start(mac)
+        await pluggedInHigh(mac, model)
+        mac.energyModeExitStatus = 1
+        model.energyModeRules.enabled = false          // the put-back fails and waits
+        mac.run(10, model: model)
+        await drainMain()
+        #expect(model.energyModePending == EnergyModeChange(.automatic, .charger))
+        mac.energyModeExitStatus = 0
+        model.setLowPowerMode(true)
+        await drainMain()
+        mac.run(120, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .low, "\(mac.energyModeCalls)")
+        #expect(model.energyModePending == nil && !model.energyModeSetHigh)
+    }
+
+    /// Plateau's High saved, then Low Power chosen in System Settings while Plateau was closed: a relaunch
+    /// with the battery warm reads it and leaves it.
+    @Test func aModeChosenInSystemSettingsIsLeftAfterARelaunch() async throws {
+        let storage = AppModel.Storage(defaults: MemoryStateStore(),
+                                       historyDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("plateau-energy-\(UUID().uuidString)"))
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        mac.energyMode[.charger] = .automatic
+        let first = start(mac, storage: storage, reads: true)
+        await pluggedInHigh(mac, first)
+        #expect(first.energyModeSetHigh)
+        mac.energyMode[.charger] = .low
+        mac.temperatureC = 43
+        let second = start(mac, storage: storage, reads: true)
+        mac.run(30, model: second)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .low, "\(mac.energyModeCalls)")
+        #expect(!second.energyModeSetHigh, "not Plateau's any more")
+    }
+
+    /// Changed in System Settings a moment ago, after the last once-a-minute reading: macOS is read again
+    /// before anything is put back.
+    @Test func aModeChosenInSystemSettingsAMomentAgoIsLeft() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        mac.energyMode[.charger] = .automatic
+        let model = start(mac, reads: true)
+        await pluggedInHigh(mac, model)
+        mac.run(10, model: model)
+        #expect(model.energyModeReading?.charger == .high)
+        mac.energyMode[.charger] = .low
+        model.energyModeRules.enabled = false
+        mac.run(30, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .low, "\(mac.energyModeCalls)")
+    }
+
+    /// The charger already on High Power (this Mac's own setting): the rules' High changes nothing, so
+    /// switching them off doesn't put Automatic over it.
+    @Test func aHighAlreadyThereIsNotPutBack() async {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        mac.energyMode[.charger] = .high
+        let model = start(mac, reads: true)
+        await pluggedInHigh(mac, model)
+        #expect(mac.energyModeCalls == [EnergyModeChange(.high, .charger)])
+        #expect(!model.energyModeSetHigh)
+        model.energyModeRules.enabled = false
+        mac.run(60, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.charger] == .high && mac.energyModeCalls.count == 1, "\(mac.energyModeCalls)")
+    }
+
+    /// The put-back decides only on a reading started after Plateau's last change and after the put-back
+    /// was wanted; read and nothing reported puts back, as before readings existed.
+    @Test func thePutBackDecidesOnlyOnAReadingTakenSince() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let low = EnergyModeReading(battery: .automatic, charger: .low)
+        let high = EnergyModeReading(battery: .automatic, charger: .high)
+        #expect(AppModel.highPutBack(low, startedAt: t, changedAt: t + 1, wantedSince: t) == .waitForReading,
+                "read before Plateau's High was confirmed: it can't say the High is gone")
+        #expect(AppModel.highPutBack(low, startedAt: t + 5, changedAt: t, wantedSince: t + 10) == .waitForReading)
+        #expect(AppModel.highPutBack(nil, startedAt: nil, changedAt: .distantPast, wantedSince: t) == .waitForReading)
+        #expect(AppModel.highPutBack(low, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .dropMark)
+        #expect(AppModel.highPutBack(high, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .send)
+        #expect(AppModel.highPutBack(EnergyModeReading(), startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
+        #expect(AppModel.highPutBack(nil, startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
     }
 }
