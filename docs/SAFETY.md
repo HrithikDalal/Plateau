@@ -62,7 +62,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   Settings → Battery) in macOS 26.4 (support.apple.com/102338). The open-source `batt` (v0.9+, source
   code, github.com/charlie0129/batt/pull/166) sets it from a root daemon by writing `MCLFeatureState = 1`
   and `mclLimitValue = <percent>` to root's `com.apple.smartcharging.topoffprotection` preferences and
-  posting `com.apple.smartcharging.defaultschanged`; values below 80% reportedly register too. The
+  posting `com.apple.smartcharging.defaultschanged`. The 80% minimum is System Settings' own: values
+  below it work too (75% checked here, below). The
   domain also holds battery-learning data and must never be deleted wholesale (batt issue #190).
   `MCLFeatureState = 2` appears after "Charge to Full Once" (macOS 27.2.1 report). Plateau needs
   macOS 26.4 or later, the first with this limit (`MIN_MACOS` in the Makefile).
@@ -70,7 +71,9 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   that limits below 80% need a toggle "for the best experience with Apple's new charge control
   systems" (developer statement; that it uses this exact mechanism is an inference).
 - **On this Mac (read-only):** `pmset -g battlimit` reports the 80% limit (above), and `CHLT` mirrors
-  it. `CHLT`'s format isn't publicly documented; `50 05 05` fits "80%, 5% band" but that is a guess.
+  it. `CHLT`'s format isn't publicly documented; the first byte is the limit (`50` is 80%).
+  What the other two mean is uncertain: "5% band" was a guess, and Battery-Toolkit-SP's notes read the
+  second as flags (1 = drain down to the limit, 4 = end of charge).
   macOS reportedly resumes charging about 5% below the limit and may drain from the charger when
   above it (`chargeSocLimitDrain = 1`). The drain was seen here on 2026-12-21: plugged in at 85% with an
   80% limit, macOS ran the Mac on battery (charger 0.2 W) down to 80%, then stopped. Resuming 5% below
@@ -82,13 +85,21 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   which wrote 100% (§6). The switch is off by default (§2): on another Mac, Plateau only reads macOS's
   limit until the check passes there.
 
+- **A limit under 80%, checked on this Mac (2026-12-23, macOS 27.3).** Typed by hand by the owner, with
+  macOS's limit off and the battery charging at 99%: state 1, `mclLimitValue` 75 and the notification.
+  `battlimit` listed 75% as the battery reached 100%; within a minute the Mac was running on battery with
+  the charger connected (3.4 A). It passed 80% without stopping, reached 75% in about 52 minutes, and
+  stopped there, holding 75% at 0 mA with the charger connected (watched for 7 minutes). So Plateau offers 50–100% in steps of 5. 50–70% aren't checked
+  here (other projects report 50% and 55% on macOS 27.0–27.2), nor is what System Settings then shows.
+  Plateau reads `battlimit` after every change and says so if macOS doesn't take it.
+
 ## 2. Write controls (defence in depth)
 
 1. **Whitelist.** The helper can write only one SMC key, `CHIE`, with fixed values (`08` off, `00` on;
    `Sources/Hardware/SMCKeys.swift`). Until 2026-12-23 the list also held the pause keys `CHTE`, `CH0B`
    and `CH0C` (absent here) and another charger key, `CH0I` (unused here). The helper can also set
    exactly two keys in root's `com.apple.smartcharging.topoffprotection` preferences
-   (`MCLFeatureState` = 1, `mclLimitValue` = 80–100) and post `com.apple.smartcharging.defaultschanged`
+   (`MCLFeatureState` = 1, `mclLimitValue` = 50–100) and post `com.apple.smartcharging.defaultschanged`
    (`Sources/Helper/MacOSLimitControl.swift`). It never deletes that domain or touches its other keys.
    There's no command to write an arbitrary key or preference or run an arbitrary program.
    Protocol 3 (branch `helper-next`) adds two programs, each with fixed arguments and only behind its
@@ -132,7 +143,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    signature or audit token: Plateau is ad hoc signed and its code hash changes with every build, so
    there's no stable identity to check. So any program running as an admin user can talk to the helper
    without a password and send it any of its commands. The commands are fixed and bounded: the
-   charger off down to the 5% floor, macOS's limit within 80–100%, defaults, status, from protocol 3
+   charger off down to the 5% floor, macOS's limit within 50–100%, defaults, status, from protocol 3
    (each behind its switch) one power sample and Energy Mode for one source, and from protocol 4 the
    setup checks (§2a).
 5. **Battery floor.** The helper refuses to disable the adapter at or below 5% (or when the level is
@@ -217,7 +228,9 @@ calibration that can't run (its feature off after a macOS update, say) doesn't h
 it carries on by itself once its check has passed.
 
 **macOS's limit check has two forms.** With a limit on, it raises the limit 10 points and puts it back
-(the form in §4b). With no limit set, it sets an 80% limit and removes it again. **The no-limit form is
+(the form in §4b). With no limit set, it sets an 80% limit and removes it again. Its first supervised
+run (2026-12-23) was INCONCLUSIVE: it gave macOS 30 s, and a charging battery's lower limit is taken only
+at the next percent. It now waits for that plus 90 s, 10 minutes at most. **The no-limit form is
 unproven**: until it passes a supervised run on the development Mac, with its results added here, the
 helper refuses it in a check it runs itself (`SetupFeature.noLimitFormApproved` is false), the app
 doesn't ask for it, and the app says it can't check this yet on a Mac with no limit set. The
@@ -531,7 +544,7 @@ first.
 that macOS then charges by it, and that putting them back restores both. A limit macOS reports without
 the charging response is INCONCLUSIVE: a value read back alone doesn't show what macOS does with it. It
 doesn't cover writing 100% (a Top up first did that live on 2026-12-21: §6), how far below
-the limit macOS resumes, or limits below 80%, which Plateau refuses.
+the limit macOS resumes, or limits below 80% (§1a).
 
 **Before you start:** quit any other battery app (it may set the same limit); the
 Plateau helper service not running; charger connected; battery at 77–85% and not charging (with the 80%

@@ -44,7 +44,7 @@ public enum PowerSourceScope: String, Codable, Sendable {
 public struct HelperRequest: Codable, Equatable, Sendable {
     public enum Command: String, Codable, Sendable {
         case status, apply, reset
-        /// Set macOS's own Charge Limit to `macOSLimit` (80–100).
+        /// Set macOS's own Charge Limit to `macOSLimit` (`SystemChargeLimit.settableRange`).
         case setMacOSLimit
         /// Put macOS's Charge Limit back as it was before Plateau first changed it.
         case restoreMacOSLimit

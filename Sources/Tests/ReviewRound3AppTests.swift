@@ -34,8 +34,8 @@ struct ReviewRound3AppTests {
         #expect(model.canSetMacOSLimit)
         var asked: String?
         model.confirmLink = { asked = $0; return true }
-        model.handle(url: try #require(URL(string: "plateau://limit/70")))
-        #expect(asked?.hasPrefix("Set the charge limit to 80% (asked for 70%") == true, "\(asked ?? "nil")")
+        model.handle(url: try #require(URL(string: "plateau://limit/40")))
+        #expect(asked?.hasPrefix("Set the charge limit to 50% (asked for 40%") == true, "\(asked ?? "nil")")
         #expect(AppModel.linkDescription(["limit", "70"]) == "Set the charge limit to 70%", "Plateau's own limit takes 70")
     }
 }

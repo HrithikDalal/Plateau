@@ -37,6 +37,13 @@ public struct SystemChargeLimit: Equatable, Sendable {
         case unknown(String)
     }
 
+    /// What Plateau sets macOS's limit to; the helper refuses anything else. The one place this is decided.
+    /// System Settings stops at 80%, but macOS takes less: 75% was taken and held on this Mac (macOS 27.3)
+    /// on 2026-12-23, and limits down to 50% are reported on other Macs with macOS 27.
+    public static let settableRange = 50...100
+    /// The lowest limit System Settings offers.
+    public static let systemSettingsMinimum = 80
+
     public var reading: Reading
 
     public init(_ reading: Reading) { self.reading = reading }

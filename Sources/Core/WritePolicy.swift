@@ -9,7 +9,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// Disable the adapter (run from battery while plugged in) via CHIE.
     public var adapterControl = false
     /// Set macOS's own Charge Limit (root's `com.apple.smartcharging.topoffprotection` preferences,
-    /// 80–100% only). Not an SMC write, but a system-setting change through undocumented preferences,
+    /// 50–100% only). Not an SMC write, but a system-setting change through undocumented preferences,
     /// so it is off until checked on this Mac with `--verify-macos-limit`.
     public var macOSChargeLimit = false
     /// Run `/usr/bin/powermetrics` (fixed arguments, at most once every 10 s) for power by component.

@@ -108,4 +108,16 @@ struct MacOSLimitTrackerTests {
         let old = try JSONDecoder().decode(AppModel.ReportedLimit.self, from: Data(#"{"at":788000000}"#.utf8))
         #expect(old == .init(limit: nil, reason: nil, at: t0))
     }
+
+    /// System Settings can't set less than 80%, so it isn't offered as the way to a lower limit.
+    @Test func aLimitUnder80NotTakenDoesntPointToSystemSettings() {
+        var t = MacOSLimitTracker()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let at90 = SystemChargeLimit(.limits([.init(soc: 90, reason: "manualChargeLimit", terminated: false)]))
+        t.sent(60, at: t0)
+        _ = t.absorb(at90, battery: .init(percent: 85, pluggedIn: true, charging: true), now: t0 + 31)
+        _ = t.absorb(at90, battery: .init(percent: 86, pluggedIn: true, charging: true), now: t0 + 60)
+        let late = t.absorb(at90, battery: .init(percent: 86, pluggedIn: true, charging: true), now: t0 + 200)
+        #expect(late.message == "macOS hasn't taken the 60% Charge Limit; it still reports 90%. This Mac may not take limits under 80%: try 80% or more.")
+    }
 }

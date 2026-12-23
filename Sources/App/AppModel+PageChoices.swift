@@ -100,7 +100,7 @@ struct ShortcutLink: Equatable {
     /// The feature it needs, or nil when it only stops something or keeps the Mac awake.
     let feature: FeatureID?
 
-    /// Every link, worded for the limits this Mac takes (`limitRange`: 80–100% where macOS's Charge
+    /// Every link, worded for the limits this Mac takes (`limitRange`: 50–100% where macOS's Charge
     /// Limit is Plateau's to set), so a summary never promises a limit that would be raised.
     static func all(limitRange: ClosedRange<Int>) -> [ShortcutLink] {
         let low = limitRange.lowerBound, high = limitRange.upperBound
@@ -121,7 +121,7 @@ struct ShortcutLink: Equatable {
 }
 
 extension AppModel {
-    /// The Shortcuts page's links, for the limits this Mac takes: macOS's 80–100% wherever macOS holds
+    /// The Shortcuts page's links, for the limits this Mac takes: macOS's 50–100% wherever macOS holds
     /// the limit, even before Plateau may set it (the link's badge says what's missing until then).
     var shortcutLinks: [ShortcutLink] {
         ShortcutLink.all(limitRange: limitHeldByMacOS ? LimitInput.macOSRange : limitInputRange)

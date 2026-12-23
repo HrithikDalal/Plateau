@@ -69,8 +69,8 @@ public enum StatusLine {
 
 /// Which limits the gauge and VoiceOver may offer: only what can actually be set in this state.
 public enum LimitInput {
-    /// macOS's own Charge Limit accepts 80% to 100% in steps Plateau offers as 5.
-    public static let macOSRange = 80...100
+    /// What Plateau sets macOS's own Charge Limit to, in steps of 5: the range the helper accepts.
+    public static let macOSRange = SystemChargeLimit.settableRange
 
     /// - Parameter macOSLimit: the limit is macOS's (settable through the helper).
     public static func range(macOSLimit: Bool) -> ClosedRange<Int> { macOSLimit ? macOSRange : ChargeSettings.limitRange }

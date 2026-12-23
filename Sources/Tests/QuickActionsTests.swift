@@ -291,12 +291,13 @@ struct ScheduleHintTests {
         #expect(model.scheduleHint(for: .startCalibration)?.hasPrefix("As things stand this would be skipped") == true)
     }
 
-    @Test func whereMacOSsLimitIsSettableBelow80IsRaised() {
+    @Test func whereMacOSsLimitIsSettableBelow50IsRaised() {
         let model = start(policy: WritePolicy(macOSChargeLimit: true))
         #expect(model.canSetMacOSLimit)
-        #expect(model.scheduleHint(for: .setChargeLimit(70)) == "macOS's Charge Limit goes no lower than 80%, so this would set 80%.")
+        #expect(model.scheduleHint(for: .setChargeLimit(30)) == "Plateau sets macOS's Charge Limit no lower than 50%, so this would set 50%.")
+        #expect(model.scheduleHint(for: .setChargeLimit(70)) == nil)
         #expect(model.scheduleHint(for: .setChargeLimit(85)) == nil)
-        #expect(model.limitInputRange.lowerBound == 80)
+        #expect(model.limitInputRange.lowerBound == 50)
     }
 
     @Test func noHintWhenItWouldSimplyRun() {

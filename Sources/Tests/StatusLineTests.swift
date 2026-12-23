@@ -90,7 +90,8 @@ struct StatusLineTests {
     }
 
     @Test func limitInputOffersOnlyWhatCanBeSet() {
-        #expect(LimitInput.range(macOSLimit: true) == 80...100)
+        #expect(LimitInput.range(macOSLimit: true) == 50...100)
+        #expect(LimitInput.macOSRange == SystemChargeLimit.settableRange, "the app offers what the helper accepts")
         #expect(LimitInput.range(macOSLimit: false) == ChargeSettings.limitRange)
         #expect(LimitInput.snap(23, range: 80...100, step: 5) == 80)
         #expect(LimitInput.snap(87.4, range: 80...100, step: 5) == 85)

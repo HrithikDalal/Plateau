@@ -100,7 +100,7 @@ struct SchedulePage: View {
                                 if kind.takesPercent {
                                     // Never cut to "…" by a long action name beside it.
                                     Text("\(value)%").font(TypeScale.smallValue).fixedSize()
-                                    // A limit task offers only what this Mac's limit takes (80–100% where macOS sets it).
+                                    // A limit task offers only what this Mac's limit takes (50–100% where macOS sets it).
                                     Stepper(kind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
                                             in: kind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }

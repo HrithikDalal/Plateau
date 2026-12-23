@@ -121,7 +121,7 @@ public enum FeatureMatrix {
                                       technical: limitTechnical))
         } else {
             list.append(FeatureStatus(id: .chargeLimit, state: gate(policy.macOSChargeLimit),
-                                      detail: "Sets macOS's own Charge Limit (80% to 100%). macOS keeps it, also when Plateau is closed.",
+                                      detail: "Sets macOS's own Charge Limit (\(LimitInput.macOSRange.lowerBound)% to 100%). macOS keeps it, also when Plateau is closed.",
                                       technical: limitTechnical))
         }
         list.append(FeatureStatus(id: .topUp, state: gate(policy.macOSChargeLimit),

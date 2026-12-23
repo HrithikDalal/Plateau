@@ -126,7 +126,10 @@ public struct MacOSLimitTracker: Equatable, Sendable {
             }
             let overdue = a.triggeredAt.map { now.timeIntervalSince($0) > Self.awaitingGrace } ?? false
             if overdue || now.timeIntervalSince(a.sentAt) > Self.awaitingCap {
-                out.message = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). Set it in System Settings → Battery."
+                out.message = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). "
+                    + (a.value < SystemChargeLimit.systemSettingsMinimum
+                       ? "This Mac may not take limits under 80%: try 80% or more."
+                       : "Set it in System Settings → Battery.")
                 awaiting = nil
             } else {
                 awaiting = a

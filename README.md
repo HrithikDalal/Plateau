@@ -37,7 +37,8 @@ Everything runs on your Mac. There's no account, no network access and no analyt
 These need Plateau's helper, which you install from the app with your password (see
 [Turn on charge control](#turn-on-charge-control-optional)).
 
-- **Charge limit:** set macOS's own Charge Limit (80% to 100%, in steps of 5%) from Plateau.
+- **Charge limit:** set macOS's own Charge Limit (50% to 100%, in steps of 5%) from Plateau.
+  That's lower than System Settings goes, which stops at 80%.
 - **Top up:** lift the limit to 100% once, until you unplug or stop it, then put your limit back.
 - **Discharge:** run the Mac from the battery while it's plugged in, down to a target, then switch back
   to the charger. **Automatic discharge** does this whenever the battery is above the limit.
@@ -70,12 +71,17 @@ These need Plateau's helper, which you install from the app with your password (
   isn't possible, and why.
 - A **simulator** lets you try the controls on pretend readings (the schedule waits while it's on).
 
-On the Mac Plateau was built on (macOS 27), there's no known way to pause charging below macOS's own
+On the Mac Plateau was built on (macOS 27), there's no known way to pause charging apart from macOS's own
 limit, so Plateau works with that limit rather than around it:
 
-- The limit is macOS's Charge Limit, from 80% to 100%. macOS keeps it even when Plateau is closed, and
-  lets the battery rest a little under it. Plateau doesn't offer limits below 80% or stopping charging
-  on sleep.
+- The limit is macOS's Charge Limit, from 50% to 100%. macOS keeps it even when Plateau is closed, and
+  lets the battery rest a little under it. Above the limit, macOS runs the Mac on battery down to it,
+  even with the charger connected.
+- System Settings goes no lower than 80%. Set a lower limit in Plateau, and leave the slider in System
+  Settings alone: moving it replaces your limit.
+- Limits under 80% have been tried on one Mac, at 75% on macOS 27.3. If macOS doesn't take the limit you
+  pick, Plateau tells you.
+- Plateau doesn't offer stopping charging on sleep.
 - **Heat protection** switches the charger off, since charging can't be paused. It starts only at 25% or
   more, never takes the battery to 20% or below, and the charger comes back on before sleep and when
   Plateau quits.
@@ -318,11 +324,11 @@ Include:
 Use them in the Shortcuts app with **Open URL**. The dashboard's **Shortcuts** page lists each one with
 what it does and a **Copy** button.
 
-- `plateau://limit/<n>` sets macOS's limit, which takes 80 to 100 in steps of 5. Any other number is
+- `plateau://limit/<n>` sets macOS's limit, which takes 50 to 100 in steps of 5. Any other number is
   rounded to the nearest step, and the question it asks before running (see below) names the limit that will be set.
 - `plateau://pause` sets the limit to the current charge, rounded down to a step of 5, and never under
-  80%. At 80% or more, charging stops; between steps (at 83%, say), macOS may first run the Mac on
-  battery down to the step. Under 80%, charging goes on to 80%.
+  50%. At 50% or more, charging stops; between steps (at 83%, say), macOS may first run the Mac on
+  battery down to the step. Under 50%, charging goes on to 50%.
 - `plateau://lowpower/0` turns Low Power Mode off.
 - `plateau://awake/30`, `/180` and `/on` keep the Mac awake for 30 minutes, 3 hours or until you turn
   it off.

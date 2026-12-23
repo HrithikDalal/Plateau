@@ -200,6 +200,6 @@ struct PresentationTests {
         model.start()
         #expect(model.canSetMacOSLimit)
         #expect(model.limitInputRange == LimitInput.range(macOSLimit: true))
-        #expect(model.limitInputRange.lowerBound == 80, "macOS takes 80–100")
+        #expect(model.limitInputRange.lowerBound == 50, "under System Settings' 80%")
     }
 }

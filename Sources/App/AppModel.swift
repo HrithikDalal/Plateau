@@ -161,7 +161,7 @@ final class AppModel {
             // macOS's limit is the only one here. None set means it charges to 100%; an unreadable
             // limit falls back to Plateau's saved one, kept inside what macOS accepts.
             if systemLimit?.reading == SystemChargeLimit.Reading.none { return 100 }
-            return min(100, max(80, settings.chargeLimit))
+            return LimitInput.snap(Double(settings.chargeLimit), range: LimitInput.macOSRange, step: 1)
         }
         return settings.chargeLimit
     }
@@ -1113,12 +1113,12 @@ final class AppModel {
         if !limitHeldByMacOS { settings.chargeLimit = v }
     }
 
-    /// Asks the helper to set macOS's Charge Limit (clamped to 80–100%). Shown as pending until
+    /// Asks the helper to set macOS's Charge Limit (clamped to `LimitInput.macOSRange`). Shown as pending until
     /// `battlimit` reports it; Plateau's own setting follows so the two agree.
     /// `completion` gets the helper's answer (or `.done` at once when nothing needs sending).
     func setMacOSLimit(_ v: Int, completion: ((MacOSLimitSend) -> Void)? = nil) {
         guard canSetMacOSLimit else { completion?(.failed); return }
-        // macOS's own steps, as the gauge, the stepper and System Settings offer: a link's 83 is never
+        // Steps of 5, as the gauge, the stepper and System Settings offer: a link's 83 is never
         // written (no other value has been tried on this Mac).
         let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
         guard value != limitInForce else { completion?(.done); return }
@@ -1685,7 +1685,8 @@ final class AppModel {
         if canSetMacOSLimit {
             switch action {
             case .setChargeLimit(let v):
-                let doneText = v < 80 ? "Set macOS's Charge Limit to 80% (its lowest)" : "Done"
+                let doneText = v < LimitInput.macOSRange.lowerBound
+                    ? "Set macOS's Charge Limit to \(LimitInput.macOSRange.lowerBound)% (the lowest Plateau sets)" : "Done"
                 setMacOSLimit(v) { result in
                     switch result {
                     case .done: settle?(doneText)
@@ -1736,8 +1737,9 @@ final class AppModel {
     func scheduleHint(for action: ScheduleAction) -> String? {
         if canSetMacOSLimit {
             switch action {
-            case .setChargeLimit(let v) where v < 80:
-                return "macOS's Charge Limit goes no lower than 80%, so this would set 80%."
+            case .setChargeLimit(let v) where v < LimitInput.macOSRange.lowerBound:
+                let lowest = LimitInput.macOSRange.lowerBound
+                return "Plateau sets macOS's Charge Limit no lower than \(lowest)%, so this would set \(lowest)%."
             case .pauseCharging:
                 return "On this Mac only macOS pauses charging, at its Charge Limit, so this task would be skipped."
             default: break

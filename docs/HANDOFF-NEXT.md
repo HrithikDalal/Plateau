@@ -16,12 +16,12 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | | Without the helper | With the helper |
 |---|---|---|
 | Monitoring, health, temperature, history, dashboard, popover | ✅ | ✅ |
-| The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (80–100%) |
+| The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (50–100%) |
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
 | Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (its check passed 2026-12-21) |
 | Low Power Mode rules | ❌ | ✅ once `powerMode` is on (the Energy Mode check; version 2 from protocol 6), since Low Power Mode is Energy Mode's Low Power |
 | Heat protection | ❌ | ✅ once `adapterControl` is on, through the charger switch (no live trial yet) |
-| Limits below 80% | ❌ | ❌ Plateau sets macOS's limit only within 80–100% |
+| Limits below 80% | ❌ | ✅ down to 50% (75% checked 2026-12-23) |
 | Sailing, stop on sleep, keep the limit after quitting | ❌ | ❌ removed 2026-12-23: they need a pause key this Mac doesn't have. macOS's limit keeps holding after Plateau quits and lets the battery sit a little under it |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
 

@@ -14,7 +14,7 @@ struct ChargeControlPage: View {
             PageSection(title: "Limit") {
                 SettingRow(title: "Charge limit",
                            detail: model.canSetMacOSLimit
-                               ? "Plateau sets macOS's own Charge Limit, from 80% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it."
+                               ? "Plateau sets macOS's own Charge Limit, from \(LimitInput.macOSRange.lowerBound)% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it. System Settings goes no lower than 80%, so moving its slider replaces a lower limit."
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint
                                : model.nothingHoldsALimit
@@ -33,7 +33,7 @@ struct ChargeControlPage: View {
                             }
                             Slider(value: Binding(get: { Double(model.limitInForce) },
                                                   set: { model.setLimit(LimitInput.snap($0, range: LimitInput.macOSRange, step: 5)) }),
-                                   in: 80...100) { Text("Charge limit") }
+                                   in: Double(LimitInput.macOSRange.lowerBound)...Double(LimitInput.macOSRange.upperBound)) { Text("Charge limit") }
                                 .labelsHidden().frame(width: 130)
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }

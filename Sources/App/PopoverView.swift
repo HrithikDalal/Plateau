@@ -412,7 +412,7 @@ struct PopoverView: View {
                 Stepper("Charge limit", value: Binding(get: { model.limitInForce }, set: { model.setLimit($0) }),
                         in: LimitInput.macOSRange, step: 5)
                     .labelsHidden()
-                    .help("macOS's own Charge Limit, set through Plateau's helper (80% to 100%)")
+                    .help("macOS's own Charge Limit, set through Plateau's helper (\(LimitInput.macOSRange.lowerBound)% to 100%)")
             } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
                 // Read-only: macOS holds the limit, or nothing does until Charge Limit is turned on there.
                 Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)

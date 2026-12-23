@@ -16,9 +16,8 @@ struct MCLValues: Codable, Equatable, Sendable {
     static let featureStateKey = "MCLFeatureState"
     static let limitKey = "mclLimitValue"
     static let changedNotification = "com.apple.smartcharging.defaultschanged"
-    /// What Plateau will set: macOS's own range in System Settings. Below 80% reportedly registers too,
-    /// but that is unverified, so it is refused.
-    static let allowedRange = 80...100
+    /// What Plateau will set. Anything else is refused before a write.
+    static let allowedRange = SystemChargeLimit.settableRange
 }
 
 /// Reads and writes the two MCL values. Injected so tests never touch real preferences.
