@@ -242,6 +242,30 @@ final class PausingMac {
         mac.charging = on; mac.amperageMA = on ? 3000 : 0
     }
 
+    private var sinceStep: TimeInterval = 0
+
+    /// Lets the battery follow the limit macOS reports, 1% every 150 s, as time passes.
+    func charge(_ seconds: TimeInterval, _ each: (() -> Void)? = nil) {
+        mac.run(seconds, model: model) { [self] in physics(); each?() }
+    }
+
+    func physics() {
+        let plugged = mac.cablePluggedIn && !mac.chargerOff
+        sinceStep += 5
+        if sinceStep >= 150, let p = mac.level.percent {
+            sinceStep = 0
+            let limit = prefs.reported ?? 100
+            if !plugged || p > limit { mac.level.percent = max(20, p - 1) } else if p < limit { mac.level.percent = min(100, p + 1) }
+            prefs.registerPending()
+        }
+        let on = plugged && (mac.level.percent ?? 0) < (prefs.reported ?? 100)
+        if mac.charging && !on { prefs.registerPending() }
+        mac.charging = on
+        mac.amperageMA = !plugged ? -2000 : on ? 3000 : 0
+    }
+
+    func makeHot() { model.settings.heatProtectionEnabled = true; model.settings.maxTemperatureC = 35; mac.temperatureC = 37 }
+
     func relaunch() {
         model = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
         model.start()
@@ -374,7 +398,7 @@ struct ChargingPauseAppTests {
         m.run(60)
         m.reach(61); m.run(180)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit comes back.")
     }
 
     @Test func aLimitChangedElsewhereDuringAPauseStays() {

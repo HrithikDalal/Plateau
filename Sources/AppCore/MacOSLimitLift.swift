@@ -49,6 +49,10 @@ extension ChargeController {
             clearRecord()
             return .finished
         }
+        if now == yours, macOSLimitLiftedTo == nil, let wanted {
+            // Saved by 0.2.0, which kept only the limit to put back and closed before it changed anything.
+            return record(yours: yours, send: wanted, over: now)
+        }
         guard known.contains(now) else {
             // The first change never found the value it was to replace: nothing of Plateau's was ever there,
             // so the limit that is there now is simply the one to start from.
@@ -65,11 +69,19 @@ extension ChargeController {
     }
 
     /// The value a request made without a fresh report should replace: what was sent last, or what was
-    /// there before it when that request already was the put-back.
-    public var macOSLimitLikelyNow: Int? {
+    /// there before it when that request already asked for the same (`wanted`, or nil for the person's own).
+    public func macOSLimitLikelyNow(wanted: Int? = nil) -> Int? {
         guard let yours = macOSLimitLiftedFrom else { return nil }
         let sent = macOSLimitLiftedTo ?? 100
-        return sent == yours ? macOSLimitLiftedBefore ?? sent : sent
+        return sent == wanted ?? yours ? macOSLimitLiftedBefore ?? sent : sent
+    }
+
+    /// Another limit is there than the one Plateau set, but the person has since chosen `yours` in Plateau:
+    /// that limit is replaced like a temporary one.
+    public mutating func replaceLimit(_ now: Int, with yours: Int) {
+        macOSLimitLiftedFrom = yours
+        macOSLimitLiftedTo = now
+        macOSLimitLiftedBefore = nil
     }
 
     /// The last request never reached the helper, so what was there before it still is.

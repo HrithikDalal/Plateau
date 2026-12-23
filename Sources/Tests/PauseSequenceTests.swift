@@ -10,12 +10,23 @@ final class Gate {
     var holds: ((HelperRequest) -> Bool)?
     var losesReply: ((HelperRequest) -> Bool)?
     var policy: WritePolicy?
+    /// A setup check has the helper: changes are refused and the preferences aren't reported.
+    var checking = false
+    var onStopCheck: (() -> Void)?
     var held: [(req: HelperRequest, done: Done, send: @MainActor (HelperRequest, @escaping Done) -> Void)] = []
     func pass(_ req: HelperRequest, _ done: @escaping Done, _ send: @escaping @MainActor (HelperRequest, @escaping Done) -> Void) {
         if let h = holds, h(req) { held.append((req, done, send)); return }
         // The app sends one request at a time, in order: a later one never overtakes one still queued.
         if holds == nil || req.command == .setMacOSLimit, !held.isEmpty { release() }
         if let l = losesReply, l(req) { send(req) { _ in done(.failure(HelperClient.ClientError.io("timed out"))) }; return }
+        if req.command == .stopCheck { onStopCheck?() }
+        if checking {
+            let refused = [.setMacOSLimit, .apply, .restoreMacOSLimit].contains(req.command)
+            send(refused ? HelperRequest(command: .status) : req) { r in
+                done(r.map { var x = $0; x.macOSLimitPrefs = nil; if refused { x.ok = false; x.error = SetupCheckRunner.checkRunning }; return x })
+            }
+            return
+        }
         if let policy {
             if req.command == .setMacOSLimit, !policy.macOSChargeLimit {
                 var r = HelperResponse(ok: false, error: "Setting macOS's Charge Limit is disabled in the write policy"); r.policy = policy
@@ -178,7 +189,7 @@ struct PauseSequenceTests {
         #expect(m.model.macOSHoldsPause)
         for p in [62, 63] { m.mac.level.percent = p; m.mac.charging = true; m.mac.amperageMA = 3000; m.run(60) }
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit comes back.")
     }
 
     /// macOS had the pause's limit and then reports a higher one again (its own service restarted, say).
@@ -187,7 +198,7 @@ struct PauseSequenceTests {
         m.model.startPause(); m.reach(61); m.run(60)
         m.prefs.reported = 80; m.run(90)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit comes back.")
     }
 
     /// macOS never takes the pause's limit and reports none at all, so there's no higher one to see either.
@@ -198,7 +209,7 @@ struct PauseSequenceTests {
         m.prefs.reported = nil
         m.reach(61); m.run(200)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit comes back.")
     }
 
     /// Another limit is chosen in System Settings before macOS took the pause's: the pause's isn't waited
@@ -554,29 +565,15 @@ private struct RNG: RandomNumberGenerator {
     }
 }
 
-private enum Ev: String, CaseIterable { case pause, resume, topup, stopTopup, slider, sysset, unplug, plug, hot, cool, down, up, sleepWake, crash, quit, simOn, simOff, discharge, stopDischarge, failOn, failOff, blind, sighted, calib, stopCalib, lost, wait, slow, fast }
+private enum Ev: String, CaseIterable { case pause, resume, topup, stopTopup, slider, sysset, unplug, plug, hot, cool, down, up, sleepWake, crash, quit, simOn, simOff, discharge, stopDischarge, failOn, failOff, blind, sighted, calib, stopCalib, lost, wait, slow, fast, clockBack, clockOn, macUnreadable, macReadable }
 
 @MainActor
 private func fuzz(_ seed: UInt64, _ evs: [Ev], n: Int) -> (log: String, kinds: [Ev], bad: String?) {
     var g = RNG(s: seed)
     let m = PausingMac(limit: [70, 80, 90].randomElement(using: &g)!, percent: Int.random(in: 45...88, using: &g))
     var want = m.prefs.values.limit!
-    var log = "seed \(seed) limit \(want) pct \(m.mac.level.percent!)"; var kinds: [Ev] = []; var t = 0.0; var hist: [Int] = []
-    func phys() {
-        let plugged = m.mac.cablePluggedIn && !m.mac.chargerOff
-        let p = m.mac.level.percent!, lim = m.prefs.reported ?? 100
-        t += 5
-        if t >= 150 {
-            t = 0
-            if !plugged || p > lim { m.mac.level.percent = max(20, p - 1) } else if p < lim { m.mac.level.percent = min(100, p + 1) }
-            m.prefs.registerPending()
-        }
-        let q = m.mac.level.percent!, on = plugged && q < (m.prefs.reported ?? 100)
-        if m.mac.charging && !on { m.prefs.registerPending() }
-        m.mac.charging = on; m.mac.amperageMA = !plugged ? -2000 : on ? 3000 : 0
-    }
-    func go(_ s: Double) { m.mac.run(s, model: m.model) { phys() } }
-    phys()
+    var log = "seed \(seed) limit \(want) pct \(m.mac.level.percent!)"; var kinds: [Ev] = []; var hist: [Int] = []; var hotCharging = 0.0
+    m.physics()
     var loop: String?
     for _ in 0..<n {
         let e = evs.randomElement(using: &g)!; kinds.append(e)
@@ -602,7 +599,14 @@ private func fuzz(_ seed: UInt64, _ evs: [Ev], n: Int) -> (log: String, kinds: [
         case .cool: m.mac.temperatureC = 30
         case .down: m.mac.helperDown = true
         case .up: m.mac.helperDown = false
-        case .sleepWake: x.systemWillSleep(); if x.controller.pausedAt == nil && !x.controller.topUpActive && x.controller.calibration == nil && !m.mac.helperDown && !m.prefs.failWrites && !x.simulation && m.prefs.values.limit != want { loop = loop ?? "asleep with \(m.prefs.values.limit!) not \(want)" }
+        case .sleepWake:
+            x.systemWillSleep()
+            let lifted = x.controller.topUpActive || x.controller.calibration != nil
+            if x.controller.pausedAt == nil && !m.mac.helperDown && !m.prefs.failWrites && !x.simulation && !m.mac.batteryUnreadable {
+                let asleep = m.prefs.values.limit!
+                // A Top up not lifted yet when the Mac falls asleep is lifted at wake; at a pause's limit it never may be left.
+                if asleep != want && !(lifted && asleep == 100) { loop = loop ?? "asleep with \(asleep) not \(want)" }
+            }
             m.mac.now += 1800; x.systemDidWake()
         case .crash: m.relaunch()
         case .quit: x.shutdown(); if !m.mac.helperDown && !m.prefs.failWrites && m.prefs.values.limit != want { loop = loop ?? "quit with \(m.prefs.values.limit!) not \(want)" }
@@ -621,26 +625,42 @@ private func fuzz(_ seed: UInt64, _ evs: [Ev], n: Int) -> (log: String, kinds: [
         case .wait: break
         case .slow: m.mac.replyDelay = 1
         case .fast: m.mac.replyDelay = 0
+        case .clockBack: m.mac.now -= 3 * 3600
+        case .clockOn: m.mac.now += 3 * 3600
+        case .macUnreadable: m.gate.pmsetFails = true
+        case .macReadable: m.gate.pmsetFails = false
         }
-        phys()
+        m.physics()
         let w = [5.0, 20, 60, 200, 400].randomElement(using: &g)!
         let before = m.prefs.writes.count
-        go(w); m.gate.losesReply = nil
+        m.charge(w) {
+            // Here macOS always follows its preferences, so a pause is never "not held".
+            if let said = m.model.lastActionMessage, said.contains("didn't hold") { loop = loop ?? "false message: \(said)" }
+            let trouble = m.mac.helperDown || m.prefs.failWrites || m.mac.batteryUnreadable || m.gate.losesReply != nil || m.model.simulation
+            hotCharging = m.mac.charging && m.mac.temperatureC == 37 && m.model.settings.heatProtectionEnabled && !trouble
+                && (m.mac.level.percent ?? 0) >= 50 && (m.mac.level.percent ?? 0) < want - 1 ? hotCharging + 5 : 0
+            if hotCharging > 1000 { loop = loop ?? "too warm and charging for \(Int(hotCharging)) s" }
+        }
+        m.gate.losesReply = nil
         if m.prefs.writes.count - before > 4 { loop = loop ?? "\(m.prefs.writes.count - before) writes in \(w) s" }
         let pt = m.model.pauseTitle.hasPrefix("Charging paused at"), st = m.model.isEnforced && ["Charging paused", "Too warm, paused"].contains(m.model.statusTitle)
         if (pt || st) && m.mac.charging && !m.mac.batteryUnreadable && !m.model.simulation { loop = loop ?? "TEXT says paused while charging: '\(m.model.pauseTitle)' '\(m.model.statusTitle)'" }
-        if m.mac.chargerOff, let to = m.model.controller.macOSLimitLiftedTo, to < 100, m.model.requested.mode == .heatPaused { loop = loop ?? "BOTH charger off and limit held" }
+        if m.mac.chargerOff, let to = m.model.controller.macOSLimitLiftedTo, to < m.model.controller.macOSLimitLiftedFrom ?? 0, m.model.requested.mode == .heatPaused { loop = loop ?? "BOTH charger off and limit held" }
         hist.append(m.prefs.values.limit ?? -1)
         log += " | \(note) +\(Int(w))s [mac \(m.prefs.values.limit ?? -1) rep \(m.prefs.reported ?? -1) pct \(m.mac.level.percent!) from \(m.model.controller.macOSLimitLiftedFrom ?? -1) inF \(m.model.limitInForce)]"
         // while running normally: limitInForce is the user's whenever Plateau holds a temporary limit.
         if !m.model.simulation, m.model.canSetMacOSLimit, let f = m.model.controller.macOSLimitLiftedFrom, f != want, e != .sysset, m.prefs.values.limit != want { loop = loop ?? "records \(f), user's is \(want)" }
     }
-    m.mac.replyDelay = 0; m.mac.helperDown = false; m.prefs.failWrites = false; m.mac.batteryUnreadable = false; m.mac.cablePluggedIn = true; m.mac.temperatureC = 30
-    if m.model.simulation { m.model.simulation = false }
-    go(10)
+    m.mac.replyDelay = 0; m.mac.helperDown = false; m.prefs.failWrites = false; m.mac.batteryUnreadable = false; m.mac.cablePluggedIn = true; m.mac.temperatureC = 30; m.gate.pmsetFails = false
+    if m.model.simulation {
+        m.charge(120)
+        if m.prefs.values.limit != want { loop = loop ?? "simulating with \(m.prefs.values.limit!) not \(want)" }
+        m.model.simulation = false
+    }
+    m.charge(10)
     m.model.stopDischarge(); m.model.stopTopUp(); m.model.stopCalibration(); m.model.stopPause()
     let w0 = m.prefs.writes.count
-    go(900)
+    m.charge(900)
     let x = m.model
     var bad = loop
     if m.prefs.values.limit != want || x.limitInForce != want || x.controller.macOSLimitLiftedFrom != nil || m.mac.chargerOff || x.controller.pausedAt != nil {
@@ -669,5 +689,6 @@ struct PauseRandomSequenceTests {
     @Test func lostReplies() { sweep([.pause, .resume, .hot, .cool, .lost, .wait, .unplug, .plug], seeds: 20 * Self.scale, base: 60000) }
     @Test func aSlowHelper() { sweep([.pause, .resume, .hot, .cool, .slow, .fast, .topup, .stopTopup, .slider, .wait, .crash, .unplug, .plug, .down, .up], seeds: 40 * Self.scale, base: 70000) }
     @Test func everything() { sweep(Ev.allCases.filter { ![.lost, .sysset, .quit].contains($0) }, seeds: 60 * Self.scale, base: 80000) }
+    @Test func theClockAndUnreadableReports() { sweep([.pause, .resume, .topup, .stopTopup, .hot, .cool, .clockBack, .clockOn, .macUnreadable, .macReadable, .wait, .wait, .failOn, .failOff, .sleepWake, .simOn, .simOff, .slider], seeds: 40 * Self.scale, base: 90000) }
     @Test func otherModes() { sweep([.pause, .resume, .simOn, .simOff, .discharge, .stopDischarge, .calib, .stopCalib, .blind, .sighted, .hot, .cool, .topup, .stopTopup], seeds: 40 * Self.scale, base: 50000) }
 }

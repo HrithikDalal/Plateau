@@ -21,7 +21,7 @@ extension AppModel {
         return reported <= hold
     }
 
-    private var batteryCharging: Bool { snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false }
+    var batteryCharging: Bool { snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false }
 
     /// The pause is set and the battery still charges up to it: macOS takes a new limit mid-charge only at
     /// the next percent (SAFETY §2).
@@ -77,7 +77,7 @@ extension AppModel {
         // The simulator stops its battery at once, so its pause is at the charge itself.
         guard case .at(let level) = ChargeController.pauseLevel(percent: p, charging: batteryCharging && !simulation, limit: limit)
         else { return "Charging can't be paused right now" }
-        limitWork.retryAfter = .distantPast     // asked for now: an earlier refusal doesn't hold it up
+        limitWork.retry.clear()     // asked for now: an earlier refusal doesn't hold it up
         controller.startPause(at: controller.heatHoldAt ?? level)
         lastActionMessage = nil
         tick(advanceSimulation: false)
@@ -85,7 +85,7 @@ extension AppModel {
     }
 
     func stopPause() {
-        limitWork.retryAfter = .distantPast
+        limitWork.retry.clear()
         controller.stopPause()
         tick(advanceSimulation: false)
     }

@@ -61,10 +61,31 @@ struct MacOSLimitTrackerTests {
         #expect(missed.message == "macOS hasn't shown the 95% limit yet; it reports 90%.")
     }
 
+    /// A clock that was changed, or a night asleep, uses up none of the time macOS gets.
+    @Test(arguments: [-7200.0, 7200, 172_800]) func aClockChangeDoesntUseUpTheWait(step: Double) {
+        var t = MacOSLimitTracker()
+        t.sent(85, at: t0)
+        #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + 31).message == nil && t.awaiting?.value == 85)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + 40).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step + 60).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step + 100).message != nil, "then it's overdue as usual")
+    }
+
+    @Test func aFailedReadSaysNothingAboutALimitJustSent() {
+        var t = MacOSLimitTracker()
+        t.sent(61, at: t0)
+        #expect(t.absorb(SystemChargeLimit(.unknown("timed out")), battery: plugged(61), now: t0 + 31).message == nil)
+        #expect(t.awaiting?.value == 61)
+        #expect(t.absorb(limit(61), battery: plugged(61), now: t0 + 60).message == nil && t.awaiting == nil)
+    }
+
     @Test func anAwaitedLimitGivesUpAtTheCap() {
         var t = MacOSLimitTracker()
         t.awaiting = .init(value: 85, fromPercent: 70, sentAt: t0)
-        #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + 600).message == nil)
+        for s in stride(from: 0, through: MacOSLimitTracker.awaitingCap, by: 60) {
+            #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + s).message == nil)
+        }
         #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + MacOSLimitTracker.awaitingCap + 1).message != nil)
     }
 

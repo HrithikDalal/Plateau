@@ -1480,9 +1480,9 @@ struct MacOSLimitLiftTests {
         #expect(model.controller.macOSLimitLiftedFrom == nil)
     }
 
-    /// The put-back at a quit from the simulator gets no reply, and Plateau opens in the simulator again.
-    /// The lift is still on record there, and the next quit puts it back.
-    @Test func aPutBackThatFailsAtAQuitFromTheSimulatorIsTriedAtTheNextQuit() {
+    /// The put-back at a quit from the simulator gets no reply, and Plateau opens in the simulator again:
+    /// the lift is still on record there, and is put back.
+    @Test func aPutBackThatFailsAtAQuitFromTheSimulatorIsDoneAtTheNextOpening() {
         let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
             .appendingPathComponent("plateau-lift-\(UUID().uuidString)", isDirectory: true))
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -1502,8 +1502,7 @@ struct MacOSLimitLiftTests {
         let second = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
         second.start()
         mac.run(60, model: second)
-        #expect(second.simulation && second.controller.macOSLimitLiftedFrom == 80, "still on record")
-        second.shutdown()
+        #expect(second.simulation && second.controller.macOSLimitLiftedFrom == nil)
         #expect(prefs.values.limit == 80)
     }
 

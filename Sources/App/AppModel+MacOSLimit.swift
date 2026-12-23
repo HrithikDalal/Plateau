@@ -18,6 +18,8 @@ extension AppModel {
     /// After the helper refused a change, wait this long before asking again; after no answer, less.
     static let liftRetryDelay: TimeInterval = 30
     static let noAnswerRetryDelay: TimeInterval = 10
+    /// After a refused heat pause, the next one waits as long as between two heat pauses.
+    static let heatRetryDelay: TimeInterval = 300
 
     /// The preferences say macOS's limit is off (or macOS is charging to 100% with it set aside).
     var limitPrefsOff: Bool { link.macOSLimitPrefs.map { $0.limitOn == nil } ?? false }
@@ -56,18 +58,20 @@ extension AppModel {
 
     /// A heat pause may hold the limit now.
     var heatMayHoldLimit: Bool {
-        simulation || heatHoldStands || (canStartHold && !limitWork.heatHoldFailed)
+        simulation || heatHoldStands || (canStartHold && !limitWork.heatHoldFailed && !limitWork.heatRefused.blocks(at: currentDate()))
     }
 
     // MARK: Each reading
 
     func manageMacOSLimitLift() {
-        guard !simulation, limitPrefsAreCurrent, let prefs = link.macOSLimitPrefs,
+        guard !simulation else { putBackWhileSimulating(); return }
+        guard limitPrefsAreCurrent, let prefs = link.macOSLimitPrefs,
               !setupCheckInProgress(now: currentDate()) else { return }
         // Where Plateau can't change the limit it still looks: the helper may have put it back itself (the
         // limit's check was switched off), or somebody chose another.
         let mayChange = canSetMacOSLimit
         let hold = limitHold
+        if hold == nil { limitWork.watchedHold = nil }
         let hadRecord = controller.macOSLimitLiftedFrom != nil
         var next = controller
         switch next.reconcileMacOSLimit(wanted: mayChange ? temporaryLimitWanted : nil, prefs: prefs) {
@@ -76,21 +80,19 @@ extension AppModel {
             if !mayChange, !hadRecord, hold != nil, helper == .connected { endHolds(saying: "Plateau can't set macOS's Charge Limit any more") }
             if let hold, controller.holdLanded(at: hold) { watchHold(hold) }
         case .send(let value, let over):
-            guard mayChange, currentDate() >= limitWork.retryAfter else { return }
+            // While the helper is away the battery still shows whether a pause holds.
+            if !mayChange, let hold, controller.holdLanded(at: hold) { watchHold(hold) }
+            guard mayChange, !limitWork.retry.blocks(at: currentDate()) else { return }
             controller = next       // saved before anything is sent
             sendTemporaryLimit(value, over: over)
         case .finished:
             controller = next
             forgetUnseenLimit(unless: prefs.limitOn)
             if hold != nil { endHolds(saying: "your limit was put back") }
-            if let notHeld = limitWork.notHeld {
-                lastActionMessage = "Charging isn't paused: macOS didn't hold the limit at \(notHeld)%. Your \(limitInForce)% limit is back."
-            }
-            limitWork.notHeld = nil
         case .changedElsewhere(let now, let yours):
+            if replacesEarlierChoice(now) { return }        // the next look sends it on
             controller = next
             forgetUnseenLimit(unless: now)
-            limitWork.notHeld = nil
             controller.endHolds(now: currentDate())
             controller.stopTopUp()
             controller.stopCalibration()
@@ -102,16 +104,70 @@ extension AppModel {
         }
     }
 
+    /// The limit there isn't Plateau's, but the person chose another in Plateau after the last reply that
+    /// could have told of it: theirs from Plateau is the later choice.
+    private func replacesEarlierChoice(_ now: Int?) -> Bool {
+        guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsCount == chosen.afterReply + 1, let now else { return false }
+        limitWork.chosenMeanwhile = nil
+        controller.replaceLimit(now, with: chosen.value)
+        return true
+    }
+
     /// The pause's limit is in the preferences; whether macOS follows it shows in `battlimit` and the battery.
     private func watchHold(_ hold: Int) {
-        guard snapshot?.isPluggedIn == true else { return }
+        limitWork.heatRefused.clear()
+        guard let s = snapshot, s.isPluggedIn else { return }
+        if limitWork.watchedHold != hold {
+            limitWork.watchedHold = hold
+            // Already there from an earlier pause, so nothing was sent: macOS gets its time to take it all the same.
+            if pendingMacOSLimit == nil, macOSLimitAwaitingNextPercent == nil, macOSLimit != hold {
+                macOSLimitTracker.sent(hold, at: currentDate())
+            }
+        }
         let settled = pendingMacOSLimit == nil && macOSLimitAwaitingNextPercent == nil
         let above = settled && (macOSLimit ?? 0) > hold
-        guard limitWork.holdNotTaken || above || macOSFullCharge.active else { return }
+        // macOS stops at the limit or one percent later; further on it isn't following it.
+        let chargedPast = batteryCharging && s.percent > hold + 1
+        guard limitWork.holdNotTaken || above || macOSFullCharge.active || chargedPast else {
+            limitWork.holdDoubtedAfterReply = nil
+            return
+        }
+        let connected = helper == .connected
+        if connected {
+            // A limit chosen elsewhere shows in macOS's report before the helper names it: ask it first.
+            guard let doubted = limitWork.holdDoubtedAfterReply else {
+                limitWork.holdDoubtedAfterReply = link.macOSLimitPrefsCount
+                askHelperSoon()
+                return
+            }
+            guard link.macOSLimitPrefsCount > doubted else { return }
+        } else if !chargedPast { return }
         if controller.heatHoldAt != nil { limitWork.heatHoldFailed = true }
-        limitWork.notHeld = hold
         limitWork.holdNotTaken = false
+        limitWork.holdDoubtedAfterReply = nil
         controller.endHolds(now: currentDate(), neverHeld: true)
+        lastActionMessage = connected
+            ? "Charging isn't paused: macOS didn't hold the limit at \(hold)%. "
+                + (controller.topUpActive ? "Your Top up goes on." : "Your \(controller.macOSLimitLiftedFrom ?? limitInForce)% limit comes back.")
+            : "Charging isn't paused any more: the battery is charging past \(hold)%."
+    }
+
+    /// The put-back on entering the simulator failed: the real Mac's limit is tried again from here too.
+    private func putBackWhileSimulating() {
+        guard launchMode == .normal, helperMayBeListening, limitWork.outstanding == 0, !limitWork.retry.blocks(at: currentDate()),
+              let likely = controller.macOSLimitLikelyNow() else { return }
+        var next = controller
+        let known = limitPrefsAreCurrent ? link.macOSLimitPrefs : nil
+        switch next.reconcileMacOSLimit(wanted: nil, prefs: known ?? MCLValues(featureState: 1, limit: likely)) {
+        case .none, .limitOff: return
+        case .finished: controller = next
+        case .changedElsewhere(let now, let yours):
+            controller = next
+            lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
+        case .send(let value, let over):
+            controller = next
+            sendTemporaryLimit(value, over: over)
+        }
     }
 
     /// A limit that was sent and is no longer the one there isn't waited for.
@@ -133,11 +189,11 @@ extension AppModel {
             guard let self else { return }
             switch outcome {
             case .done, .changedElsewhere: return       // the next look at the preferences decides
-            case .noAnswer: self.limitWork.retryAfter = self.currentDate() + Self.noAnswerRetryDelay
+            case .noAnswer: self.limitWork.retry.start(at: self.currentDate(), for: Self.noAnswerRetryDelay)
             case .refused(let why):
                 // Later, not straight away: the refusal itself triggers a tick, and an immediate retry
                 // would loop as fast as the helper can refuse.
-                self.limitWork.retryAfter = self.currentDate() + Self.liftRetryDelay
+                self.limitWork.retry.start(at: self.currentDate(), for: Self.liftRetryDelay)
                 self.temporaryLimitRefused(value, why: why)
                 // The helper's own refusal says what the preferences hold; with no helper to ask, nothing was sent.
                 if !self.limitPrefsAreCurrent { self.controller.forgetUnsentLimitChange() }
@@ -149,15 +205,17 @@ extension AppModel {
     /// a put-back is tried again.
     private func temporaryLimitRefused(_ value: Int, why: String) {
         if value == controller.pausedAt || value == controller.heatHoldAt {
-            if controller.heatHoldAt != nil { limitWork.heatHoldFailed = true }
+            // Heat protection asks again by itself, so its refusal is said once.
+            let saidBefore = controller.pausedAt == nil && limitWork.heatRefused.started
+            if controller.heatHoldAt != nil { limitWork.heatRefused.start(at: currentDate(), for: Self.heatRetryDelay) }
             controller.endHolds(now: currentDate(), neverHeld: true)
-            lastActionMessage = "Charging wasn't paused: macOS's Charge Limit couldn't be changed."
+            if !saidBefore { lastActionMessage = "Charging wasn't paused: macOS's Charge Limit couldn't be changed." }
         } else if value == 100, temporaryLimitWanted == 100, controller.macOSLimitLiftedBefore == controller.macOSLimitLiftedFrom {
             let what = controller.calibration != nil ? "Calibration" : "Top up"
             controller.stopTopUp()
             controller.stopCalibration()
             lastActionMessage = "\(what) stopped: macOS's Charge Limit couldn't be lifted to 100%."
-        } else {
+        } else if !simulation {     // the simulator shows it as a notice until it's done
             lastActionMessage = "macOS's Charge Limit wasn't changed: \(why)"
         }
     }
@@ -205,18 +263,18 @@ extension AppModel {
 
     // MARK: At once
 
-    /// Puts the limit back and waits for the helper's answer: for quitting, before sleep and on entering the
-    /// simulator, when the next reading may never come or come hours later. It goes behind the requests
-    /// still queued, so none of them can undo it. True when nothing of Plateau's is left to put back after
-    /// it; otherwise the record stays for later.
+    /// Puts the limit back, or to the temporary limit still `wanted`, and waits for the helper's answer: for
+    /// quitting, before sleep and on entering the simulator, when the next reading may never come or come
+    /// hours later. It goes behind the requests still queued, so none of them can undo it. True when nothing
+    /// of Plateau's is left to put back after it; otherwise the record stays for later.
     @discardableResult
-    func putBackMacOSLimitNow() -> Bool {
-        guard let likely = controller.macOSLimitLikelyNow else { return false }
+    func settleMacOSLimitNow(wanted: Int? = nil) -> Bool {
+        guard let likely = controller.macOSLimitLikelyNow(wanted: wanted) else { return false }
         var prefs = MCLValues(featureState: 1, limit: likely)
         if limitPrefsAreCurrent, let known = link.macOSLimitPrefs { prefs = known }
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             var next = controller
-            switch next.reconcileMacOSLimit(wanted: nil, prefs: prefs) {
+            switch next.reconcileMacOSLimit(wanted: wanted, prefs: prefs) {
             case .none, .limitOff:
                 return false
             case .finished:
@@ -224,6 +282,7 @@ extension AppModel {
                 forgetUnseenLimit(unless: prefs.limitOn)
                 return true
             case .changedElsewhere(let now, let yours):
+                if replacesEarlierChoice(now) { continue }
                 controller = next
                 forgetUnseenLimit(unless: now)
                 lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
@@ -252,22 +311,38 @@ extension AppModel {
     }
 
     /// What's under way with macOS's limit. Not saved: the record that must survive is the controller's.
-    struct LimitWork: Equatable {
+    struct LimitWork {
         /// Requests sent, and those not answered yet.
         var sent = 0
         var outstanding = 0
         /// `HelperLink.macOSLimitPrefsCount` must be past this before the preferences count as known.
         var prefsNeededPast = 0
-        var retryAfter = Date.distantPast
+        var retry = Wait()
         /// `battlimit` never showed the pause's limit in the time macOS gets.
         var holdNotTaken = false
         /// A limit the person set that macOS takes only at the next percent, or never took: until it's the
         /// one in force, the limit shown is the one macOS reports.
         var setByHand: Int?
         var neverTaken: Int?
-        /// The percentage of the pause that ended because macOS didn't hold it, until the limit is back.
-        var notHeld: Int?
-        /// Holding the limit didn't work for heat protection: the charger switch does it until the next unplug.
+        /// The pause's limit that is being watched, once the preferences hold it.
+        var watchedHold: Int?
+        /// macOS doesn't seem to hold the pause's limit: judged by the reply after this many.
+        var holdDoubtedAfterReply: Int?
+        /// A limit the person chose while Plateau had it changed, and the replies heard until then.
+        var chosenMeanwhile: (value: Int, afterReply: Int)?
+        /// macOS didn't hold the limit for heat protection: the charger switch does it until the next unplug.
         var heatHoldFailed = false
+        /// The helper refused a heat pause: the limit is tried again after a while.
+        var heatRefused = Wait()
+    }
+
+    /// A wait that a clock set back ends instead of stretching.
+    struct Wait {
+        private var from = Date.distantPast
+        private var length: TimeInterval = 0
+        var started: Bool { length > 0 }
+        mutating func start(at now: Date, for length: TimeInterval) { from = now; self.length = length }
+        mutating func clear() { length = 0 }
+        func blocks(at now: Date) -> Bool { now >= from && now.timeIntervalSince(from) < length }
     }
 }

@@ -99,13 +99,13 @@ struct MacOSLimitMoveTests {
     /// Saved by 0.2.0: only what to put back, always over 100%.
     @Test func aRecordFromBeforePausesMeans100() {
         var c = record(80, sent: nil)
-        #expect(c.macOSLimitLikelyNow == 100)
+        #expect(c.macOSLimitLikelyNow() == 100)
         #expect(c.reconcileMacOSLimit(wanted: nil, prefs: on(100)) == .send(80, over: 100))
     }
 
     @Test func theLikelyValueFollowsTheLastRequest() {
-        #expect(ChargeController().macOSLimitLikelyNow == nil)
-        #expect(record(80, sent: 61, before: 80).macOSLimitLikelyNow == 61)
-        #expect(record(80, sent: 80, before: 61).macOSLimitLikelyNow == 61, "a put-back that may not have arrived")
+        #expect(ChargeController().macOSLimitLikelyNow() == nil)
+        #expect(record(80, sent: 61, before: 80).macOSLimitLikelyNow() == 61)
+        #expect(record(80, sent: 80, before: 61).macOSLimitLikelyNow() == 61, "a put-back that may not have arrived")
     }
 }
