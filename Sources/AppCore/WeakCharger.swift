@@ -1,7 +1,7 @@
 import Foundation
 
 /// The charger is rated for less than the Mac is drawing. The battery then covers the gap, so a Mac on
-/// a weak charger can lose charge while plugged in. (After Aryan Jasala's rule on origin/main.)
+/// a weak charger can lose charge while plugged in. (After Aryan Jasala's rule.)
 ///
 /// The draw (the SMC's system power reading) jumps around, so a change of state has to hold for
 /// `confirmAfter` before it counts, both ways: a brief spike doesn't warn, and a brief lull doesn't

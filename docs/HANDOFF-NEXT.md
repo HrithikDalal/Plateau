@@ -294,8 +294,6 @@ battery, so macOS's limit couldn't be read (known: it goes quiet on battery). No
   runs; unexplained.
 - Another line of Plateau, built by a second developer on top of `2f27135`, was read on 2026-12-19 and kept
   separate: nothing was merged, and its ideas used here were rewritten for this code.
-- Goal (user, 2026-12-19): a local app for this Mac, maybe shared with friends. No selling, no
-  open-sourcing, no Xcode for now.
 
 ### macOS's limit can go unreported on battery (found and fixed 2026-12-19, app only)
 - Seen in the trial recorder: on battery `pmset -g battlimit` says "No battery level limits set" (from
@@ -773,8 +771,7 @@ and the installer's check, along with their 9 tests and 2 screenshots. 676 tests
 concurrency is 0 for both. Nothing now detects another battery app; SAFETY §3 says so. New helper:
 SHA-256 `d29db6952c923db826473e175a97187193f231dd2d0402dd7f4e7373cd920144`, source `44274d41…`,
 protocol 3 (unchanged, so the installed `90d82dd3…` helper keeps working with the new app until it's
-reinstalled). The README was rewritten for newcomers, and the repo is now private on GitHub
-(HrithikDalal/Plateau), with release v0.1.0 holding the app as a zip.
+reinstalled). The README was rewritten for newcomers, and release v0.1.0 held the app as a zip.
 
 **In-app helper, stage 1 (2026-12-21, version 0.2.0).** Design:
 [docs/superpowers/specs/2026-12-21-in-app-helper-design.md](superpowers/specs/2026-12-21-in-app-helper-design.md);
