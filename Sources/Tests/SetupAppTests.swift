@@ -6,6 +6,60 @@ extension FakeMac {
     var lastSetupCommand: HelperRequest? { setupRequests.last { $0.command != .checkStatus } }
 }
 
+/// The app on the helper's real setup code: a `SetupRig` stamped as this Mac (runner, store and service
+/// in a temp folder) answers the app's requests, the battery reads plugged in at `percent`, and
+/// notifications are caught. `setUp` adds records or changes checks before the runner is made.
+@MainActor
+final class SetupAppRig {
+    let rig = SetupRig(consent: SetupFeature.allCases, identity: .current)
+    let notes = FakeNotificationPort()
+    var percent = 80
+    private(set) var requests: [HelperRequest] = []
+    private var service: HelperService!
+    private var lastWatchdog = Date.distantPast
+
+    init(_ setUp: (SetupRig) throws -> Void = { _ in }) rethrows {
+        for f in SetupFeature.allCases { rig.passing(f) }
+        try setUp(rig)
+        lastWatchdog = rig.now
+        service = rig.service()
+        rig.controller?.reloadPolicy()
+    }
+
+    /// Plateau opens (again).
+    func launch() -> AppModel {
+        let hooks = AppHooks(probe: HardwareProber.probe(smc: rig.smc),
+                             readBattery: { [unowned self] at in
+                                 BatterySnapshot(timestamp: at, percent: percent, isPluggedIn: true, isCharging: false, temperatureC: 30) },
+                             helperInstalled: { true },
+                             sendToHelper: { [unowned self] req, done in
+                                 requests.append(req)
+                                 done(.success(service.process(req, now: rig.now)))
+                             },
+                             now: { [unowned self] in rig.now },
+                             notifier: notes)
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return model
+    }
+
+    /// Advances the clock in 5 s ticks, with the helper's 15 s watchdog; `check` runs after each tick.
+    func run(_ seconds: TimeInterval, _ model: AppModel, check: () -> Void = {}) {
+        let end = rig.now + seconds
+        while rig.now < end {
+            rig.now += 5
+            while rig.now.timeIntervalSince(lastWatchdog) >= 15 {
+                lastWatchdog += 15
+                service.watchdogTick(now: lastWatchdog)
+            }
+            model.tick()
+            check()
+        }
+    }
+
+    var checksAsked: [SetupFeature] { requests.filter { $0.command == .runCheck }.compactMap(\.setupFeature) }
+}
+
 @Suite("App: setup checks through the helper")
 @MainActor
 struct SetupAppTests {
@@ -170,5 +224,35 @@ struct SetupAppTests {
         let model = start(mac)
         model.requestCheck(.powerMode)
         #expect(model.lastActionMessage == HelperService.setupUnavailable)
+    }
+
+    /// A check that ends between two of the app's requests is seen by a status poll. The poll must bring
+    /// the policy the pass wrote: otherwise, for up to 30 s, the row beside the "is on" notification said
+    /// "Off: check it again to switch it on", and its button was refused ("started less than an hour ago").
+    @Test func aPassSeenByAStatusPollSwitchesTheFeatureOnInTheAppAtOnce() async throws {
+        let app = try SetupAppRig { rig in
+            for f in SetupFeature.allCases where f != .powerMode { try rig.passedEarlier(f) }
+            rig.deferStart = true
+        }
+        let model = app.launch()
+        app.run(40, model)
+        model.requestCheck(.powerMode)
+        #expect(model.setupCheckRunning == .powerMode)
+        app.rig.pending.removeFirst()()                      // the check's thread finishes: passed
+        var stale: [Date] = []
+        var wordsWithTheNotice: String?
+        app.run(60, model) {
+            guard let s = model.setup?.state(.powerMode) else { return }
+            if s.record?.result == .passed, !model.policy.allows(.powerMode) { stale.append(app.rig.now) }
+            if wordsWithTheNotice == nil, !app.notes.posted.isEmpty {
+                wordsWithTheNotice = SetupRow.words(s, running: model.setup?.running, waiting: nil, now: app.rig.now,
+                                                    on: model.policy.allows(.powerMode))
+            }
+        }
+        await drainMain()
+        #expect(app.notes.posted.map(\.body) == [SetupNotices.passed(.powerMode)])
+        #expect(stale.isEmpty, "the app showed the pass with Energy Mode still off at \(stale)")
+        #expect(wordsWithTheNotice?.hasPrefix("On, checked") == true, "\(wordsWithTheNotice ?? "no notification")")
+        #expect(model.canSwitchEnergyMode)
     }
 }

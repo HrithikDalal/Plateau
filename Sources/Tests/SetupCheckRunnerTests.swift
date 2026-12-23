@@ -8,17 +8,20 @@ private let setupIdentity = MachineIdentity(model: "Mac16,7", osBuild: "26C62")
 final class SetupRig {
     let folder: String
     let store: SetupStore
+    /// Whose stamp the runner writes and the policy is loaded against (an app on the rig needs this Mac's).
+    let identity: MachineIdentity
     var now = setupT0
     /// When true, a started check waits in `pending` until the test runs it.
     var deferStart = false
     var pending: [() -> Void] = []
     var checks: [SetupFeature: SetupCheck] = [:]
     lazy var runner = SetupCheckRunner(
-        store: store, checks: checks, stamp: setupIdentity.stamp, helperSource: "test",
+        store: store, checks: checks, stamp: identity.stamp, helperSource: "test",
         clock: { [unowned self] in now },
         start: { [unowned self] work in if deferStart { pending.append(work) } else { work() } })
 
-    init(consent: [SetupFeature]?) {
+    init(consent: [SetupFeature]?, identity: MachineIdentity? = nil) {
+        self.identity = identity ?? setupIdentity
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-setup-run-\(UUID().uuidString)").path
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         store = SetupStore(folder: folder, requireRoot: false)
@@ -30,13 +33,13 @@ final class SetupRig {
     /// As after an earlier pass: the policy switch on, with the version of the check that passed, and
     /// the passing record. `checkVersion` 1 writes no version, as files from before the key have none.
     func passedEarlier(_ f: SetupFeature, checkVersion: Int? = nil) throws {
-        try store.enable(f, evidence: "checked", stamp: setupIdentity.stamp)
+        try store.enable(f, evidence: "checked", stamp: identity.stamp)
         let version = checkVersion ?? f.checkVersion
         if version != f.checkVersion, var p = policyOnDisk {
             p.checkVersions[f.rawValue] = version == 1 ? nil : version
             try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: store.policyPath))
         }
-        try store.save(CheckRecord(feature: f, result: .passed, stamp: setupIdentity.stamp, checkVersion: version,
+        try store.save(CheckRecord(feature: f, result: .passed, stamp: identity.stamp, checkVersion: version,
                                    helperSource: "test", finishedAt: now))
     }
 
@@ -58,9 +61,9 @@ final class SetupRig {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: .disabled, policyNote: "test",
                                 store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
                                 batteryPercent: { 80 }, macOSLimit: prefs)
-        let path = store.policyPath
+        let path = store.policyPath, identity = identity
         ctl.policyLoader = {
-            WritePolicy.load(data: try? Data(contentsOf: URL(fileURLWithPath: path)), ownerUID: 0, mode: 0o644, identity: setupIdentity)
+            WritePolicy.load(data: try? Data(contentsOf: URL(fileURLWithPath: path)), ownerUID: 0, mode: 0o644, identity: identity)
         }
         controller = ctl
         // A pause while waiting for a check lets the (deferred) check run, as its thread would.

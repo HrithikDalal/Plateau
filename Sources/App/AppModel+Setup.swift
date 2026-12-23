@@ -56,13 +56,20 @@ extension AppModel {
     private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {
         helperSend(request) { [weak self] result in
             guard let self, case .success(let reply) = result else { return }
+            var resultsChanged = false
             if reply.ok || reply.setup != nil {
-                if let new = reply.setup { self.postSetupNews(from: self.setup, to: new) }
+                if let new = reply.setup {
+                    self.postSetupNews(from: self.setup, to: new)
+                    resultsChanged = self.setup.map { $0.features != new.features } ?? false
+                }
                 self.setup = reply.setup
             }
             if !reply.ok, reportRefusal, let why = reply.error { self.lastActionMessage = why }
-            // A switch-off or a pass changes the policy: the next status poll brings it in.
-            if request.command != .checkStatus { self.refreshHelper(force: true) }
+            // A switch-off or a pass changes the policy: bring it in now. A status poll is how the app
+            // learns that a check ended, so a poll with new results does too; otherwise the row beside
+            // the "is on" notification could say "Off" until the next heartbeat. (That refresh polls the
+            // status again, which then shows nothing new.)
+            if request.command != .checkStatus || resultsChanged { self.refreshHelper(force: true) }
         }
     }
 }
