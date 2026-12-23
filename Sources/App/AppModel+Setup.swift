@@ -42,9 +42,10 @@ extension AppModel {
     /// discharge, a heat pause) counts: the helper refuses a check then, and a refused check waits an
     /// hour. A discharge, Top up or calibration counts only where it can run: one whose feature is off (as
     /// after a macOS update, until its check passes again) is waiting for these checks, and holding them
-    /// back for it left both waiting for good. It carries on by itself once its check has passed.
+    /// back for it left both waiting for good. It carries on by itself once its check has passed. The
+    /// same goes for macOS's limit lifted for one (`macOSLimitLiftInUse`).
     private var setupChecksHeldBack: Bool {
-        if helperBusy != nil || chargerHeldOff { return true }
+        if helperBusy != nil || chargerHeldOff || macOSLimitLiftInUse { return true }
         if canUse(.discharge), controller.manualDischargeTarget != nil || !requested.adapterEnabled { return true }
         if controller.topUpActive, canUse(.topUp) { return true }
         // Its charge steps need macOS's limit lifted where macOS holds one.
@@ -52,7 +53,22 @@ extension AppModel {
         return false
     }
 
-    func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }
+    func requestCheck(_ f: SetupFeature) {
+        if macOSLimitLiftInUse { lastActionMessage = Self.checkWaitsForMacOSLimit; return }
+        sendSetup(HelperRequest(command: .runCheck, setupFeature: f))
+    }
+
+    static let checkWaitsForMacOSLimit = "macOS's Charge Limit is lifted to 100% for Top up or calibration. Checks run once it's put back."
+
+    /// macOS's limit lifted to 100% where Plateau can put it back: for a Top up or calibration that runs,
+    /// or waiting to be put back. A check now would hold the put-back off (the helper changes nothing else
+    /// while a check runs), and quitting during it would leave the limit at 100% until the next launch.
+    /// Not for a task that waits for a check itself: that check must still run.
+    var macOSLimitLiftInUse: Bool {
+        guard controller.macOSLimitLiftedFrom != nil, canSetMacOSLimit else { return false }
+        let topUp = controller.topUpActive, calibration = controller.calibration != nil
+        return (!topUp && !calibration) || (topUp && canUse(.topUp)) || (calibration && canUse(.calibration))
+    }
 
     func stopCheck() { sendSetup(HelperRequest(command: .stopCheck)) }
     func switchOff(_ f: SetupFeature) { sendSetup(HelperRequest(command: .switchOff, setupFeature: f)) }

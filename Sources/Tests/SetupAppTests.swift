@@ -286,6 +286,29 @@ struct SetupAppTests {
         #expect(asked == [.macOSChargeLimit], "\(asked)")
     }
 
+    /// A calibration that lifted macOS's limit before a macOS update keeps it lifted, but can't run until the
+    /// charger check passes again. Checks wait while macOS's limit is lifted, but not this one: it's what
+    /// the calibration is waiting for.
+    @Test func aLiftKeptForACalibrationThatCantRunDoesntHoldItsCheckBack() async {
+        let prefs = FakeMacOSLimit(state: 1, limit: 100)
+        let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)
+        mac.level.percent = 80
+        mac.setupStatus = SetupStatus(features: [passedHere(.powerMetrics), passedHere(.powerMode),
+                                                 passedHere(.adapterControl, stamp: "Mac16,7 macOS 26B1"),
+                                                 passedHere(.macOSChargeLimit)])
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.controller.startCalibration(now: mac.now)
+        model.controller.macOSLimitLiftedFrom = 80
+        mac.run(300, model: model)
+        await drainMain()
+        #expect(model.canSetMacOSLimit && !model.canUse(.calibration) && model.controller.macOSLimitLiftedFrom == 80)
+        let asked = mac.setupRequests.filter { $0.command == .runCheck }.compactMap(\.setupFeature)
+        #expect(asked == [.adapterControl], "\(asked)")
+    }
+
     /// A calibration (or Top up) waiting for the limit check lifts macOS's limit the moment that check
     /// passes, keeping the limit it found to put back afterwards. The app's last reading could be the
     /// check's raised limit, read while it ran: Plateau would then put back 90% where the person had 80%.
@@ -320,6 +343,48 @@ struct SetupAppTests {
         }
         #expect(model.controller.macOSLimitLiftedFrom == 80)
         #expect(prefs.values.limit == 100, "lifted for the calibration")
+    }
+
+    /// While a check runs the helper changes nothing else, macOS's limit included. A check started while
+    /// Top up has that limit lifted to 100% would hold off putting it back: quitting during the check left
+    /// it at 100% until Plateau next ran. "Check again" waits, and says why.
+    @Test func aCheckWaitsWhileTopUpHasMacOSsLimitLifted() async throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let app = try SetupAppRig(macOSLimit: prefs) { rig in
+            for f in SetupFeature.allCases { try rig.passedEarlier(f) }
+            rig.deferStart = true
+        }
+        let model = app.launch()
+        app.run(10, model)
+        model.toggleTopUp()
+        app.run(10, model)
+        #expect(prefs.values.limit == 100 && model.controller.macOSLimitLiftedFrom == 80, "lifted for Top up")
+        model.requestCheck(.powerMetrics)
+        #expect(app.rig.runner.running == nil)
+        #expect(model.lastActionMessage == AppModel.checkWaitsForMacOSLimit)
+        model.shutdown()
+        #expect(prefs.values.limit == 80, "put back as Plateau quits")
+    }
+
+    /// The same once Top up is done: until macOS's limit is back, no check is offered either.
+    @Test func noCheckIsOfferedWhileMacOSsLimitWaitsToBePutBack() async throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let app = try SetupAppRig(macOSLimit: prefs) { rig in
+            for f in SetupFeature.allCases where f != .powerMode { try rig.passedEarlier(f) }
+            rig.deferStart = true
+        }
+        let model = app.launch()
+        app.run(10, model)
+        model.toggleTopUp()
+        app.run(130, model)
+        #expect(prefs.values.limit == 100 && app.checksAsked.isEmpty, "Top up holds the power-mode check back")
+        app.limitReadFails = true                  // the put-back waits for a reading of macOS's limit
+        model.toggleTopUp()
+        app.run(10, model)
+        #expect(model.controller.macOSLimitLiftedFrom == 80)
+        #expect(app.checksAsked.isEmpty)
+        model.shutdown()
+        #expect(prefs.values.limit == 80, "put back as Plateau quits")
     }
 
     /// An automatic discharge (or a heat pause) has the charger off too: the helper would refuse a check
