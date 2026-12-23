@@ -112,7 +112,7 @@ enum FeatureGrouping {
 }
 
 /// What a feature that a setup check switches on is waiting for, from the helper's setup status.
-/// Core's matrix knows only the helper and its policy; this says which check, and how it went, so a
+/// The feature matrix (AppCore) knows only the helper and its policy; this says which check, and how it went, so a
 /// badge, a tile and a refusal can say what will switch the feature on (UX audit #1, #6).
 enum FeatureWait: Equatable {
     /// Plateau's helper isn't installed or isn't answering.
