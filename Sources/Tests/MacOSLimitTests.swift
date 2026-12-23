@@ -215,7 +215,7 @@ struct MacOSLimitControllerTests {
     }
 
     private func putBack(_ ctl: SMCController, _ percent: Int) -> Bool {
-        do { try ctl.setMacOSLimit(percent, onlyIfUnchanged: true); return true }
+        do { try ctl.setMacOSLimit(percent, onlyOver: 100); return true }
         catch HelperError.changedElsewhere { return false }
         catch { Issue.record("unexpected \(error)"); return false }
     }
@@ -253,7 +253,7 @@ struct MacOSLimitControllerTests {
     }
 
     /// A pause can land on exactly the limit macOS had before Plateau's first change: the record is then
-    /// cleared, although Plateau's temporary limit is still there. The put-back names the value it expects,
+    /// cleared, although Plateau's temporary limit is still there. The put-back names the value it replaces,
     /// so the limit isn't left at the pause.
     @Test func thePutBackAfterAPauseOnTheOriginalLimitStillWrites() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 77)                 // before Plateau's first change
@@ -261,24 +261,44 @@ struct MacOSLimitControllerTests {
         try ctl.setMacOSLimit(90)                                       // the person's limit, set from Plateau
         try ctl.setMacOSLimit(77)                                       // paused at 77%: nothing left on record
         #expect(ctl.outstandingChanges.isEmpty)
-        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyIfUnchanged: true) }
-        #expect(prefs.values.limit == 77, "without the expected value only 100% counts as Plateau's")
-        try ctl.setMacOSLimit(90, onlyIfUnchanged: true, expected: 77)
+        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyOver: 100) }
+        #expect(prefs.values.limit == 77)
+        try ctl.setMacOSLimit(90, onlyOver: 77)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 90))
     }
 
-    /// The expected value doesn't widen what a put-back may write over: a limit changed or switched off
-    /// elsewhere since stays.
-    @Test func thePutBackWithAnExpectedValueStillLeavesANewerChoice() throws {
+    /// Nothing but the named value is written over: a limit changed or switched off elsewhere since stays,
+    /// and Plateau's own value is off the record then.
+    @Test func aChangeOverAnotherValueWritesNothing() throws {
         for newer in [MCLValues(featureState: 1, limit: 85), MCLValues(featureState: 0, limit: 77)] {
             let prefs = FakeMacOSLimit(state: 1, limit: 77)
             let ctl = limitController(prefs)
             try ctl.setMacOSLimit(90)
             try ctl.setMacOSLimit(77)
             prefs.values = newer
-            #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyIfUnchanged: true, expected: 77) }
+            #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyOver: 77) }
             #expect(prefs.values == newer)
         }
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(61, onlyOver: 80)
+        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyOver: 80) }
+        #expect(prefs.values.limit == 61 && ctl.macOSLimitChanged, "still Plateau's own: it stays on record")
+        prefs.values = MCLValues(featureState: 1, limit: 95)
+        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(80, onlyOver: 61) }
+        #expect(prefs.values.limit == 95 && !ctl.macOSLimitChanged)
+    }
+
+    /// Every reply says what the preferences hold, refusals too; not while a setup check has its own there.
+    @Test func everyReplySaysWhatThePreferencesHold() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let svc = HelperService(controller: limitController(prefs), now: mclT0)
+        #expect(svc.process(HelperRequest(command: .status), now: mclT0).macOSLimitPrefs == MCLValues(featureState: 1, limit: 80))
+        prefs.values = MCLValues(featureState: 2, limit: 80)
+        let missed = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 61, macOSLimitOnlyOver: 80), now: mclT0)
+        #expect(!missed.ok && missed.macOSLimitChangedElsewhere == true && missed.macOSLimitPrefs == MCLValues(featureState: 2, limit: 80))
+        let set = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 85), now: mclT0)
+        #expect(set.ok && set.macOSLimitPrefs == MCLValues(featureState: 1, limit: 85))
     }
 
     @Test func olderPolicyFilesStillLoadWithTheNewMechanismOff() throws {
@@ -310,12 +330,12 @@ struct MacOSLimitServiceTests {
         #expect(back.ok && back.macOSLimitChanged == false && prefs.values.limit == 80)
     }
 
-    @Test func aRequestsExpectedValueReachesThePutBack() {
+    @Test func aRequestsNamedValueReachesThePutBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 77)
         let svc = service(prefs)
         _ = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 90), now: mclT0)
         _ = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 77), now: mclT0)
-        let r = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 90, onlyIfUnchanged: true, macOSLimitExpected: 77), now: mclT0)
+        let r = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 90, macOSLimitOnlyOver: 77), now: mclT0)
         #expect(r.ok && prefs.values.limit == 90)
     }
 
@@ -1214,8 +1234,8 @@ struct MacOSLimitAppWiringTests {
         mac.charging = true
         model.tick()
         model.setLimit(80)
-        mac.run(800, model: model)
-        #expect(model.macOSLimitAwaitingNextPercent != nil)
+        mac.run(AppModel.awaitingCap - 100, model: model)
+        #expect(model.macOSLimitAwaitingNextPercent != nil, "a weak charger can take most of an hour for a percent")
         mac.run(200, model: model)
         #expect(model.macOSLimitAwaitingNextPercent == nil)
         #expect(model.lastActionMessage?.hasPrefix("macOS hasn't taken the 80% Charge Limit") == true)
@@ -1442,17 +1462,19 @@ struct MacOSLimitLiftTests {
         #expect(model.controller.macOSLimitLiftedFrom == nil)
     }
 
-    /// Switching to the simulator during Top up ends Top up; the real lift of macOS's limit stays on record
-    /// (it describes macOS). Quitting from the simulator puts it back, as quitting from anywhere does.
+    /// Switching to the simulator during Top up ends it and puts macOS's limit back. If the helper couldn't
+    /// then, the lift stays on record, and quitting from the simulator puts it back, as from anywhere.
     @Test func quittingFromTheSimulatorPutsARealLiftBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
         model.toggleTopUp()
         mac.run(10, model: model)
         #expect(prefs.values.limit == 100)
+        prefs.failWrites = true
         model.simulation = true
         mac.run(60, model: model)
         #expect(prefs.values.limit == 100 && model.controller.macOSLimitLiftedFrom == 80, "kept on record in the simulator")
+        prefs.failWrites = false
         model.shutdown()
         #expect(prefs.values.limit == 80)
         #expect(model.controller.macOSLimitLiftedFrom == nil)
@@ -1471,9 +1493,9 @@ struct MacOSLimitLiftTests {
         first.start()
         first.toggleTopUp()
         mac.run(10, model: first)
+        mac.helperDown = true
         first.simulation = true
         mac.run(10, model: first)
-        mac.helperDown = true
         first.shutdown()
         #expect(prefs.values.limit == 100, "no reply: nothing put back")
         mac.helperDown = false
@@ -1530,9 +1552,14 @@ struct MacOSLimitLiftTests {
         prefs.values = MCLValues(featureState: 0, limit: 100)
         prefs.reported = nil
         model.toggleTopUp()
+        mac.run(120, model: model)
         #expect(prefs.writes.map(\.limit) == [100])
-        #expect(model.controller.macOSLimitLiftedFrom == nil)
-        #expect(model.lastActionMessage?.contains("no limit") == true)
+        #expect(model.limitInForce == 100, "off: macOS charges to 100%")
+        // On again, and still at Plateau's 100%: the person's 80% goes back.
+        prefs.values = MCLValues(featureState: 1, limit: 100)
+        prefs.reported = 100
+        mac.run(60, model: model)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && model.controller.macOSLimitLiftedFrom == nil)
     }
 
     @Test func thePutBackDecidesOnAFreshReadingNotAMinuteOldOne() {

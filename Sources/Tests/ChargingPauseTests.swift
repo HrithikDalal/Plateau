@@ -190,6 +190,8 @@ final class PausingMac {
     let prefs: FakeMacOSLimit
     let mac: FakeMac
     let hooks: AppHooks
+    /// Between the app and the helper: loses, delays or refuses what a test asks it to.
+    let gate = Gate()
     let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
         .appendingPathComponent("plateau-pause-\(UUID().uuidString)", isDirectory: true))
     var model: AppModel
@@ -200,7 +202,9 @@ final class PausingMac {
         mac = FakeMac(policy: policy, macOSLimit: prefs)
         mac.helperBuild = helperBuild
         var h = mac.hooks
-        h.readSystemLimit = { [prefs] in prefs.limitReading }
+        h.readSystemLimit = { [prefs, gate] in gate.pmsetFails ? SystemChargeLimit(.unknown("pmset timed out")) : prefs.limitReading }
+        let send = h.sendToHelper
+        h.sendToHelper = { [gate] req, done in gate.pass(req, done, send) }
         hooks = h
         mac.level.percent = percent
         mac.charging = true; mac.amperageMA = 3000; mac.temperatureC = 30
@@ -453,7 +457,9 @@ struct ChargingPauseAppTests {
         #expect(model.controller.pausedAt == 61 && asked == ["Pause charging until you resume it, unplug or quit Plateau"])
         model.handle(url: try #require(URL(string: "plateau://resume")))
         #expect(model.controller.pausedAt == nil && asked.count == 1, "going back to normal isn't asked about")
-        #expect(model.perform(.pauseCharging) == "Done" && model.controller.pausedAt == 61)
+        var logged: String?
+        #expect(model.perform(.pauseCharging) { logged = $0 } == AppModel.sentToHelperOutcome && model.controller.pausedAt == 61)
+        #expect(logged == "Done", "logged as done by the helper's answer")
         #expect(model.scheduleHint(for: .pauseCharging) == "Charging stays paused until you resume it, unplug or quit Plateau.")
         model.stopPause()
         m.mac.level.percent = 40; m.run(5)

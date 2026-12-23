@@ -118,7 +118,7 @@ final class AppModel {
         set { localProbe = newValue }
     }
     /// Architect 10: macOS's limit as read, and what a limit Plateau sent is waiting for (Core).
-    private(set) var macOSLimitTracker = MacOSLimitTracker()
+    var macOSLimitTracker = MacOSLimitTracker()
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit? {
         get { macOSLimitTracker.reading }
@@ -154,8 +154,12 @@ final class AppModel {
         // During Top up, calibration or a pause macOS's limit is changed for a while; the limit is still the user's.
         // If Plateau can't send it back right now (helper gone, setting not allowed), show what macOS
         // really holds; `macOSLimitPutBackWaiting` explains the difference.
-        if !simulation, let lifted = controller.macOSLimitLiftedFrom, canSetMacOSLimit { return lifted }
-        if let p = pendingMacOSLimit, canSetMacOSLimit { return p.value }
+        if !simulation, let lifted = controller.macOSLimitLiftedFrom, canSetMacOSLimit, !limitPrefsOff { return lifted }
+        if let p = pendingMacOSLimit, canSetMacOSLimit, limitWork.outstanding > 0 || link.macOSLimitPrefs == nil { return p.value }
+        // What's in the preferences is the limit that was chosen, also while macOS reports nothing on battery
+        // and after a put-back. One set by hand that macOS hasn't taken isn't the limit in force yet.
+        if !simulation, canSetMacOSLimit, !limitSetByHandWaits, let chosen = link.macOSLimitPrefs?.limitOn,
+           (1...100).contains(chosen) { return chosen }
         if limitHeldByMacOS { return macOSLimit ?? settings.chargeLimit }
         if canSetMacOSLimit {
             // macOS's limit is the only one here. None set means it charges to 100%; an unreadable
@@ -179,7 +183,7 @@ final class AppModel {
     /// The helper has changed macOS's Charge Limit and not put it back.
     var macOSLimitChangedByPlateau: Bool { previewProbe != nil ? previewMacOSLimitWritable : link.macOSLimitChanged }
     /// A limit sent to macOS and not yet seen in `battlimit`, with when it was sent.
-    private(set) var pendingMacOSLimit: (value: Int, sentAt: Date)? {
+    var pendingMacOSLimit: (value: Int, sentAt: Date)? {
         get { macOSLimitTracker.pending.map { ($0.value, $0.sentAt) } }
         set { macOSLimitTracker.pending = newValue.map { MacOSLimitTracker.Pending(value: $0.value, sentAt: $0.sentAt) } }
     }
@@ -187,7 +191,7 @@ final class AppModel {
     static let pendingMacOSLimitWindow = MacOSLimitTracker.pendingWindow
     /// A limit sent mid-charge that macOS hasn't taken yet (`MacOSLimitTracker.Awaiting`).
     typealias MacOSLimitAwaiting = MacOSLimitTracker.Awaiting
-    private(set) var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting? {
+    var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting? {
         get { macOSLimitTracker.awaiting }
         set { macOSLimitTracker.awaiting = newValue }
     }
@@ -199,10 +203,10 @@ final class AppModel {
 
     /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
     func macOSPausesCharging(at percent: Int) -> Bool {
-        limitHold != nil ? macOSHoldsPause(at: percent) : limitHeldByMacOS && percent >= limitInForce
+        limitHold != nil ? macOSHoldsPause : limitHeldByMacOS && percent >= limitInForce
     }
     /// The conversation with the helper: what was sent, what it confirmed, its policy.
-    private(set) var link = HelperLink()
+    var link = HelperLink()
     var helper: HelperConnection { link.connection }
     /// Connected, or in error: a reply that timed out doesn't mean the helper isn't there (engineer r1
     /// minor 2), so a hand-back still goes. Not when it's missing, nor when it speaks another version
@@ -337,9 +341,7 @@ final class AppModel {
             guard simulation != oldValue else { return }
             // Nothing started on one side carries over to the other: a discharge, Top up or
             // calibration started in the simulator must never run on the real Mac (and a real one
-            // isn't continued on the synthetic battery). A real lift of macOS's limit stays on record:
-            // it describes macOS, so leaving the simulator puts it back as usual. Not while loading:
-            // a relaunch keeps what was running.
+            // isn't continued on the synthetic battery). Not while loading: a relaunch keeps what was running.
             lastNotificationState = nil   // the other side's state is not a transition to post
             chargerReleasedSinceReading = false   // a Stop on one side says nothing about the other's charger (code r5 minor 5)
             weakCharger = WeakChargerWatch()   // nor is the other side's charger
@@ -349,6 +351,8 @@ final class AppModel {
                 controller.stopCalibration()
                 controller.endHolds(now: currentDate())
             }
+            // A limit changed for what just stopped goes back now: nothing would put it back in the simulator.
+            if simulation && !isLoading && launchMode == .normal && helperMayBeListening { putBackMacOSLimitNow() }
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
             // Entering the simulator: the real battery's read failures aren't the pretend battery's (UI r6 M1).
@@ -396,11 +400,11 @@ final class AppModel {
     var lastSetupPoll = Date.distantPast
     var setupScheduler = SetupScheduler()
     var lastSystemLimitRead = Date.distantPast
-    /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
-    private var putBackReadAfter: Date?
-    /// When the app last saw macOS's limit check running or ending. A reading of macOS's limit from
-    /// before then can show the check's own limit, not the person's: a lift waits for a later one.
-    var macOSLimitCheckSeen: Date?
+    /// What's under way with macOS's limit (AppModel+MacOSLimit.swift).
+    var limitWork = LimitWork()
+    private var settingBeforeMacOSLimitSends = ChargeSettings().chargeLimit
+    /// Tells the schedule what came of the pause it started, once that's known.
+    var pauseSettle: ((String) -> Void)?
     private var systemLimitReadInFlight = false
     private var lastPersist = Date()
     /// When the battery was last read; a reading older than `staleReadingGrace` isn't shown.
@@ -512,7 +516,8 @@ final class AppModel {
                                      technical: f.technical, label: "Not in the simulator")
             }
         }
-        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
+        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit,
+                                      canHoldLimit: helper != .connected || helperIsThisBuild)
     }
 
     func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }
@@ -587,19 +592,16 @@ final class AppModel {
         sleepControl.stop()   // releases any keep-awake assertion
         guard launchMode == .normal else { return }
         guard helperMayBeListening else { return }
-        putBackMacOSLimitOnQuit()
+        // Quitting while macOS's limit is changed for a while puts it back now, not only at the next launch,
+        // which may never come. From the simulator too: a change on record is always a real one.
+        if putBackMacOSLimitNow() { controller.stopTopUp(); persist() }
         // The charger always comes back on.
         let request = HelperRequest(command: .reset)
         // A check running now would otherwise go on unseen until the helper misses the app's polls. Not
         // the person's Stop: it runs again the next time Plateau runs.
         let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck, appQuitting: true) : nil
-        if hooks != nil {
-            if let stop { helperSend(stop) { _ in } }
-            helperSend(request) { _ in }
-            return
-        }
-        if let stop { _ = try? HelperClient.send(stop) }
-        _ = try? HelperClient.send(request)   // synchronous: the app is about to exit
+        if let stop { _ = helperSendAndWait(stop) }
+        _ = helperSendAndWait(request)   // the app is about to exit
     }
 
     // MARK: Helper I/O (the only places that reach the socket)
@@ -619,6 +621,7 @@ final class AppModel {
             lastSentAsksChargerOn = s.adapterEnabled
             chargerOffLastSentAt = s.adapterEnabled ? nil : currentDate()
         }
+        let done = newestLimitPrefsOnly(done)
         if let hooks { hooks.sendToHelper(request, done); return }
         let callback = MainActorCallback(done)
         helperQueue.async {
@@ -626,6 +629,37 @@ final class AppModel {
             DispatchQueue.main.async { MainActor.assumeIsolated { callback.call(result) } }
         }
     }
+
+    /// Sends behind whatever is still queued and waits for the answer (each request takes 2 s at most). Nil:
+    /// not in normal mode, or a test's helper that answers later.
+    func helperSendAndWait(_ request: HelperRequest) -> Result<HelperResponse, Error>? {
+        guard launchMode == .normal else { return nil }
+        var answer: Result<HelperResponse, Error>?
+        if hooks != nil {
+            helperSend(request) { answer = $0 }
+        } else {
+            newestLimitPrefsOnly { answer = $0 }(helperQueue.sync { Result { try HelperClient.send(request) } })
+        }
+        return answer
+    }
+
+    /// Answers can reach the app out of order (one waited for overtakes those on their way): the limit's
+    /// preferences in an answer older than the last one taken in are dropped from it.
+    private var requestsSent = 0
+    private var newestAnswered = 0
+    private func newestLimitPrefsOnly(_ done: @escaping @MainActor (Result<HelperResponse, Error>) -> Void)
+        -> @MainActor (Result<HelperResponse, Error>) -> Void {
+        requestsSent += 1
+        let number = requestsSent
+        return { [weak self] result in
+            guard let self, case .success(var reply) = result else { done(result); return }
+            if number < self.newestAnswered { reply.macOSLimitPrefs = nil } else { self.newestAnswered = number }
+            done(.success(reply))
+        }
+    }
+
+    /// The helper is asked again at the next tick, not at the next heartbeat.
+    func askHelperSoon() { lastHelperCheck = .distantPast }
 
     /// The reset owed to the helper since the battery reading went (code r7 MAJOR 2). Sent at once, then
     /// every `HelperLink.retryInterval` until a reply confirms it, also while the link is in error (a reset
@@ -710,7 +744,7 @@ final class AppModel {
                 // A limit changed for the Top up, calibration or pause just stopped is put back now, not when
                 // the battery next reads: it would charge to 100%, or not at all, meanwhile (code r6 MAJOR 2).
                 if readingLost { finishHandBack(now: now) }
-                if readingLost && controller.macOSLimitLiftedFrom != nil { refreshSystemLimit(now: now); manageMacOSLimitLift() }
+                if readingLost && controller.macOSLimitLiftedFrom != nil { refreshHelper(force: false); manageMacOSLimitLift() }
                 return
             }
             batteryReadFailing = false
@@ -724,6 +758,7 @@ final class AppModel {
         // After the battery read: a "no limit" reading means something different on battery.
         if !simulation { refreshSystemLimit(now: now); refreshEnergyModeReading(now: now) }
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
+        if !effectivelyPluggedIn { limitWork.heatHoldFailed = false }
         if canSwitchLowPowerMode {
             // While the High Power rules act, the charger's Energy Mode is theirs (energyModeRulesActive).
             let before = lowPowerEngine.lastSituation
@@ -749,20 +784,25 @@ final class AppModel {
         inForce.chargeLimit = (holding && !simulation ? controller.macOSLimitLiftedFrom : nil) ?? limitInForce
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
-        if !canUse(.heatProtection) { inForce.heatProtectionEnabled = false }
+        if !canUse(.heatProtection) && !heatHoldStands { inForce.heatProtectionEnabled = false }
         // UX r4 M2: a saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
         if !canUse(.discharge) { inForce.automaticDischarge = false }
         let charging = s.isCharging || s.amperageMA > 50
-        let plateauExplains = controller.topUpActive || controller.calibration != nil
-            || controller.macOSLimitLiftedFrom != nil || pendingMacOSLimit != nil
+        // A pause's limit that macOS has taken doesn't explain a charge past it.
+        let plateauExplains = (limitHold == nil && (controller.topUpActive || controller.calibration != nil))
+            || (controller.macOSLimitLiftedFrom != nil && !holdTaken) || pendingMacOSLimit != nil
             || macOSLimitAwaitingNextPercent != nil || chargerHeldOff
         macOSFullCharge.update(macOSLimit: limitHeldByMacOS ? macOSLimit : nil, percent: s.percent,
                                pluggedIn: s.isPluggedIn, charging: charging, plateauExplains: plateauExplains, now: now)
+        let heldForHeat = controller.heatHoldAt != nil
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff,
                                   macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging,
-                                  canHoldLimit: canHoldLimit, canSwitchCharger: canUse(.discharge))
+                                  canHoldLimit: heatMayHoldLimit, canSwitchCharger: canUse(.discharge))
         requested = out
+        // macOS charged past the heat pause's limit, so the charger switch took over: it keeps the job.
+        if heldForHeat && out.mode == .heatPaused && out.limitHold == nil { limitWork.heatHoldFailed = true }
         if !simulation { manageMacOSLimitLift() }
+        settlePause()
 
         if simulation {
             sim.apply(out)
@@ -900,7 +940,10 @@ final class AppModel {
         if outcome.reportChanged { save() }
         // A pause's limit macOS never took ends the pause, which says so itself (`manageMacOSLimitLift`).
         let aPauses = limitHold != nil && waitingFor == limitHold
-        if let message = outcome.message, !aPauses { lastActionMessage = message }
+        if let message = outcome.message {
+            limitWork.neverTaken = waitingFor
+            if aPauses { limitWork.holdNotTaken = true } else { lastActionMessage = message }
+        }
     }
 
     static let limitNotReportedOnBattery = MacOSLimitTracker.notReportedOnBattery
@@ -1113,7 +1156,7 @@ final class AppModel {
         tick(advanceSimulation: false)
         // A heat pause has just ended for the sleep: its limit goes back before the Mac sleeps, not at the
         // next reading. (A pause the user asked for stays, and so do Top up and calibration.)
-        if canSetMacOSLimit, temporaryLimitWanted == nil { putBackMacOSLimitDirectly() }
+        if helperMayBeListening, temporaryLimitWanted == nil { putBackMacOSLimitNow() }
         link.willSleep()
     }
 
@@ -1135,227 +1178,39 @@ final class AppModel {
     /// `battlimit` reports it; Plateau's own setting follows so the two agree.
     /// `completion` gets the helper's answer (or `.done` at once when nothing needs sending).
     func setMacOSLimit(_ v: Int, completion: ((MacOSLimitSend) -> Void)? = nil) {
-        guard canSetMacOSLimit else { completion?(.failed); return }
+        guard canSetMacOSLimit else { completion?(.refused("Plateau can't set macOS's Charge Limit right now")); return }
         // Steps of 5, as the gauge, the stepper and System Settings offer: a link's 83 is never
-        // written (no other value has been tried on this Mac).
+        // written. Only a pause uses values in between.
         let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
         guard value != limitInForce else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
-            // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.
-            controller.macOSLimitLiftedFrom = value
-            settings.chargeLimit = value
-            completion?(.done)
-            return
-        }
-        sendMacOSLimit(value, updateSetting: true, completion: completion)
-    }
-
-    /// Sends one limit to the helper. `updateSetting`: Plateau's own saved limit follows (and is put
-    /// back if the change fails). `completion` gets whether the helper confirmed it.
-    private func sendMacOSLimit(_ value: Int, updateSetting: Bool, onlyIfUnchanged: Bool = false, expected: Int? = nil,
-                                completion: ((MacOSLimitSend) -> Void)? = nil) {
-        pendingMacOSLimit = (value, currentDate())
-        macOSLimitAwaitingNextPercent = nil
-        // Sends can overlap (arrow keys on the slider): only the latest one's outcome is acted on, or
-        // an older failure arriving late would undo the newer value.
-        macOSLimitSendCount += 1
-        let sendNumber = macOSLimitSendCount
-        // What to put back if the latest send fails: the setting before this run of overlapping sends.
-        if macOSLimitSendsOutstanding == 0 { settingBeforeMacOSLimitSends = settings.chargeLimit }
-        macOSLimitSendsOutstanding += 1
-        if updateSetting { settings.chargeLimit = value }
-        let request = HelperRequest(command: .setMacOSLimit, macOSLimit: value, onlyIfUnchanged: onlyIfUnchanged ? true : nil,
-                                    macOSLimitExpected: expected)
-        helperSend(request) { [weak self] r in
-            guard let self else { return }
-            var failure: String?
-            var changedElsewhere = false
-            switch r {
-            case .success(let resp):
-                failure = self.link.absorb(resp, now: self.currentDate())
-                changedElsewhere = resp.macOSLimitChangedElsewhere == true
-            case .failure(let e): failure = "\(e)"
+            if !limitPrefsOff {
+                // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.
+                controller.macOSLimitLiftedFrom = value
+                settings.chargeLimit = value
+                completion?(.done)
+                return
             }
-            self.macOSLimitSendsOutstanding = max(0, self.macOSLimitSendsOutstanding - 1)
-            let superseded = sendNumber != self.macOSLimitSendCount
-            if let failure, !superseded {
-                self.pendingMacOSLimit = nil
-                if updateSetting { self.settings.chargeLimit = self.settingBeforeMacOSLimitSends }      // the change didn't happen
-                if !changedElsewhere { self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(failure)" }
-            }
-            completion?(failure == nil ? .done : changedElsewhere ? .changedElsewhere : .failed)
-            self.lastSystemLimitRead = .distantPast       // re-read battlimit on the next tick
-            self.tick(advanceSimulation: false)
+            controller.clearRecord()        // the limit is off: this choice switches it on, with nothing to put back
         }
-    }
-
-    /// Counts macOS-limit sends, so a reply to one that a later send superseded is recognised.
-    private var macOSLimitSendCount = 0
-    private var macOSLimitSendsOutstanding = 0
-    private var settingBeforeMacOSLimitSends = ChargeSettings().chargeLimit
-
-    /// After a failed lift or put-back, wait this long before trying again.
-    static let liftRetryDelay: TimeInterval = 30
-    private var liftRetryAfter = Date.distantPast
-
-    /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
-    /// and calibration (which charge to 100%), else none.
-    private var temporaryLimitWanted: Int? {
-        requested.limitHold ?? (controller.topUpActive || controller.calibration != nil ? 100 : nil)
-    }
-
-    /// The percentage of the pause that ended because macOS didn't hold it, until its limit is back.
-    private var pauseNotHeld: Int?
-
-    /// Where Plateau may set macOS's limit, it holds the temporary one above while that's wanted and puts the
-    /// user's back when it isn't, including after a relaunch (both values are saved with the controller).
-    private func manageMacOSLimitLift() {
-        guard canSetMacOSLimit, macOSLimitSendsOutstanding == 0, currentDate() >= liftRetryAfter else { return }
-        guard let wanted = temporaryLimitWanted else { putBackMacOSLimit(); return }
-        putBackReadAfter = nil
-        let isPause = requested.limitHold != nil
-        guard controller.macOSLimitLiftedFrom != nil else {
-            if let seen = macOSLimitCheckSeen, macOSLimitTracker.lastGood < seen { return }
-            let back = limitInForce
-            guard isPause ? wanted < back : wanted > back else { return }      // nothing to change
-            controller.macOSLimitLiftedFrom = back
-            controller.macOSLimitLiftedTo = wanted
-            save()
-            sendMacOSLimit(wanted, updateSetting: false) { [weak self] outcome in
-                guard let self, outcome != .done else { return }
-                self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
-                self.controller.macOSLimitLiftedFrom = nil
-                self.controller.macOSLimitLiftedTo = nil
-                self.temporaryLimitFailed(isPause: isPause)
-            }
-            return
-        }
-        let held = controller.macOSLimitLiftedTo ?? 100
-        if wanted != held {
-            // A pause during Top up, or its end: one temporary limit follows another.
-            controller.macOSLimitLiftedTo = wanted
-            save()
-            sendMacOSLimit(wanted, updateSetting: false, onlyIfUnchanged: true, expected: held) { [weak self] outcome in
-                guard let self, let back = self.controller.macOSLimitLiftedFrom else { return }
+        // Sends can overlap (arrow keys on the slider): only the latest one's outcome is acted on, or an
+        // older failure arriving late would undo the newer value. If it fails, the setting goes back to what
+        // it was before this run of sends.
+        if limitWork.outstanding == 0 { settingBeforeMacOSLimitSends = settings.chargeLimit }
+        settings.chargeLimit = value
+        requestLimit(value, over: nil) { [weak self] outcome, superseded in
+            if let self, !superseded {
                 switch outcome {
-                case .done: return
-                case .changedElsewhere:
-                    self.controller.macOSLimitLiftedFrom = nil
-                    self.controller.macOSLimitLiftedTo = nil
-                    self.temporaryLimitFailed(isPause: isPause)
-                    if !isPause { self.controller.stopTopUp(); self.controller.stopCalibration() }
-                    self.lastActionMessage = Self.changedWhileLiftedMessage(self.systemLimit?.effectiveLimit, back: back)
-                case .failed:
-                    self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
-                    self.controller.macOSLimitLiftedTo = held
-                    if isPause { self.temporaryLimitFailed(isPause: true) } else { self.save() }
+                case .done, .changedElsewhere: break
+                case .refused(let why):
+                    self.settings.chargeLimit = self.settingBeforeMacOSLimitSends      // the change didn't happen
+                    self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(why)"
+                case .noAnswer:
+                    self.lastActionMessage = "The helper didn't answer in time, so macOS's Charge Limit may not be \(value)% yet."
                 }
             }
-        } else if isPause, pendingMacOSLimit == nil, macOSLimitAwaitingNextPercent == nil, snapshot?.isPluggedIn == true,
-                  let now = systemLimit, !now.isUnknown, (now.effectiveLimit ?? 101) > wanted {
-            // macOS never took the pause's limit, or it was changed elsewhere since: end the pause. The
-            // put-back that follows tells the two apart.
-            controller.endHolds(now: currentDate())
-            pauseNotHeld = wanted
+            completion?(outcome)
         }
-    }
-
-    /// macOS's limit couldn't be changed for what needed it: that stops, and says why.
-    private func temporaryLimitFailed(isPause: Bool) {
-        if isPause {
-            controller.endHolds(now: currentDate())
-            lastActionMessage = "Charging wasn't paused: macOS's Charge Limit couldn't be changed."
-        } else {
-            let what = controller.calibration != nil ? "Calibration" : "Top up"
-            controller.stopTopUp()
-            controller.stopCalibration()
-            lastActionMessage = "\(what) stopped: macOS's Charge Limit couldn't be lifted to 100%."
-        }
-        save()
-    }
-
-    /// Nothing needs a temporary limit any more: the user's goes back.
-    private func putBackMacOSLimit() {
-        guard let back = controller.macOSLimitLiftedFrom else { return }
-        // Decide on what macOS reports now, not on a reading up to a minute old: ask for a fresh
-        // one and wait for it (synchronous in tests, a moment later in the app).
-        let now = currentDate()
-        if putBackReadAfter == nil {
-            putBackReadAfter = now
-            lastSystemLimitRead = .distantPast
-            refreshSystemLimit(now: now)
-        }
-        guard let after = putBackReadAfter, macOSLimitTracker.lastGood >= after, systemLimit != nil else { return }
-        putBackReadAfter = nil
-        // Put back only what Plateau changed. The helper writes only if the preferences still hold what
-        // Plateau wrote: a limit changed or switched off elsewhere (System Settings, another app) meanwhile
-        // is the newer choice and stays, as it does for --reset and Put back original. battlimit
-        // isn't the judge: it can list a second entry below 100% while the preferences hold Plateau's 100%.
-        let held = controller.macOSLimitLiftedTo
-        let notHeld = pauseNotHeld
-        pauseNotHeld = nil
-        controller.macOSLimitLiftedFrom = nil
-        controller.macOSLimitLiftedTo = nil
-        save()
-        sendMacOSLimit(back, updateSetting: false, onlyIfUnchanged: true, expected: held) { [weak self] outcome in
-            guard let self else { return }
-            switch outcome {
-            case .done:
-                if let notHeld {
-                    self.lastActionMessage = "Charging isn't paused: macOS didn't hold the limit at \(notHeld)%. Your \(back)% limit is back."
-                }
-            case .changedElsewhere:
-                self.lastActionMessage = Self.changedWhileLiftedMessage(self.systemLimit?.effectiveLimit, back: back)
-            case .failed:
-                // Try again later, not straight away: the failure itself triggers a tick, and an
-                // immediate retry would loop as fast as the helper can refuse.
-                self.liftRetryAfter = self.currentDate() + Self.liftRetryDelay
-                self.controller.macOSLimitLiftedFrom = back
-                self.controller.macOSLimitLiftedTo = held
-                self.save()
-            }
-        }
-    }
-
-    enum MacOSLimitSend: Equatable { case done, changedElsewhere, failed }
-
-    /// Quitting while macOS's limit is changed for a while (Top up, calibration, a pause) puts it back now,
-    /// not only at the next launch, which may never come. Only over Plateau's own value; on failure the next
-    /// launch tries again. From the simulator too: a change on record is always a real one (the simulator
-    /// never makes one), kept there to be put back, and the next launch may be in the simulator again.
-    private func putBackMacOSLimitOnQuit() {
-        guard putBackMacOSLimitDirectly() else { return }
-        controller.stopTopUp()
-        persist()
-    }
-
-    /// Puts the limit back at once, waiting for the helper's answer: for quitting and before sleep, when the
-    /// next tick may never come or come hours later. True when there's nothing of Plateau's left to put back
-    /// after it, false when nothing was changed or it failed (the record then stays for later).
-    @discardableResult
-    private func putBackMacOSLimitDirectly() -> Bool {
-        guard let back = controller.macOSLimitLiftedFrom else { return false }
-        let request = HelperRequest(command: .setMacOSLimit, macOSLimit: back, onlyIfUnchanged: true,
-                                    macOSLimitExpected: controller.macOSLimitLiftedTo)
-        var settled = false
-        let done: @MainActor (Result<HelperResponse, Error>) -> Void = { [weak self] r in
-            guard let self, case .success(let resp) = r else { return }
-            guard resp.ok || resp.macOSLimitChangedElsewhere == true else { return }
-            settled = true
-            self.controller.macOSLimitLiftedFrom = nil
-            self.controller.macOSLimitLiftedTo = nil
-            self.putBackReadAfter = nil
-            self.pauseNotHeld = nil
-            if resp.ok { self.macOSLimitTracker.sent(back, at: self.currentDate()) }
-            self.lastSystemLimitRead = .distantPast
-        }
-        if hooks != nil { helperSend(request, done) }
-        else { done(Result<HelperResponse, Error> { try HelperClient.send(request) }) }   // synchronous
-        return settled
-    }
-
-    static func changedWhileLiftedMessage(_ now: Int?, back: Int) -> String {
-        "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it changed, so Plateau left it there instead of putting \(back)% back."
     }
 
     /// Asks the helper to put macOS's Charge Limit back as it was before Plateau first changed it.
@@ -1460,6 +1315,7 @@ final class AppModel {
     func startTopUp() -> String? {
         guard !controller.topUpActive else { return nil }
         if let why = topUpBlocker?.full { return why }
+        limitWork.retryAfter = .distantPast     // asked for now: an earlier refusal doesn't hold it up
         controller.startTopUp()
         tick(advanceSimulation: false)
         return nil
@@ -1769,7 +1625,11 @@ final class AppModel {
     func perform(_ action: ScheduleAction, settle: ((String) -> Void)? = nil) -> String {
         if action == .pauseCharging {
             if controller.pausedAt != nil { return "Skipped: charging is already paused." }
-            return startPause().map { "Skipped: \($0.lowercasedFirst)." } ?? "Done"
+            if let why = startPause() { return "Skipped: \(why.lowercasedFirst)." }
+            if simulation { return "Done" }
+            pauseSettle = settle        // logged as done once macOS's limit is really changed
+            settlePause()
+            return Self.sentToHelperOutcome
         }
         if canSetMacOSLimit {
             switch action {
@@ -1780,7 +1640,8 @@ final class AppModel {
                     switch result {
                     case .done: settle?(doneText)
                     case .changedElsewhere: settle?("Skipped: macOS's Charge Limit was changed elsewhere meanwhile")
-                    case .failed: settle?("Failed: macOS's Charge Limit wasn't changed")
+                    case .refused: settle?("Failed: macOS's Charge Limit wasn't changed")
+                    case .noAnswer: settle?("The helper didn't answer in time; macOS's Charge Limit may not have changed")
                     }
                 }
                 return Self.sentToHelperOutcome
@@ -1801,6 +1662,7 @@ final class AppModel {
         case .setChargeLimit(let v): settings.chargeLimit = v; needs = .chargeLimit
         case .startCalibration: startCalibration(); needs = .calibration
         case .topUp:
+            if controller.topUpActive, controller.pausedAt != nil { stopPause() }     // paused: it goes on
             if let why = startTopUp() { return "Skipped: \(why.lowercasedFirst)." }
             needs = .topUp
         case .pauseCharging: return "Done"      // answered above

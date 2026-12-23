@@ -17,7 +17,8 @@ public enum HelperIPC {
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
     /// (`AppliedState.led`, `confirmLED`). 6 (not shipped yet): Low Power Mode through Energy Mode, and
-    /// the pause key went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`).
+    /// the pause key went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`),
+    /// `macOSLimitOnlyOver` and `macOSLimitPrefs`.
     public static let protocolVersion = 6
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
@@ -64,15 +65,11 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var command: Command
     public var state: AppliedState?
     public var macOSLimit: Int?
-    /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
-    /// The put-back after Top up, calibration or a pause uses it, so a limit changed elsewhere meanwhile wins.
-    public var onlyIfUnchanged: Bool?
-    /// With `onlyIfUnchanged`: the temporary limit the app set and expects to find (100 for Top up and
-    /// calibration, lower for a pause). It decides only when the helper has nothing on record, which
-    /// happens when the temporary limit is exactly what macOS had before Plateau's first change. Nil (an
-    /// older app too): 100. A helper from before the field takes 100 as well, so the app asks for a pause
-    /// only from a helper built from its own code.
-    public var macOSLimitExpected: Int?
+    /// With `setMacOSLimit`: write only while the preferences hold exactly this limit, switched on. Every
+    /// change Plateau makes for a while (Top up, calibration, a pause) and every put-back names the value
+    /// it replaces, so a limit changed elsewhere meanwhile is never overwritten. Nil: write whatever is
+    /// there (the person's own choice of a limit).
+    public var macOSLimitOnlyOver: Int?
     /// With `setEnergyMode` (protocol 3): the mode, and the one power source it's for.
     public var energyMode: EnergyMode?
     public var energyModeSource: PowerSourceScope?
@@ -83,16 +80,14 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// the field ignores it and records the person's Stop.
     public var appQuitting: Bool?
 
-    public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
-                macOSLimitExpected: Int? = nil,
+    public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, macOSLimitOnlyOver: Int? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
                 setupFeature: SetupFeature? = nil, appQuitting: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
         self.macOSLimit = macOSLimit
-        self.onlyIfUnchanged = onlyIfUnchanged
-        self.macOSLimitExpected = macOSLimitExpected
+        self.macOSLimitOnlyOver = macOSLimitOnlyOver
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
         self.setupFeature = setupFeature
@@ -149,8 +144,12 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var refused: [String]?
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     public var macOSLimitChanged: Bool?
-    /// A conditional `setMacOSLimit` wasn't made: the limit had been changed elsewhere since Plateau set it.
+    /// A conditional `setMacOSLimit` wasn't made: the preferences didn't hold the value it was to replace.
     public var macOSLimitChangedElsewhere: Bool?
+    /// macOS's Charge Limit preferences as they stood when this reply was made. Only the helper can read
+    /// them, and they say at once what `pmset -g battlimit` may show minutes later, or not at all on
+    /// battery. Nil when they can't be read, and while a setup check runs: they're the check's then.
+    public var macOSLimitPrefs: MCLValues?
     /// The helper code it was built from (`BuildInfo.helperSource`: Core, Hardware and Helper).
     public var helperBuild: String?
     /// Protocol 3, with `powerSample`: the latest sample (nil: none yet, or the last run failed).
@@ -160,7 +159,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
-                macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
+                macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil, macOSLimitPrefs: MCLValues? = nil,
                 helperBuild: String? = BuildInfo.helperSource, powerSample: PowerSample? = nil, setup: SetupStatus? = nil) {
         self.ok = ok
         self.error = error
@@ -172,6 +171,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.refused = refused
         self.macOSLimitChanged = macOSLimitChanged
         self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
+        self.macOSLimitPrefs = macOSLimitPrefs
         self.helperBuild = helperBuild
         self.powerSample = powerSample
         self.setup = setup

@@ -17,6 +17,11 @@ public struct HelperLink: Equatable, Sendable {
     public private(set) var policyNote = HelperLink.notInstalledNote
     /// The helper has changed macOS's Charge Limit and not put it back (from its last reply).
     public private(set) var macOSLimitChanged = false
+    /// macOS's Charge Limit preferences from the last reply that carried them, kept through a dropped
+    /// reply: only the helper can read them. Nil: never heard, or there's no helper to hear them from.
+    public private(set) var macOSLimitPrefs: MCLValues?
+    /// Counts the replies that carried them, so the app can tell a report made after its last request.
+    public private(set) var macOSLimitPrefsCount = 0
     /// The source tree the connected helper was built from (nil: not connected, or it didn't say).
     public private(set) var helperBuild: String?
     /// The helper's own probe, from its last reply (nil: it didn't send one).
@@ -124,6 +129,10 @@ public struct HelperLink: Equatable, Sendable {
         helperBuild = r.helperBuild
         if let p = r.probe { helperProbe = p }
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
+        if let prefs = r.macOSLimitPrefs {
+            macOSLimitPrefs = prefs
+            macOSLimitPrefsCount += 1
+        }
         return r.ok ? nil : r.error
     }
 
@@ -148,6 +157,7 @@ public struct HelperLink: Equatable, Sendable {
         connectedState = nil
         confirmedOff = false
         helperProbe = nil
+        macOSLimitPrefs = nil
     }
 
     /// The socket isn't there at all: the helper is not installed (or not running).
@@ -160,6 +170,7 @@ public struct HelperLink: Equatable, Sendable {
         connectedState = nil
         confirmedOff = false
         helperProbe = nil
+        macOSLimitPrefs = nil
     }
 
     /// Whether Plateau has the charger switched off right now, as far as the helper last confirmed.

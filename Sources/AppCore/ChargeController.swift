@@ -17,6 +17,9 @@ public struct ChargeController: Codable, Equatable, Sendable {
     /// The temporary limit Plateau sent last while `macOSLimitLiftedFrom` is set. Nil in a state saved
     /// before pauses existed: 100.
     public var macOSLimitLiftedTo: Int?
+    /// What macOS's preferences held before `macOSLimitLiftedTo` was sent, until a reply shows that it's
+    /// there: until then either value may be. See MacOSLimitLift.swift.
+    public var macOSLimitLiftedBefore: Int?
     /// Pause charging: where charging stops until it's resumed. Fixed when the pause starts: one that
     /// followed the charge would be sent again at every percent, and macOS, which takes a new limit only
     /// at the next percent, would never catch up with it.
@@ -28,7 +31,8 @@ public struct ChargeController: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case manualDischargeTarget, topUpActive, heat, calibration, lastCalibrationCompleted,
-             sleepPending, macOSLimitLiftedFrom, macOSLimitLiftedTo, pausedAt, heatHoldAt
+             sleepPending, macOSLimitLiftedFrom, macOSLimitLiftedTo, macOSLimitLiftedBefore,
+             pausedAt, heatHoldAt
     }
 
     /// Field by field: a state saved by an older or newer Plateau still loads, and one field that no
@@ -46,6 +50,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
         sleepPending = field(.sleepPending, false)
         macOSLimitLiftedFrom = field(.macOSLimitLiftedFrom, nil as Int?)
         macOSLimitLiftedTo = field(.macOSLimitLiftedTo, nil as Int?)
+        macOSLimitLiftedBefore = field(.macOSLimitLiftedBefore, nil as Int?)
         pausedAt = field(.pausedAt, nil as Int?)
         heatHoldAt = field(.heatHoldAt, nil as Int?)
     }
@@ -121,16 +126,25 @@ public struct ChargeController: Codable, Equatable, Sendable {
         return at < SystemChargeLimit.settableRange.lowerBound ? .tooLow : .at(at)
     }
 
-    public mutating func startPause(at level: Int) { pausedAt = level; manualDischargeTarget = nil }
+    /// Takes over from a heat pause that holds the limit: resuming then starts heat protection afresh.
+    public mutating func startPause(at level: Int) {
+        pausedAt = level
+        manualDischargeTarget = nil
+        if heatHoldAt != nil {
+            heatHoldAt = nil
+            heat.phase = .idle
+        }
+    }
     public mutating func stopPause() { pausedAt = nil }
 
     /// Ends every pause that holds macOS's limit: it wasn't taken, was changed elsewhere, or Plateau is
-    /// closing. A heat pause is followed by its charging window, as when it ends by itself.
-    public mutating func endHolds(now: Date) {
+    /// closing. A heat pause is followed by its charging window, as when it ends by itself; not when macOS
+    /// never stopped the charge (`neverHeld`), since the battery has been charging all along.
+    public mutating func endHolds(now: Date, neverHeld: Bool = false) {
         pausedAt = nil
         guard heatHoldAt != nil else { return }
         heatHoldAt = nil
-        heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))
+        heat.phase = neverHeld ? .idle : .forcedCharging(until: now.addingTimeInterval(heat.window))
     }
 
     // MARK: Decision
@@ -254,7 +268,8 @@ public struct ChargeController: Codable, Equatable, Sendable {
         // `heatChargerStart` and the charger comes back for a window after each pause; that way also acts
         // above the limit, where macOS charges to full.
         // Off, the check still runs (while charging is allowed) so a pause ends and its charging window follows.
-        let way = heatWay(s, limit: limit, held: heatHeld, macOSChargingToFull: macOSChargingToFull,
+        let onCharger = heatHeld == nil && heat.isPaused(at: now)
+        let way = heatWay(s, limit: limit, held: heatHeld, onCharger: onCharger, macOSChargingToFull: macOSChargingToFull,
                           canHoldLimit: canHoldLimit, canSwitchCharger: canSwitchCharger)
         var holding = false
         if case .hold = way { holding = true }
@@ -312,11 +327,16 @@ public struct ChargeController: Codable, Equatable, Sendable {
         case none           // nothing can, or the limit is about to
     }
 
-    private func heatWay(_ s: BatterySnapshot, limit: Int, held: Int?, macOSChargingToFull: Bool,
+    private func heatWay(_ s: BatterySnapshot, limit: Int, held: Int?, onCharger: Bool, macOSChargingToFull: Bool,
                          canHoldLimit: Bool, canSwitchCharger: Bool) -> HeatWay {
         // Not for sleep: macOS would keep the held limit all night, with nothing awake to put it back.
         // Nor while macOS charges past its own limit: it isn't following it then.
         if sleepPending && held != nil { return .none }
+        // A pause keeps the way it started with: with the charger off nothing charges, so macOS no longer
+        // reads as charging past its limit, and the pause would end after a few seconds.
+        if onCharger && canSwitchCharger { return .charger }
+        // One that can't go on holding the limit ends; the charger switch isn't added on top of it.
+        if held != nil && !canHoldLimit { return .none }
         if canHoldLimit && s.isPluggedIn && !sleepPending && !macOSChargingToFull {
             if let held, held < limit { return .hold(held) }
             switch Self.pauseLevel(percent: s.percent, charging: s.isCharging || s.amperageMA >= Self.heatChargingMA, limit: limit) {

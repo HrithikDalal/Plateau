@@ -631,11 +631,11 @@ final class SMCController {
     /// limit chosen in System Settings since is never overwritten by a later failure.
     /// `verifying`: the supervised `--verify-macos-limit` check, which runs before the policy allows it.
     ///
-    /// `onlyIfUnchanged`: write only if the preferences still hold what Plateau last wrote (else
-    /// `changedElsewhere`, the record cleared, nothing written; with no written value on record, only
-    /// over exactly `expected`, the temporary limit the app set, else `changedElsewhere` with the record
-    /// left as it is). For the put-back after Top up, calibration or a pause.
-    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false, expected: Int = 100) throws {
+    /// `onlyOver`: write only while the preferences hold exactly that limit, switched on; else
+    /// `changedElsewhere`, nothing written, and what Plateau has on record as its own is cleared if it's
+    /// no longer what's there (the newer choice wins, as for `--reset`). For every temporary change and
+    /// put-back; the reply then tells the app what is there.
+    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyOver: Int? = nil) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
             throw HelperError.unsupported("macOS's Charge Limit can only be set between \(MCLValues.allowedRange.lowerBound)% and \(MCLValues.allowedRange.upperBound)%")
@@ -643,24 +643,16 @@ final class SMCController {
         guard let macOSLimit else { throw HelperError.unsupported("macOS's charge-limit preferences aren't available") }
         let want = MCLValues(featureState: 1, limit: percent)
         let before = macOSLimit.read()
-        if onlyIfUnchanged {
+        if let onlyOver, before != MCLValues(featureState: 1, limit: onlyOver) {
             reload()
-            // Nothing of Plateau's on record (undone, `--reset` mid-Top up, a lost record): put back only
-            // over exactly the temporary limit the app set (100% for Top up; a pause can equal what macOS had
-            // before Plateau's first change, which clears the record); anything else there now is the
-            // person's choice, and the record is left as it is for `--reset`.
-            guard let written = state.macOSLimitWritten else {
-                guard before == MCLValues(featureState: 1, limit: expected) else { throw HelperError.changedElsewhere }
-                return try setMacOSLimit(percent, verifying: verifying)
-            }
-            if before != written {
+            if let written = state.macOSLimitWritten, before != written {
                 try? mutate { s in
                     s.dirty.remove(.macOSLimit)
                     s.macOSLimitOriginal = nil
                     s.macOSLimitWritten = nil
                 }
-                throw HelperError.changedElsewhere
             }
+            throw HelperError.changedElsewhere
         }
         var wasRecorded = false
         var previousWritten: MCLValues?
@@ -815,6 +807,9 @@ final class SMCController {
         let reading = readLimit()
         return !reading.isUnknown && reading.effectiveLimit == want
     }
+
+    /// macOS's Charge Limit preferences right now (nil: not available here).
+    var macOSLimitPrefs: MCLValues? { macOSLimit?.read() }
 
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     var macOSLimitChanged: Bool { state.dirty.contains(.macOSLimit) }

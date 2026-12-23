@@ -312,8 +312,8 @@ struct SetupAppTests {
     /// A calibration (or Top up) waiting for the limit check lifts macOS's limit the moment that check
     /// passes, keeping the limit it found to put back afterwards. The app's last reading could be the
     /// check's raised limit, read while it ran: Plateau would then put back 90% where the person had 80%.
-    /// So it reads the limit again as the check ends, and waits for that reading (in the app it lands a
-    /// moment later; here the first read after the check can fail instead).
+    /// The lift goes by what the helper reports, which says nothing while a check runs, so a reading of
+    /// macOS's limit that fails right after the check changes nothing.
     @Test(arguments: [false, true])
     func aLiftRightAfterTheLimitCheckKeepsThePersonsLimit(firstReadFails: Bool) async throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -336,11 +336,6 @@ struct SetupAppTests {
         app.rig.pending.removeFirst()()                                                     // passed, 80% back
         app.run(10, model)
         #expect(model.canSetMacOSLimit)
-        if firstReadFails {
-            #expect(model.controller.macOSLimitLiftedFrom == nil, "not on the reading from during the check")
-            app.limitReadFails = false
-            app.run(70, model)
-        }
         #expect(model.controller.macOSLimitLiftedFrom == 80)
         #expect(prefs.values.limit == 100, "lifted for the calibration")
     }
@@ -378,11 +373,12 @@ struct SetupAppTests {
         model.toggleTopUp()
         app.run(130, model)
         #expect(prefs.values.limit == 100 && app.checksAsked.isEmpty, "Top up holds the power-mode check back")
-        app.limitReadFails = true                  // the put-back waits for a reading of macOS's limit
+        prefs.failWrites = true                    // the put-back fails and is tried again later
         model.toggleTopUp()
         app.run(10, model)
         #expect(model.controller.macOSLimitLiftedFrom == 80)
         #expect(app.checksAsked.isEmpty)
+        prefs.failWrites = false
         model.shutdown()
         #expect(prefs.values.limit == 80, "put back as Plateau quits")
     }

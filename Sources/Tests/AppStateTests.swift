@@ -50,15 +50,23 @@ struct SimulatorSeparationTests {
         #expect(!model.controller.topUpActive && model.controller.calibration == nil)
     }
 
-    /// The reverse direction: a real lift isn't lost by visiting the simulator; it's put back.
-    @Test func aRealLiftSurvivesAVisitToTheSimulatorAndIsPutBack() {
+    /// The reverse direction: a real lift ends on entering the simulator, where nothing would put it back.
+    /// With no helper to do it, it stays on record until the simulator is left.
+    @Test func aRealLiftIsPutBackOnEnteringTheSimulatorOrAfterIt() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
         let model = launch(mac, prefs: prefs)
         model.toggleTopUp()
         #expect(prefs.values.limit == 100)
         model.simulation = true
-        #expect(model.controller.macOSLimitLiftedFrom == 80, "the record describes macOS, so it stays")
+        #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+        model.simulation = false
+        mac.run(10, model: model)
+        model.toggleTopUp()
+        mac.helperDown = true
+        model.simulation = true
+        #expect(prefs.values.limit == 100 && model.controller.macOSLimitLiftedFrom == 80, "still on record")
+        mac.helperDown = false
         model.simulation = false
         mac.run(70, model: model)
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)

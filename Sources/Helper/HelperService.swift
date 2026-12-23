@@ -133,7 +133,8 @@ final class HelperService {
             syncPolicy()
             return HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
                                   policy: controller.policy, policyNote: controller.policyNote, refused: refused,
-                                  macOSLimitChanged: controller.macOSLimitChanged)
+                                  macOSLimitChanged: controller.macOSLimitChanged,
+                                  macOSLimitPrefs: setup?.running == nil ? controller.macOSLimitPrefs : nil)
         }
         func setupReply(_ why: String?) -> HelperResponse {
             var r = why.map { reply(ok: false, error: $0) } ?? reply()
@@ -195,8 +196,7 @@ final class HelperService {
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
             do {
-                try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true,
-                                             expected: req.macOSLimitExpected ?? 100)
+                try controller.setMacOSLimit(percent, onlyOver: req.macOSLimitOnlyOver)
                 logChange("macOS charge limit set to \(percent)%")
                 return reply()
             } catch HelperError.changedElsewhere {

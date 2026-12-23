@@ -56,8 +56,9 @@ public struct MacOSLimitTracker: Equatable, Sendable {
     /// How long a sent limit is shown before `battlimit` must confirm it.
     public static let pendingWindow: TimeInterval = 30
     public static let awaitingGrace: TimeInterval = 90
-    /// The longest Plateau waits with neither happening.
-    public static let awaitingCap: TimeInterval = 900
+    /// The longest Plateau waits with neither happening: on a weak charger under load a percent can take
+    /// most of an hour.
+    public static let awaitingCap: TimeInterval = 3600
     public static let notReportedOnBattery = "macOS isn't reporting its Charge Limit on battery right now"
 
     /// macOS's own charge limit as last read (nil: not read yet).
@@ -121,8 +122,12 @@ public struct MacOSLimitTracker: Equatable, Sendable {
                 awaiting = nil
                 return out
             }
-            if a.triggeredAt == nil, let b = battery, b.percent != a.fromPercent || !b.charging || !b.pluggedIn {
-                a.triggeredAt = now
+            if let b = battery {
+                if b.percent == a.fromPercent && b.charging && b.pluggedIn {
+                    a.triggeredAt = nil     // still the same charge: one odd "not charging" reading doesn't count
+                } else if a.triggeredAt == nil {
+                    a.triggeredAt = now
+                }
             }
             let overdue = a.triggeredAt.map { now.timeIntervalSince($0) > Self.awaitingGrace } ?? false
             if overdue || now.timeIntervalSince(a.sentAt) > Self.awaitingCap {

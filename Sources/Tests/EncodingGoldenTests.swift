@@ -42,7 +42,7 @@ struct EncodingGoldenTests {
             ("WritePolicy", canon(WritePolicy(adapterControl: true, evidence: ["adapterControl": "checked"], verifiedOn: ["adapterControl": "Mac16,7"]))),
             ("AppliedState", canon(AppliedState(adapterEnabled: false))),
             ("HelperRequest.apply", canon(HelperRequest(command: .apply, state: AppliedState()))),
-            ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, onlyIfUnchanged: true))),
+            ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, macOSLimitOnlyOver: 80))),
             ("HelperResponse", canon(HelperResponse(ok: true, applied: AppliedState(), policy: WritePolicy(), policyNote: "off",
                                                     refused: ["adapterControl"], macOSLimitChanged: false, helperBuild: "abc"))),
             ("HelperRequest.powerSample", canon(HelperRequest(command: .powerSample))),
@@ -74,7 +74,7 @@ struct EncodingGoldenTests {
         "WritePolicy": #"{"adapterControl":true,"evidence":{"adapterControl":"checked"},"macOSChargeLimit":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
         "AppliedState": #"{"adapterEnabled":false}"#,
         "HelperRequest.apply": #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":true}}"#,
-        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":6}"#,
+        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"macOSLimitOnlyOver":80,"protocolVersion":6}"#,
         "HelperResponse": #"{"applied":{"adapterEnabled":true},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":6,"refused":["adapterControl"]}"#,
         // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
         "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":6}"#,
