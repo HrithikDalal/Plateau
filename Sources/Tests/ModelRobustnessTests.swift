@@ -98,6 +98,11 @@ struct ModelRobustnessTests {
         model.previewMacOSLimitWritable = true
         model.perform(.setChargeLimit(90))
         #expect(mac.sent.isEmpty, "simulation-only never sends, whatever the preview shows")
+        // Nor does quitting, even with a lift of macOS's limit on record (a quit from the simulator in
+        // normal mode puts a real one back).
+        model.controller.macOSLimitLiftedFrom = 80
+        model.shutdown()
+        #expect(mac.sent.isEmpty, "simulation-only sends nothing at quit")
     }
 }
 

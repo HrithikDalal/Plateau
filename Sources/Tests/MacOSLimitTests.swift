@@ -1335,6 +1335,49 @@ struct MacOSLimitLiftTests {
         #expect(model.controller.macOSLimitLiftedFrom == nil)
     }
 
+    /// Switching to the simulator during Top up ends Top up; the real lift of macOS's limit stays on record
+    /// (it describes macOS). Quitting from the simulator puts it back, as quitting from anywhere does.
+    @Test func quittingFromTheSimulatorPutsARealLiftBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        model.toggleTopUp()
+        mac.run(10, model: model)
+        #expect(prefs.values.limit == 100)
+        model.simulation = true
+        mac.run(60, model: model)
+        #expect(prefs.values.limit == 100 && model.controller.macOSLimitLiftedFrom == 80, "kept on record in the simulator")
+        model.shutdown()
+        #expect(prefs.values.limit == 80)
+        #expect(model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    /// The put-back at a quit from the simulator gets no reply, and Plateau opens in the simulator again.
+    /// The lift is still on record there, and the next quit puts it back.
+    @Test func aPutBackThatFailsAtAQuitFromTheSimulatorIsTriedAtTheNextQuit() {
+        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("plateau-lift-\(UUID().uuidString)", isDirectory: true))
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let first = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
+        first.start()
+        first.toggleTopUp()
+        mac.run(10, model: first)
+        first.simulation = true
+        mac.run(10, model: first)
+        mac.helperDown = true
+        first.shutdown()
+        #expect(prefs.values.limit == 100, "no reply: nothing put back")
+        mac.helperDown = false
+        let second = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
+        second.start()
+        mac.run(60, model: second)
+        #expect(second.simulation && second.controller.macOSLimitLiftedFrom == 80, "still on record")
+        second.shutdown()
+        #expect(prefs.values.limit == 80)
+    }
+
     /// battlimit can list a second active entry below 100% (Optimized Charging, say) while the
     /// preferences still hold Plateau's 100%: the helper, which knows what it wrote, decides.
     @Test func aSecondEntryInBattlimitDoesntStopThePutBack() {

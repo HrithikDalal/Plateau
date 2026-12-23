@@ -1211,8 +1211,10 @@ final class AppModel {
 
     /// Quitting while macOS's limit is lifted (Top up, calibration) puts it back now, not only at the next
     /// launch, which may never come. Only over Plateau's own 100%; on failure the next launch tries again.
+    /// From the simulator too: a lift on record is always a real one (the simulator never lifts), kept
+    /// there to be put back, and the next launch may be in the simulator again.
     private func putBackMacOSLimitOnQuit() {
-        guard !simulation, let back = controller.macOSLimitLiftedFrom else { return }
+        guard let back = controller.macOSLimitLiftedFrom else { return }
         let request = HelperRequest(command: .setMacOSLimit, macOSLimit: back, onlyIfUnchanged: true)
         let done: @MainActor (Result<HelperResponse, Error>) -> Void = { [weak self] r in
             guard let self, case .success(let resp) = r else { return }
