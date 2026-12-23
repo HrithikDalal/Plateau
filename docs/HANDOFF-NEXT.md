@@ -20,7 +20,8 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
 | Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (its check passed 2026-12-21) |
 | Low Power Mode rules | ❌ | ✅ once `powerMode` is on (the Energy Mode check; version 2 from protocol 6), since Low Power Mode is Energy Mode's Low Power |
-| Heat protection | ❌ | ✅ once `adapterControl` is on, through the charger switch (no live trial yet) |
+| Pause charging | ❌ | ✅ once `macOSChargeLimit` is on, from 50% (no live trial yet) |
+| Heat protection | ❌ | ✅ once `macOSChargeLimit` is on, on macOS's limit; the charger switch (`adapterControl`) covers under 50% (no live trial yet) |
 | Limits below 80% | ❌ | ✅ down to 50% (75% checked 2026-12-23) |
 | Sailing, stop on sleep, keep the limit after quitting | ❌ | ❌ removed 2026-12-23: they need a pause key this Mac doesn't have. macOS's limit keeps holding after Plateau quits and lets the battery sit a little under it |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
@@ -1167,7 +1168,8 @@ that needed it:
   Still protocol 6: that version hasn't shipped.
 - **App:** Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay awake until the
   limit and the "Control while asleep" row are gone. Quitting always sends a reset: the charger comes
-  back on, and macOS's own limit keeps holding. Heat protection always runs on the charger switch. The
+  back on, and macOS's own limit keeps holding. Heat protection ran on the charger switch
+  (it moved to macOS's limit later that day: next section). The
   simulator pretends to be this Mac: the charger switch and macOS's limit, no pause key.
 - **Older files still load** (`PauseKeyRemovalTests`): saved settings and state with the removed
   switches, a policy naming `chargeInhibit`, and a record listing `inhibit` (beside `adapter`, the
@@ -1175,6 +1177,23 @@ that needed it:
 - SAFETY.md, the design notes and the hands-on check follow. README.md still names Sailing; it's
   updated separately.
 - Results at `2869e59`: 945 tests in 151 suites pass, admin script 32 cases.
+
+### Pause charging, and heat protection on macOS's limit (2026-12-23; code only, fakes; nothing installed)
+
+After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pausing charging").
+
+- **Rules** (`ChargeController`): one temporary limit serves Top up, calibration, a pause and heat
+  protection. `macOSLimitLiftedFrom` is the user's limit to put back, `macOSLimitLiftedTo` the temporary
+  one (nil means 100). `pausedAt` and `heatHoldAt` are fixed when they start.
+- **Helper:** a put-back names the temporary value it expects (`HelperRequest.macOSLimitExpected`). Still
+  protocol 6, which hasn't shipped. Pauses need a helper from this app's own code.
+- **App:** `AppModel+Pause.swift`; the row under the popover's tiles, Charge Control, the right-click menu,
+  the schedule action, `plateau://pause` and `plateau://resume`. `pause` used to set the limit to the
+  current charge, and saved schedules that did so now pause.
+
+**To try live, each with your approval:** pause while charging (one point above the charge), resume with less
+than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
+and heat protection with its threshold set just under the battery's temperature.
 
 ### What's installed on this Mac now (read 2026-12-23)
 

@@ -23,16 +23,19 @@ No root was used and no key was written.
 | Power telemetry | `PSTR` read 13.6 W and `PDTR` 17.1 W while plugged in and not charging (flt, read-only). |
 | Battery state | 80%, plugged in, 0 mA. It stayed at 80% and not charging even with the other app quit, including after replugging. **Explained on 2026-12-17 (read-only):** macOS itself holds the limit. `pmset -g battlimit` lists `chargeSocLimitSoc = 80`, `chargeSocLimitReason = manualChargeLimit`, owned by Apple's `PowerUIAgent`, and the SMC key `CHLT` reads `50 05 05` (0x50 = 80). Who set it isn't recorded; public sources say the other app 1.39+ uses this same macOS limit (see §1a), so the other app most likely set it. **Quit the other app before any verification run**, or two controllers will fight. |
 
-**Consequence for this Mac:** there's no SMC key Plateau can use to pause charging, and since 2026-12-23
-Plateau has no pause of its own. The charge limit is **held by macOS** (§1a): Plateau reads it, shows it
+**Consequence for this Mac:** there's no SMC key Plateau can use to pause charging, so since 2026-12-23
+every pause holds macOS's own limit at the charge (**Pausing charging**, below). The charge limit is **held by macOS** (§1a): Plateau reads it, shows it
 as "Held by macOS" and plans around it, and sets it once `macOSChargeLimit` is on (§4b). macOS's limit
 outlives Plateau: quitting switches the charger back on, and the limit keeps holding. It also lets the
 battery sit a point or two under the limit without charging (seen 2026-12-22 at 78–79% under 80%). The
 features that needed a pause of Plateau's own (Sailing, Stop charging when sleeping, Keep the limit
-after quitting, Stay awake until the limit) were removed. Heat protection uses the charger switch instead
-(`CHIE`, §4), and is off by default. Above the threshold, and only on a real charge (macOS reports the
-battery charging, or 100 mA or more) at 25% or more, the charger goes off so the Mac runs from the
-battery for 5 minutes. Then the charger stays on for at least 5 minutes, warm or not, before another
+after quitting, Stay awake until the limit) were removed.
+
+**Heat protection** is off by default. Above the threshold, and only on a real charge (macOS reports the
+battery charging, or 100 mA or more), it pauses charging. Where `macOSChargeLimit` is on, it holds macOS's
+limit (below). It uses the charger switch (`CHIE`, §4) where the limit can't do it: under 50%, while macOS
+charges past its own limit, or where only `adapterControl` is on. Then, at 25% or more, the charger goes
+off so the Mac runs from the battery for 5 minutes. Then the charger stays on for at least 5 minutes, warm or not, before another
 pause can start, so the battery gets charge back between pauses; a load heavier than the charger can
 still bring the charge down. A pause ends early at a reading of 23% or below: the gauge refreshes about
 once a minute, and three points above 20% cover a drain of up to 2% a minute, so no reading reaches
@@ -40,8 +43,32 @@ once a minute, and three points above 20% cover a drain of up to 2% a minute, so
 through a relaunch of Plateau. Automatic discharge waits while a heat pause or its charging window runs,
 so a pause during macOS's charge to full isn't taken for the end of that charge. Top up stays under heat
 protection; calibration overrides it. The usual rules bring the charger back before sleep, when Plateau
-quits or crashes, and when the helper starts. It is allowed by the charger switch's check
-(`adapterControl`) but **not yet tried on this Mac** with a real hot battery. Top up and calibration's charge steps work by
+quits or crashes, and when the helper starts. Neither way has been **tried on this Mac** with a real hot
+battery.
+
+**Pausing charging.** The **Pause** button and heat protection hold macOS's Charge Limit at the charge the
+battery has now, or one point above it while it's charging (macOS takes a lower limit mid-charge only at
+the next percent). The level is fixed when the pause starts. The Mac stays on the charger. Your own limit
+is saved with the app's state first, and put back when the pause ends.
+
+- A pause you ask for ends when you resume, unplug or quit Plateau, when the battery can't be read, when you
+  start a discharge, Top up or calibration, and when you set a limit at or under it. A Top up under way
+  goes on after **Resume**. It stays through sleep.
+- A heat pause goes on while the battery is above the threshold, for at least 5 minutes, then gives charging at
+  least 5 minutes. It's put back before sleep: nothing is awake to end it then.
+- The lowest pause is 50%, the lowest limit Plateau sets. One percent from the limit or closer, there's
+  nothing to pause.
+- If macOS doesn't take the limit, or it's changed elsewhere (System Settings), the pause ends with a
+  message, and a limit set elsewhere stays.
+- **The helper doesn't end a pause by itself.** It leaves macOS's limit alone at start-up, at sleep and when
+  the app goes silent (§2). So after a crash or a force quit, macOS holds the paused limit until Plateau is
+  next opened, which puts yours back and ends the pause. `--reset` also undoes it.
+- Pauses need a helper built from the same code as the app: only that one can put back a limit it is told to expect.
+- **Evidence:** a limit 2 points above the charge, set by hand while charging, was taken and held (77% at
+  75%, §1a). One point above, which is what Plateau sends, hasn't been tried, nor whether macOS starts
+  charging again after a raise of less than 5 points.
+
+Top up and calibration's charge steps work by
 **lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
 `--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
 because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
@@ -96,7 +123,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   from the 75% hold (charging began within about 16 s of macOS listing it), then 77% while charging at
   5.4 A. macOS took 77% as the battery reached 76%, and charging stopped at 77%: 0 mA for 5 minutes with
   the charger connected. So limits off the 5% steps work, and a limit near the current charge acts as a
-  pause. Plateau itself still sets steps of 5.
+  pause. Plateau's slider still sets steps of 5; its pauses use any whole percent from 50 (§1).
 
 ## 2. Write controls (defence in depth)
 
@@ -226,7 +253,7 @@ limit, in that order) once that check's conditions have held for 2 minutes, and 
 feature again no sooner than an hour and a minute later: the helper allows one start an hour and
 times it from when the request reaches it. It doesn't ask while the charger is held off for any
 reason (a heat pause included), while a discharge, Top up or calibration that can run is running, or
-while macOS's limit is lifted to 100% for a Top up or calibration that can run, or waits to be put
+while macOS's limit is changed for a Top up, calibration or pause that can run, or waits to be put
 back: the helper changes nothing else while a check runs, so the limit couldn't be put back until the
 check ended. **Check again** waits in that last case too, and says why. A discharge, Top up or
 calibration that can't run (its feature off after a macOS update, say) doesn't hold the checks back:
@@ -254,10 +281,10 @@ doesn't ask for it, and the app says it can't check this yet on a Mac with no li
 | Helper starts (boot, launchd restart after a crash) | Rolls back every dirty mechanism first. If the SMC can't be opened, it retries every 30 s before serving anything. A record entry is cleared as "no such key on this Mac" only when the SMC itself says the key is missing, so a passing error during the probe can't erase a real record. |
 | Helper receives SIGTERM, SIGINT or SIGHUP (e.g. uninstall) | Rolls back, retrying for about 5 s until the charger reads back on (launchd allows 30 s, `ExitTimeOut`), removes the socket and exits 0; if the charger still isn't confirmed on it logs what's left and exits 3, and the next start-up or `--reset` retries. |
 | App silent for 90 s (quit, crash, hang) | Only a successful `apply` from the app in control counts as contact (the app re-sends its state every 30 s); a status poll, a refused request or any other command doesn't, so a second copy of Plateau or a script polling the helper can't keep a discharge alive. The helper goes back to the defaults: the charger **always** comes back on. |
-| App quits normally | Sends reset: the charger comes back on, and macOS's own limit keeps holding. Also while the link is in error (a reply timed out doesn't mean the helper is gone), and with the simulator on (simulation-only mode never reaches the helper); not when the helper is missing or of another version. A macOS limit lifted for Top up or calibration is put back first (row "Top up or calibration with macOS's limit"). |
+| App quits normally | Sends reset: the charger comes back on, and macOS's own limit keeps holding. Also while the link is in error (a reply timed out doesn't mean the helper is gone), and with the simulator on (simulation-only mode never reaches the helper); not when the helper is missing or of another version. A macOS limit changed for a Top up, calibration or pause is put back first (rows "Top up or calibration with macOS's limit" and "A pause that holds macOS's limit"). |
 | App switched to simulation | Sends reset immediately, under the same rule. |
 | App switched back from simulation | The simulator's reading and what it asked for are dropped at once; the next real reading decides. If the battery can't be read, it shows as unreadable, never as the pretend reading. |
-| Battery unreadable in the app | The last reading is kept for 15 s (or one and a half update intervals, if longer), then dropped. From then on: nothing is shown as running, no action can start, Low Power isn't changed (the power source is unknown), the keep-awake assertion is released, and a manual discharge, Top up or calibration is stopped with a message, so none comes back with the reading. When the reading is dropped the app sends the helper a reset at once (charger on), so "stopped" is true when it is said, and a macOS limit lifted for a Top up or calibration is put back without waiting for a reading (round 6 review). After that nothing more is sent until the battery reads; the helper's watchdog is the backstop. |
+| Battery unreadable in the app | The last reading is kept for 15 s (or one and a half update intervals, if longer), then dropped. From then on: nothing is shown as running, no action can start, Low Power isn't changed (the power source is unknown), the keep-awake assertion is released, and a manual discharge, Top up, calibration or pause is stopped with a message, so none comes back with the reading. When the reading is dropped the app sends the helper a reset at once (charger on), so "stopped" is true when it is said, and a macOS limit changed for a Top up, calibration or pause is put back without waiting for a reading (round 6 review). After that nothing more is sent until the battery reads; the helper's watchdog is the backstop. |
 | One reply from the helper is lost | The app keeps the helper's last "charger off" confirmation until the helper's own 90 s watchdog would have acted, so a running manual discharge isn't cancelled by one dropped reply. After that it assumes the charger is back on. An automatic discharge is different: in a link error it can't be used, so the app wants the charger back at once. It shows "asked back on" only once a request asking for it has actually been sent and not confirmed; a build whose link-error retry is only a status poll (protocol 2 and before) has sent nothing new, so it keeps showing "switched off", which is then true, until the helper's watchdog puts the charger back (round 6 review). When replies return, the automatic discharge starts again, so one lost reply can switch the charger on and off once. **Decided (you, 2026-12-21): keep this fail-safe behaviour**: the charger comes back at once rather than an automatic discharge riding out the 90 s confirmation. |
 | Every reply times out (protocol 3 build) | The helper acts on each request, but the app hears only "timed out" and its link stays in error. The app's retry (every 5 s) is then the `apply` it wants, not a bare `status`. A Stop reaches the helper within seconds, and heartbeats keep flowing while a discharge is wanted. A discharge whose start was never confirmed ends at once. One that was confirmed and then went blind ends from the app side about 90 s after the last reply, whatever the update interval (`LateReplyTests`, at 4, 5, 7 and 20 s readings). The retry repeats the last state sent while connected, never one worked out while the policy reads as disabled: it can let the charger back on (a Stop, the end of a discharge or of a heat pause) but never switches it off anew. Past the helper's 90 s watchdog with no reply at all, the retry falls back to status polls, which don't count as contact, so the watchdog restores the defaults instead of the retries holding the charger off for good; the one exception is the charger coming back on, which is sent once even then (`RetryPauseBoundTests`). |
 | The helper doesn't switch the charger off (a refusal, a write that fails, another user in control) | The app counts a wanted charger-off as happening only while the helper confirms it: no "Discharging", a slate gauge, and a notice that it hasn't confirmed (`ReviewRound2AppTests`). |
@@ -280,8 +307,9 @@ doesn't ask for it, and the app says it can't check this yet on a Mac with no li
 | Rollback record from another helper version, or damaged | Read field by field, so an older or newer record still loads. Values to write back (macOS's limit) come only from a trusted record of a schema this helper knows. An unreadable record is copied to `helper-state.json.corrupt` before it is replaced, and `--reset` says so: it restores the charger defaults, and you check macOS's Charge Limit in System Settings. `--record` shows the record without root. |
 | Rollback record from a helper that had the MagSafe light | The light's entry (`led`) and its saved byte (`ledOriginal`) are dropped as the record loads: they aren't outstanding, they don't block `--reset` or uninstalling, and the light is never written. Every other entry loads and restores as before (`LightRemovalTests`). |
 | Files from before the pause key went (2026-12-23) | Saved settings and state that still hold Sailing, Stop charging when sleeping, Keep the limit after quitting or Stay awake until the limit load with those switches ignored, and the next save drops them. A policy that names `chargeInhibit` loads with that key ignored. A rollback record that lists the pause key (`inhibit`) loads without it: it isn't outstanding, doesn't block `--reset` or uninstalling, and no pause key is written; a charger entry beside it is still restored. An unreadable record is taken to list only the charger (`PauseKeyRemovalTests`). |
-| macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone** (quitting does put back a lift to 100% for Top up or calibration: next row): it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
+| macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone** (quitting does put back a limit changed for a Top up, calibration or pause, and a heat pause is put back before sleep: next rows): it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
 | Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app reads macOS's limit again, then asks the helper, which writes only if the preferences still hold the 100% Plateau wrote; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Quitting Plateau puts the limit back too, also when you quit from the simulator after a real lift. If that put-back is refused or fails, or Plateau crashes or is killed during Top up, macOS stays at 100% until Plateau, run again on the real battery, puts it back, `--reset` is run, or the limit is set in System Settings. A lift that would come right after macOS's limit check waits for a reading taken after the check ended, so the value put back later is yours, not the check's raised limit. While the limit is lifted for a Top up or calibration that can run, or waits to be put back, Plateau asks for no setup check (§2a). |
+| A pause that holds macOS's limit (yours, or heat protection's) | The same way as a Top up, with the pause's own percentage in place of 100%: your limit is saved with the app's state before anything is sent, and the put-back names the value it expects, so the helper writes only if the preferences still hold exactly that. A refused pause ends at once, with a message. Plateau crashing or being killed leaves the paused limit in macOS until Plateau is next opened (it ends the pause and puts yours back), `--reset` is run, or the limit is set in System Settings: the battery stays lower than your limit, never higher. The helper isn't updated or removed from the app while a pause holds the limit. |
 | `--verify-adapter` stopped (Ctrl-C, `kill`, closing the Terminal) | SIGINT/SIGTERM/SIGHUP only set a stop flag (dispatch source, not signal context). The test loop checks it 4 times a second, restores `CHIE` to `00`, reads it back and exits 130. |
 | `--verify-adapter`: Mac told to sleep (lid, Apple menu) | Idle sleep is refused and a no-idle-sleep assertion is held for the test. On forced sleep the test stops, restores and confirms `CHIE`, and only then lets the Mac sleep (waits up to 10 s). |
 | `--verify-adapter`: restore doesn't take | `CHIE` is read back after the restore; if it isn't `00` the restore is retried once. If it still isn't, the test prints **RESTORE FAILED** with the `--reset` command and exits 3, and the record stays on disk. |
@@ -434,7 +462,8 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   protection's floor margin and charging window (`HeatTests`, `MacOSLimitAppWiringTests`); the
   macOS-limit put-back at quit (`MacOSLimitLiftTests`); the app's setup-check rules (`SetupAppTests`);
   the link questions (`LinkQuestionTests`); the pause key's removal and files from before it
-  (`PauseKeyRemovalTests`). None of it has run on this Mac yet.
+  (`PauseKeyRemovalTests`); pauses and heat protection on macOS's limit (`ChargingPauseTests`). None of
+  it has run on this Mac yet.
 - **Not tested by any automated test:** the keep-awake power assertion and the idle-sleep assertion
   (real IOKit calls), the real `NSWorkspace` sleep and wake notifications (the tests call the same
   methods directly), and the real `pmset` call (tests inject a stand-in; they never reach `pmset`).
@@ -452,9 +481,9 @@ These commands write an **unverified** key: the adapter test keeps the charger o
 
 **What the adapter test proves, and what it doesn't.** A PASS shows only that `CHIE` = `08` switches
 the charger off on this Mac and `00` switches it back on. That would enable discharge, automatic
-discharge, the discharge steps of calibration and heat protection, which stops the charge by running
-from the battery (§1). It says **nothing** about the charge limit: that is macOS's own, and Plateau
-sets it, and lifts it to 100% for Top up, only through `macOSChargeLimit` and its own check (§4b).
+discharge, the discharge steps of calibration and heat protection's fallback, which stops the charge by
+running from the battery (§1). It says **nothing** about the charge limit: that is macOS's own, and Plateau
+sets it, lifts it to 100% for Top up and holds it for a pause, only through `macOSChargeLimit` and its own check (§4b).
 
 **Before you start:** quit any other battery app (it could change the same thing during the check); the
 Plateau helper service not running (the check refuses beside it); charger connected; battery
@@ -689,7 +718,8 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   - This build (protocol 6), which hasn't been installed: its Energy Mode check (version 2), which must
     pass again before Energy Mode is back on, and the no-limit form of macOS's limit check.
   - The app's Start and Remove buttons.
-  - Heat protection, calibration and keep awake.
+  - Heat protection, Pause charging, calibration and keep awake. For pauses: a limit one point above the
+    charge, whether charging starts again after a raise of less than 5 points, and holds from 50% to 70%.
   - A real "has powered on" message, `--reset` typed by hand or asking a running service, the daemon's
     exit when a check holds its lock, its SMC retry loop, its exit status 3 after an incomplete SIGTERM
     rollback, the idle-sleep refusal, the refusal to switch off without sleep notifications, and the
