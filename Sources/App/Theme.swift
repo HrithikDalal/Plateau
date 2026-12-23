@@ -4,8 +4,8 @@ import SwiftUI
 //
 // 1. One bold element: the plateau gauge. Everything else is quiet and native.
 // 2. Solid = active. Dashed = intent that isn't happening (not enforced, possible but switched off).
-//    A control that can't act right now has a dashed outline. Status badges are never outlined: they
-//    are small solid pills, and one for something that isn't happening leads with a dashed circle.
+//    A control that can't act right now has a dashed outline. Status badges never do: they are small
+//    solid pills, and one for something that isn't happening leads with a dashed circle.
 // 3. Surfaces hold live instruments (readout, gauge, power flow, charts). Settings, values and lists
 //    sit flat on the page, divided by hairlines.
 // 4. Colour always means a state, never decoration.

@@ -329,9 +329,9 @@ struct PageHeader: View {
 
 // MARK: - Chips and notices
 
-/// Status label: a small solid pill, never outlined, so it can't be taken for a button (a control that
-/// can't act right now is the one with a dashed outline). It leads with a status mark: the state's
-/// symbol, else a dot. `dashed` = intent that isn't happening, or possible but switched off: the mark is
+/// Status label: a small solid pill with a faint edge, never a dashed one, so it can't be taken for a
+/// control that can't be used (that is the one with a dashed outline). It leads with a status mark: the
+/// state's symbol, else a dot. `dashed` = intent that isn't happening, or possible but switched off: the mark is
 /// then a dashed circle, the same sign the notices use for what can't happen now.
 struct Chip: View {
     let text: String
@@ -363,8 +363,9 @@ struct Chip: View {
                 ZStack { Capsule().fill(Theme.surfaceFill); Capsule().fill(color.opacity(0.14)) }
             }
         }
-        // No outline normally; a solid one with Increase Contrast, so the pill keeps an edge.
-        .overlay(Capsule().strokeBorder(Theme.line(color, 0), lineWidth: 1))
+        // A faint solid edge, so the pill holds its shape on the hero's wash of the same colour (never
+        // dashed: that's a control that can't act); at full strength with Increase Contrast.
+        .overlay(Capsule().strokeBorder(Theme.line(color, filled && !dashed ? 0 : 0.35), lineWidth: 1))
         .fixedSize()
     }
 
