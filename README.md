@@ -94,9 +94,6 @@ before a feature is switched on, so a feature that doesn't work on yours stays o
 
 ### Option 1: Download the app
 
-**Note:** the latest release, 0.1.1, is older than this README. It has no helper inside and none of
-the in-app setup described below. Until 0.2.0 is released, build Plateau yourself (Option 2).
-
 1. Download **Plateau-&lt;version&gt;.zip** from the [latest release](https://github.com/HrithikDalal/Plateau/releases/latest),
    or in Terminal:
    ```sh
