@@ -821,7 +821,7 @@ means heat.
 - **README:** a banner (`docs/brand/plateau-banner.png`, drawn from `plateau-banner.html`) with the
   kiln mark as a badge, a "Made by Kiln" byline linking to Kiln's site, and a "Made by Kiln" section
   with `docs/brand/kiln-badge.svg` (the white wordmark on a Charcoal tile, so it shows on light and dark
-  pages). The kit's other logo files aren't in the repo (2026-12-23): the kit is their source.
+  pages). Of the kit's other logo files only `kiln-mark-white.svg` stays, for the banner's badge (2026-12-23).
 - **Still to do (you):**
   - Upload `docs/brand/plateau-banner.png` as the repository's social preview (GitHub's Settings,
     General, Social preview). GitHub has no API for it.
