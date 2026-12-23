@@ -196,7 +196,7 @@ final class HelperSetupTests {
         let output = "Rollback incomplete. Nothing was removed.\nThe helper service is stopped. To start it again: sudo launchctl bootstrap …"
         runner.answer(.finished(status: 1, output: output))
         let result = model.helperActionResult
-        #expect(result?.text == "The helper wasn't removed: Plateau couldn't confirm the charger and charging are back to normal, so it kept the helper, which can still put them back. Start the helper again, then try once more.")
+        #expect(result?.text == "The helper wasn't removed: Plateau couldn't confirm the charger is back to normal, so it kept the helper, which can still put it back. Start the helper again, then try once more.")
         #expect(result?.details == output)
         #expect(result?.offers == [.start])
     }

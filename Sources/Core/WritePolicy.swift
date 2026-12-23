@@ -141,7 +141,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// A mechanism checked on another Mac model or macOS build (or with no stamp), or by another version
     /// of its check, is loaded as disabled.
     public static func load(data: Data?, ownerUID: UInt32?, mode: UInt16?, identity: MachineIdentity) -> (WritePolicy, String) {
-        guard let data else { return (.disabled, "No policy file: all hardware writes disabled.") }
+        guard let data else { return (.disabled, "No policy file: nothing is switched on.") }
         guard ownerUID == 0 else { return (.disabled, "Policy file not owned by root: ignored, writes disabled.") }
         guard let mode, mode & 0o022 == 0 else { return (.disabled, "Policy file writable by group/others: ignored, writes disabled.") }
         guard var p = try? JSONDecoder().decode(WritePolicy.self, from: data) else {

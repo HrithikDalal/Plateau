@@ -957,7 +957,7 @@ final class AppModel {
         // On battery nothing is charging, so there's nothing to pause; nor with the charger asked off.
         if !out.allowCharging && out.adapterEnabled && !macOSPauses && effectivelyPluggedIn {
             if limitHeldByMacOS {
-                n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
+                n.append("Charging goes on to macOS's \(limitInForce)% Charge Limit: on this Mac only that limit stops charging.")
             } else if !nothingHoldsALimit {
                 // With macOS's limit off, the limit row says so and how to turn it on (UX audit #2).
                 n.append("Nothing pauses charging at \(limitInForce)% on this Mac: only macOS's Charge Limit can, in System Settings → Battery.")
@@ -1594,8 +1594,9 @@ final class AppModel {
             tick(advanceSimulation: false); completion?(nil); return
         }
         guard canSwitchEnergyMode else {
-            say("Low Power Mode changes are disabled (helper policy).")
-            completion?("changes are disabled (helper policy)")
+            let why = unavailableReason(.lowPowerMode).full.lowercasedFirst
+            say("Low Power Mode wasn't changed: \(why).")
+            completion?(why)
             return
         }
         // Low Power Mode is Energy Mode's Low Power. Off means Automatic, but only over Low Power: a

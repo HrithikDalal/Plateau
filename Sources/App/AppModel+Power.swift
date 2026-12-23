@@ -76,7 +76,7 @@ extension AppModel {
             return base + " Power by component: waiting for the helper's first sample."
         }
         if helper == .connected && !policy.powerMetrics {
-            return base + " Power by component is off until a supervised check of powermetrics on this Mac."
+            return base + " Power by component is off until its check has passed on this Mac."
         }
         return base + " Power by component needs the helper."
     }

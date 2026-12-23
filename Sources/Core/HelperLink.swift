@@ -23,7 +23,7 @@ public enum HelperConnection: Equatable, Sendable {
 public struct HelperLink: Equatable, Sendable {
     /// The app re-sends its state at least this often, well inside the helper's 90 s heartbeat timeout.
     public static let heartbeatInterval: TimeInterval = 30
-    public static let notInstalledNote = "Helper not installed: all hardware writes disabled."
+    public static let notInstalledNote = "Helper not installed: Plateau changes nothing on this Mac."
 
     public private(set) var connection: HelperConnection = .notInstalled
     /// Whether the one reset for the current mismatch has gone (see `pollRequest`).
@@ -161,7 +161,7 @@ public struct HelperLink: Equatable, Sendable {
         known = true
         connection = .incompatible(helperVersion)
         policy = .disabled
-        policyNote = "Helper version mismatch: all hardware writes disabled."
+        policyNote = "Helper from another version of Plateau: it changes nothing until it's updated."
         lastSent = nil
         connectedState = nil
         confirmedOff = false

@@ -158,7 +158,7 @@ extension AppModel {
                 isProblem: true, offers: [.start], offersIssueLink: true, details: output)
         case .finished(status: 1, let output) where action.isRemove:
             return HelperActionResult(
-                text: "The helper wasn't removed: Plateau couldn't confirm the charger and charging are back to normal, so it kept the helper, which can still put them back. Start the helper again, then try once more.",
+                text: "The helper wasn't removed: Plateau couldn't confirm the charger is back to normal, so it kept the helper, which can still put it back. Start the helper again, then try once more.",
                 isProblem: true, offers: stoppedNow ? [.start] : [], offersIssueLink: false, details: output)
         case .finished(_, let output):
             // The scripts print their cause, then advice; the whole output goes under "Details".

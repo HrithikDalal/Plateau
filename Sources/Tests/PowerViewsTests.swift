@@ -15,7 +15,7 @@ struct PowerViewsTests {
         let off = FakeMac(policy: WritePolicy(adapterControl: true))
         let m1 = start(off)
         off.run(10, model: m1)
-        #expect(m1.powerFlowFootnote.hasSuffix("off until a supervised check of powermetrics on this Mac."))
+        #expect(m1.powerFlowFootnote.hasSuffix("off until its check has passed on this Mac."))
 
         let on = FakeMac(policy: WritePolicy(powerMetrics: true))
         on.powerMetricsOutput = .success(PowerMetricsParseTests.modern)

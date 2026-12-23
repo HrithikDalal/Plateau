@@ -193,7 +193,7 @@ extension AppModel {
     /// Sets macOS's Energy Mode for one power source through the helper (`pmset -b|-c powermode`).
     func setEnergyMode(_ mode: EnergyMode, source: PowerSourceScope) {
         guard canSwitchEnergyMode else {
-            lastActionMessage = "Energy Mode changes are disabled (helper policy)."
+            lastActionMessage = "Energy Mode wasn't changed: \(unavailableReason(.highPowerRules).full.lowercasedFirst)."
             return
         }
         sendEnergyMode(EnergyModeChange(mode, source))

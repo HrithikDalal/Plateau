@@ -261,7 +261,7 @@ struct EnergyModeModelTests {
         await drainMain()
         #expect(!model.canSwitchEnergyMode && mac.energyModeCalls.isEmpty && !mac.sent.contains(.setEnergyMode))
         model.setEnergyMode(.high, source: .charger)
-        #expect(model.lastActionMessage == "Energy Mode changes are disabled (helper policy).")
+        #expect(model.lastActionMessage == "Energy Mode wasn't changed: waiting for the Energy Mode check on this Mac.")
     }
 
     /// Both rule sets on: the charger's Energy Mode belongs to the High Power rules; the Low Power
@@ -329,7 +329,7 @@ struct EnergyModeModelTests {
         model.setLowPowerMode(true)
         await drainMain()
         #expect(mac.energyModeCalls.isEmpty)
-        #expect(model.lastActionMessage == "Low Power Mode changes are disabled (helper policy).")
+        #expect(model.lastActionMessage == "Low Power Mode wasn't changed: waiting for the Energy Mode check on this Mac.")
     }
 
     @Test func savedOnlyWhenChangedAndOldStateStillLoads() throws {

@@ -243,7 +243,7 @@ struct HelperFileTests {
         let (p, note) = PolicyLoader.load(path: dir + "/helper-policy.json")
         #expect(p == .disabled && note.hasPrefix("Policy folder isn't root-owned"))
         let (_, missing) = PolicyLoader.load(path: dir + "/none.json")
-        #expect(missing == "No policy file: all hardware writes disabled.")
+        #expect(missing == "No policy file: nothing is switched on.")
     }
 
     @Test func aSymlinkedRecordCountsAsUnreadableSoTheChargerIsRestored() throws {
