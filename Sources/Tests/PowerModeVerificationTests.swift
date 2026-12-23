@@ -85,6 +85,16 @@ struct PowerModeVerificationTests {
         #expect(r2.passed && r2.detail.contains("macOS's own Low Power flag wasn't reported"), "\(r2.detail)")
     }
 
+    /// "Put back as found" means both modes: a Low Power flag that started out of step with its mode (or
+    /// that macOS updates a moment later) mustn't fail a check whose modes all came back (final review).
+    @Test func aFlagOutOfStepWithItsModeDoesntFailThePutBack() {
+        let fake = FakeEnergyModes(charger: .high, battery: .automatic)
+        fake.reading.batteryLowPowerFlag = true
+        let r = fake.check().run()
+        #expect(r.passed, "\(r.detail)")
+        #expect(fake.reading.charger == .high && fake.reading.battery == .automatic)
+    }
+
     /// The check changed, so a pass from the version before doesn't count (security audit L1): it runs again.
     @Test func aPassFromTheCheckBeforeDoesntCount() {
         #expect(SetupFeature.powerMode.checkVersion == 2)

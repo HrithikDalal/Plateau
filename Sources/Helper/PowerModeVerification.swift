@@ -61,8 +61,10 @@ struct PowerModeVerification {
             }
             if !back { notRestored.append("\(mode.title) on the \(scope.rawValue)") }
         }
+        // Put back as found means both modes; the Low Power flag is evidence only (it may lag the mode or
+        // start out of step with it).
         let last = read()
-        if last != first {
+        if last?.charger != first.charger || last?.battery != first.battery {
             let why = notRestored.isEmpty ? "" : ": set \(notRestored.joined(separator: " and ")) in System Settings → Battery"
             return (false, (failure.map { $0 + "; " } ?? "") + "Energy Mode wasn't put back as found\(why)")
         }
