@@ -26,7 +26,8 @@ struct HelperSetupControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(statusLine, systemImage: "lock.shield").font(TypeScale.body)
-            if let explainer {
+            // While an action runs, its own words say what happens next.
+            if running == nil, let explainer {
                 Text(explainer).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             if state != .unused {

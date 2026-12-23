@@ -83,6 +83,16 @@ struct FeatureGroupTests {
         #expect(!g.contains { $0.title == "Works here" })
     }
 
+    /// The simulator's other groups don't speak for this Mac either.
+    @Test func inTheSimulatorTheOtherCaptionsDontSpeakForThisMac() {
+        let sim = FeatureGrouping.groups([FeatureStatus(id: .powerBreakdown, state: .writeDisabled, detail: "a"),
+                                          FeatureStatus(id: .discharge, state: .writeDisabled, detail: "b"),
+                                          FeatureStatus(id: .highPowerRules, state: .unsupported, detail: "c")], simulated: true)
+        #expect(sim.allSatisfy { !$0.caption.contains("this Mac") || $0.caption.contains("Open Plateau normally") },
+                "\(sim.map(\.caption))")
+        #expect(sim.first { $0.state == .unsupported }?.badge == "Not in the simulator")
+    }
+
     @Test func screenNamesAreUsed() {
         let g = FeatureGrouping.groups(features, simulated: false, names: ["Top Up": "Top up"])
         #expect(g.flatMap(\.rows).first { $0.name == "Top Up" }?.title == "Top up")

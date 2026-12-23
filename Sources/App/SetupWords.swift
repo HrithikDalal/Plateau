@@ -89,7 +89,11 @@ extension AppModel {
         if f == .macOSChargeLimit, macOSLimitOff, !SetupFeature.noLimitFormApproved { return SetupRow.chargeLimitOffWaiting }
         var battery = snapshot
         battery?.isPluggedIn = effectivelyPluggedIn
-        return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: systemLimit)
+        // The renderer's preview pretends macOS's limit; nothing real is read there.
+        let limit = previewProbe == nil ? systemLimit
+            : previewMacOSLimit.map { SystemChargeLimit(.limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false)])) }
+                ?? SystemChargeLimit(.none)
+        return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: limit)
     }
 }
 

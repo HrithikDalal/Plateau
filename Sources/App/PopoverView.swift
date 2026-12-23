@@ -106,23 +106,33 @@ struct ModeBannerView: View {
         let held = model.limitHeldByMacOS ? "macOS's own Charge Limit is set to \(model.limitInForce)%. " : ""
         switch setup {
         case .notInstalled:
-            ActionBanner(message: held + "Plateau reads the battery and changes nothing until its helper is installed.",
-                         action: ("Install helper…", { helper(.install) }), busy: model.helperActionRunning != nil)
+            helperBanner(held + "Plateau reads the battery and changes nothing until its helper is installed.",
+                         action: "Install helper…", .install, note: "Install it below, under Helper.")
         case .stopped:
-            ActionBanner(message: held + "Plateau's helper is stopped, so Plateau changes nothing.",
-                         action: ("Start helper…", { helper(.start) }), busy: model.helperActionRunning != nil)
+            helperBanner(held + "Plateau's helper is stopped, so Plateau changes nothing.",
+                         action: "Start helper…", .start, note: "Start it below, under Helper.")
         case .differentCode:
-            ActionBanner(message: held + "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated.",
-                         action: ("Update helper…", { helper(.update) }), busy: model.helperActionRunning != nil)
+            helperBanner(held + "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated.",
+                         action: "Update helper…", .update, note: "Update it below, under Helper.")
         case .running:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
-                       message: held + "Nothing Plateau changes has passed its check on this Mac yet. Its helper runs the checks by itself.",
+                       message: held + model.chargingWaitWords,
                        link: linksToHardware ? ("See the checks in Hardware & Safety", { openDashboard(openWindow, page: .hardware, helper: true) }) : nil,
                        note: linksToHardware ? nil : "The checks are below, under Setting up on this Mac.")
         case .unused:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: held + "Plateau reads the battery and changes nothing.",
                        link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil)
+        }
+    }
+
+    /// The banner's one action, as a button; on Hardware & Safety, where the Helper section's own button
+    /// is just below, a note pointing at it instead of a second, identical button.
+    @ViewBuilder private func helperBanner(_ message: String, action title: String, _ action: HelperAction, note: String) -> some View {
+        if linksToHardware {
+            ActionBanner(message: message, action: (title, { helper(action) }), busy: model.helperActionRunning != nil)
+        } else {
+            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate, message: message, note: note)
         }
     }
 

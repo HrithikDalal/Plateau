@@ -194,7 +194,7 @@ public enum FeatureMatrix {
                             missing: "Needs the charger switch for its two discharge steps, which this Mac doesn't have.",
                             missingTechnical: "No adapter-control key (CHIE).",
                             detail: policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
-                                : calibrationSteps + " The charge steps need macOS to charge to 100%: turn off macOS's own Charge Limit and Optimized Charging first, or the run stalls.",
+                                : calibrationSteps + " The charge steps need macOS to charge to 100%. Once the macOS Charge Limit check has passed, Plateau lifts the limit for the run; until then, turn off macOS's Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         list.append(FeatureStatus(id: .lowPowerMode, state: gate(policy.powerMode),
                                   detail: "Switches Low Power Mode, which is Energy Mode's Low Power setting. The current state always shows.",

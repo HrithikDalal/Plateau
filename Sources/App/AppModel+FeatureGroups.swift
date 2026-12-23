@@ -45,8 +45,15 @@ enum FeatureGrouping {
         }
     }
 
-    private static func heading(_ k: Kind) -> (title: String, state: FeatureState, badge: String, caption: String) {
+    private static func heading(_ k: Kind, simulated: Bool) -> (title: String, state: FeatureState, badge: String, caption: String) {
         switch k {
+        // The simulator speaks for no Mac: what waits or can't run there says so, and where to look.
+        case .waiting where simulated:
+            return ("Waiting for setup", .writeDisabled, FeatureState.writeDisabled.displayTitle,
+                    "These need a check on a real Mac, so they're off in the simulator. Open Plateau normally to see whether they can run here.")
+        case .notPossible where simulated:
+            return ("Not possible here", .unsupported, "Not in the simulator",
+                    "These don't run in the simulator. Open Plateau normally to see whether they can run here. Each row says why.")
         case .simulated:
             return ("Simulated", .works, "Simulated",
                     "These run against a pretend battery, so they say nothing about this Mac. Open Plateau normally to see its real status.")
@@ -79,13 +86,13 @@ enum FeatureGrouping {
         let byKind = Dictionary(grouping: features.filter { !$0.hidden }) { kind($0, simulated: simulated) }
         return Kind.allCases.compactMap { k -> FeatureGroup? in
             guard let members = byKind[k], !members.isEmpty else { return nil }
-            let h = heading(k)
+            let h = heading(k, simulated: simulated)
             // The waiting group's rows wait for different things: a badge is said once only when they all
             // share it ("Needs helper"), otherwise each row shows its own.
             let titles = Set(members.map(\.title))
             let groupBadge: String? = k == .waiting ? (titles.count == 1 ? members[0].title : nil) : h.badge
             let groupState = k == .waiting && titles.count == 1 ? members[0].state : h.state
-            let caption = k == .waiting ? (groupBadge.flatMap(waitingCaption) ?? h.caption) : h.caption
+            let caption = k == .waiting && !simulated ? (groupBadge.flatMap(waitingCaption) ?? h.caption) : h.caption
             // Said once when every row says the same; a single row keeps its own (there's nothing to share).
             let details = Set(members.map(\.detail))
             let shareDetail = members.count > 1 && details.count == 1
@@ -221,6 +228,36 @@ extension AppModel {
     var helperShownConnected: Bool {
         if previewProbe != nil { return previewMacOSLimitWritable || setup != nil }
         return helper == .connected
+    }
+
+    /// The Monitoring only banner's words while the helper runs and neither the limit nor the charger
+    /// switch is on: which of the two checks wait, which didn't pass, and the person's step if macOS's
+    /// Charge Limit is off (UX audit #4). Energy Mode may well be on: this speaks of charging only.
+    var chargingWaitWords: String {
+        var waiting: [String] = [], failed: [String] = [], off: [String] = []
+        var limitOff = false
+        for (id, check) in [(FeatureID.discharge, SetupFeature.adapterControl), (.topUp, .macOSChargeLimit)] {
+            switch featureWait(id) {
+            case .chargeLimitOff: limitOff = true
+            case .failed: failed.append(check.checkName)
+            case .switchedOff: off.append(check.checkName)
+            case .helper, .updateHelper, .check, .checking: waiting.append(check.checkName)
+            case nil: break
+            }
+        }
+        func names(_ n: [String]) -> String { n.joined(separator: " and ") }
+        var words = ["Plateau doesn't change charging yet."]
+        if !waiting.isEmpty {
+            words.append("Its helper runs the \(names(waiting)) \(waiting.count == 1 ? "check" : "checks") by itself.")
+        }
+        if !failed.isEmpty {
+            words.append("The \(names(failed)) \(failed.count == 1 ? "check" : "checks") didn't pass; you can run \(failed.count == 1 ? "it" : "them") again.")
+        }
+        if !off.isEmpty { words.append("You switched off the \(names(off)) on Hardware & Safety.") }
+        if limitOff {
+            words.append("macOS's Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower, so its check can run.")
+        }
+        return words.joined(separator: " ")
     }
 
     /// What `id` is waiting for, or nil.

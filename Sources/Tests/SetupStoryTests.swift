@@ -98,6 +98,14 @@ struct SetupStoryMatrixTests {
         #expect(row(after, .heatProtection)?.detail.contains("passed its check on this Mac") == true)
     }
 
+    /// Calibration's words don't only say to turn macOS's limit off, on a page that says to turn it on.
+    @Test func calibrationSaysPlateauLiftsTheLimitOnceItsCheckPasses() {
+        let before = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy([.adapterControl]), macOSLimit: 80)
+        #expect(row(before, .calibration)?.detail.contains("Once the macOS Charge Limit check has passed, Plateau lifts the limit") == true)
+        let after = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy([.adapterControl, .macOSChargeLimit]), macOSLimit: 80)
+        #expect(row(after, .calibration)?.detail.contains("lifted to 100% for the run") == true)
+    }
+
     @Test func aMacWithoutTheSwitchSaysWhatsMissingNotWhoElseMightManage() {
         #expect(FeatureState.unsupported.displayTitle == "Not on this Mac")
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true)
@@ -249,6 +257,35 @@ final class SetupStoryAppTests {
         #expect(waiting.hardwareTarget(for: FeatureID.discharge.rawValue) == .feature(FeatureID.discharge.rawValue), "it works")
         let off = start(limit: SystemChargeLimit(.none))
         #expect(off.hardwareTarget(for: FeatureID.chargeLimit.rawValue) == .setup(.macOSChargeLimit), "where Battery Settings… is")
+    }
+
+    /// UX audit #4: with the helper running and nothing about charging on yet, the Monitoring only banner
+    /// says which charging checks wait and why, never that nothing has passed while Energy Mode has.
+    @Test func theBannerSaysWhichChargingChecksWait() {
+        let energyOnly = start(policy: WritePolicy(powerMode: true), setup: SetupStatus(features: [
+            checkState(.powerMode, .passed, stamp: AppModel.machineStamp), checkState(.adapterControl),
+            checkState(.macOSChargeLimit), checkState(.powerMetrics)]))
+        #expect(!energyOnly.canUse(.chargeLimit) && !energyOnly.canUse(.discharge) && energyOnly.canUse(.lowPowerMode),
+                "the banner shows, and Low Power Mode works")
+        let words = energyOnly.chargingWaitWords
+        #expect(words == "Plateau doesn't change charging yet. Its helper runs the charger switch and macOS Charge Limit checks by itself.")
+        let failed = start(policy: .disabled, setup: SetupStatus(features: [checkState(.adapterControl, .failed), checkState(.macOSChargeLimit)]))
+        #expect(failed.chargingWaitWords == "Plateau doesn't change charging yet. Its helper runs the macOS Charge Limit check by itself. The charger switch check didn't pass; you can run it again.")
+        let limitOff = start(policy: .disabled, limit: SystemChargeLimit(.none))
+        #expect(limitOff.chargingWaitWords.hasSuffix("macOS's Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower, so its check can run."))
+        #expect(!limitOff.chargingWaitWords.contains("macOS Charge Limit check"))
+    }
+
+    /// The renderer's preview pretends macOS's limit; the limit check's row reads that, not "waiting for
+    /// a reading" under a banner that names the limit.
+    @Test func thePreviewsLimitCheckReadsThePretendLimit() {
+        let model = AppModel(launchMode: .simulationOnly, persist: false)
+        model.previewProbe = HardwareProbe(smcAvailable: true, adapterControl: .chie)
+        model.tick(advanceSimulation: false)
+        model.previewMacOSLimit = 80
+        #expect(model.setupWaiting(for: .macOSChargeLimit)?.contains("a reading of macOS") != true)
+        model.previewMacOSLimit = nil
+        #expect(model.setupWaiting(for: .macOSChargeLimit) == SetupRow.chargeLimitOffWaiting)
     }
 
     @Test func theLimitControlWorksOnlyWhereSomethingHoldsIt() {
