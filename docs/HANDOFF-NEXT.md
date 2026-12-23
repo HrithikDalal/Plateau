@@ -1198,6 +1198,12 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
   current charge, and saved schedules that did so now pause.
 - **Also fixed (in 0.2.0 too):** choosing the old limit again before macOS had switched to the new one was
   ignored, because it was compared with the limit still in force.
+- **What a second review broke** (`PauseTroubleTests`): the battery unreadable during a pause, the simulator
+  switched on during one, a clock change, sleep during a Top up that heat paused, quitting during a setup
+  check, a limit chosen in Plateau just after one in System Settings. Each has a test that failed first.
+- **Tidied:** `AppModel.swift` split (`+Links`, `+Schedule`, `+QuickActions`, `+Persistence`); tests filed by
+  subject, with one `FakeMac.launch` and the fakes in files of their own. Left for later: the Low Power and
+  High Power rules' two hand-written retry machines in `AppModel+EnergyMode.swift` could share one type.
 
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,

@@ -469,8 +469,9 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   (`PauseKeyRemovalTests`); pauses and heat protection on macOS's limit (`ChargingPauseTests`); the one step that
   decides every temporary change of the limit (`MacOSLimitMoveTests`); and lost, late and refused replies,
   quitting, sleep and changes in System Settings during a pause, in chosen and in random order
-  (`PauseSequenceTests`; `PLATEAU_SEQUENCES=40` runs 12,000 random sequences). None of it has run on this
-  Mac yet.
+  (`PauseSequenceTests`; `PLATEAU_SEQUENCES=40` runs 12,000 random sequences), and an unreadable battery, a
+  changed clock, the simulator or a setup check in the middle of one (`PauseTroubleTests`). None of it has
+  run on this Mac yet.
 - **Not tested by any automated test:** the keep-awake power assertion and the idle-sleep assertion
   (real IOKit calls), the real `NSWorkspace` sleep and wake notifications (the tests call the same
   methods directly), and the real `pmset` call (tests inject a stand-in; they never reach `pmset`).
