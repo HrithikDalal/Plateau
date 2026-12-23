@@ -37,7 +37,7 @@ struct SetupSection: View {
         let now = model.currentDate()
         let waiting = model.setupWaiting(for: f)
         let words = SetupRow.words(s, running: setup.running, waiting: waiting, now: now,
-                                   on: model.policy.allows(f))
+                                   on: allows(f))
         rowLayout(f, words: words) {
             HStack(spacing: Space.s) {
                 if waiting == SetupRow.chargeLimitOffWaiting { batterySettingsButton(f) }
@@ -45,6 +45,10 @@ struct SetupSection: View {
             }
         }
     }
+
+    /// Whether the helper's policy has this check's features on. A render drawn as normal mode has no
+    /// helper to ask, so a pass there counts as on, as it would with the helper.
+    private func allows(_ f: SetupFeature) -> Bool { model.policy.allows(f) || (asNormal && model.simulation) }
 
     /// Name, what it turns on and its state on the left; what can be done on the right.
     private func rowLayout<Actions: View>(_ f: SetupFeature, words: String, @ViewBuilder actions: () -> Actions) -> some View {
@@ -84,9 +88,9 @@ struct SetupSection: View {
             Button("Stop") { model.stopCheck() }.plateauButton(.secondary)
         } else if setup.running == nil, s.consented {
             if r?.switchedOffByYou == true
-                || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !model.policy.allows(f)) {
+                || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !allows(f)) {
                 Button("Check and switch on") { model.requestCheck(f) }.plateauButton(.secondary)
-            } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, model.policy.allows(f) {
+            } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, allows(f) {
                 Button("Switch off") { model.switchOff(f) }.plateauButton(.quiet)
             } else if r?.result == .failed || (r?.result == .stopped && r?.detail == CheckRecord.stoppedByYou) {
                 Button("Check again") { model.requestCheck(f) }.plateauButton(.secondary)

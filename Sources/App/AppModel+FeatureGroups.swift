@@ -54,7 +54,7 @@ enum FeatureGrouping {
             return ("Works here", .works, "Works", "Does its job on this Mac now.")
         case .waiting:
             return ("Waiting for setup", .writeDisabled, FeatureState.writeDisabled.displayTitle,
-                    "Each switches on by itself once its check has passed on this Mac. Its label says what it's waiting for; Setting up on this Mac, above, has the details.")
+                    "Each switches on by itself once its check has passed on this Mac. Its label says what it's waiting for.")
         case .notPossible:
             return ("Not possible here", .unsupported, FeatureState.unsupported.displayTitle,
                     "This Mac doesn't have what these need. Each row says what's missing.")

@@ -160,6 +160,9 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-this-mac-busy", to: url, busy: true)
         render(PopoverView(), model: model, width: 348, name: "popover-this-mac-busy-dark", to: url, dark: true, busy: true)
         render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-this-mac", to: url)
+        // Nothing holds a limit (macOS's Charge Limit off, Plateau can't set it): the gauge is read-only
+        // and says where to turn it on (UX audit #2).
+        render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-this-mac", to: url)
         // The same Mac with macOS's own Charge Limit at 80%, as found on 2026-12-17. Plateau's saved
         // setting is deliberately different (60%) to show that macOS's number is the one in force.
         model.previewMacOSLimit = 80
@@ -198,6 +201,26 @@ enum SnapshotRenderer {
         for page in [DashboardPage.schedule, .shortcuts] {
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
+        }
+        // Hardware & Safety with its technical details open (UX audit #15).
+        render(HardwarePage(technicalOpen: true).padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
+               model: model, width: 868, name: "page-hardware-technical-open", to: url, asNormal: true)
+        // The helper installed and running, its checks not all through: one waiting, one failed. Made-up
+        // statuses; no helper is asked. Badges name the check each feature waits for (UX audit #1, #6).
+        do {
+            let stamp = AppModel.machineStamp, now = Date()
+            model.setup = SetupStatus(features: [
+                SetupFeatureState(feature: .powerMetrics, consented: true),
+                SetupFeatureState(feature: .powerMode, consented: true),
+                SetupFeatureState(feature: .adapterControl, consented: true, record: CheckRecord(
+                    feature: .adapterControl, result: .failed, detail: "the charger kept charging with the key set to off", stamp: stamp,
+                    checkVersion: SetupFeature.adapterControl.checkVersion, helperSource: "render", finishedAt: now.addingTimeInterval(-3600))),
+                SetupFeatureState(feature: .macOSChargeLimit, consented: true)])
+            render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-helper-waiting", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-helper-waiting-dark", to: url, dark: true, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-helper-waiting", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-helper-waiting", to: url, asNormal: true)
+            model.setup = nil
         }
         // The lower half of the popover (battery details, power flow), which the 640 pt cap scrolls away.
         model.popoverLayout.move(.stats, by: -4)

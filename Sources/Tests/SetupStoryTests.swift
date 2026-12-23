@@ -88,6 +88,16 @@ struct SetupStoryMatrixTests {
         #expect(m.allSatisfy { !$0.detail.contains("safety guide") })
     }
 
+    @Test func heatProtectionClaimsTheSwitchWasCheckedOnlyOnceItWas() {
+        for helper in [false, true] {
+            let before = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper, policy: policy([]), macOSLimit: 80)
+            #expect(row(before, .heatProtection)?.detail.contains("checked on this Mac") == false)
+            #expect(row(before, .heatProtection)?.detail.contains("once its check has passed") == true)
+        }
+        let after = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy([.adapterControl]), macOSLimit: 80)
+        #expect(row(after, .heatProtection)?.detail.contains("passed its check on this Mac") == true)
+    }
+
     @Test func aMacWithoutTheSwitchSaysWhatsMissingNotWhoElseMightManage() {
         #expect(FeatureState.unsupported.displayTitle == "Not on this Mac")
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true)

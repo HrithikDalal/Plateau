@@ -478,12 +478,15 @@ struct PopoverView: View {
     /// Short enough for the footer; the full status is the tooltip and on Hardware & Safety.
     private var footerStatus: String {
         if model.simulation && !asNormal { return "" }   // the banner above already says so
+        if model.helperShownConnected { return "Helper connected" }
         switch model.helper {
-        case .notInstalled: return "No helper"
-        case .connected: return "Helper connected"
+        case .notInstalled, .connected: return "No helper"
         case .error, .incompatible: return "Helper problem"
         }
     }
+
+    /// The helper's state as the footer shows it (a render drawn as normal mode has no helper to ask).
+    private var footerHelper: HelperConnection { model.helperShownConnected ? .connected : model.helper }
 
     private var footer: some View {
         HStack(spacing: Space.s) {
@@ -499,13 +502,13 @@ struct PopoverView: View {
                 Button { openDashboard(openWindow, page: .hardware, helper: true) } label: {
                     Text(footerStatus)
                         .font(TypeScale.footnote)
-                        .foregroundStyle(model.helper == .connected ? Theme.muted : Theme.ink(Theme.slate))
-                        .underline(model.helper != .connected, color: Theme.line(Theme.slate, 0.6))
+                        .foregroundStyle(footerHelper == .connected ? Theme.muted : Theme.ink(Theme.slate))
+                        .underline(footerHelper != .connected, color: Theme.line(Theme.slate, 0.6))
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
-                .help("\(model.helper.label) Click for Hardware & Safety.")
-                .accessibilityLabel(model.helper.label)
+                .help("\(footerHelper.label) Click for Hardware & Safety.")
+                .accessibilityLabel(footerHelper.label)
                 .accessibilityHint("Opens Hardware & Safety at Helper")
             }
             Spacer(minLength: 0)
