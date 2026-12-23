@@ -324,6 +324,21 @@ struct HeatTests {
         #expect(!c.step(snap(61, temp: 37, amps: 3000), settings: on, now: t0 + 360, heatByCharger: true).adapterEnabled)
     }
 
+    /// A discharge started by hand during a heat pause runs to its target. The charging window that follows
+    /// a pause comes after it, before any new pause, however long the discharge took.
+    @Test func withoutAPauseSwitchADischargeStartedMidPauseIsFollowedByAChargingWindow() throws {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        #expect(!c.step(snap(60, temp: 37, amps: 3000), settings: s, now: t0, heatByCharger: true).adapterEnabled)
+        try c.startDischarge(to: 55, current: snap(60))
+        #expect(c.step(snap(58, plugged: false, temp: 37, amps: -2000), settings: s, now: t0 + 400,
+                       chargerHeldOff: true, heatByCharger: true).mode == .discharging)
+        #expect(c.step(snap(55, plugged: false, temp: 37, amps: -2000), settings: s, now: t0 + 800,
+                       chargerHeldOff: true, heatByCharger: true).adapterEnabled, "at its target the charger comes back")
+        #expect(c.step(snap(55, temp: 37, amps: 3000), settings: s, now: t0 + 810, heatByCharger: true).adapterEnabled,
+                "a charging window, not a new pause")
+    }
+
     /// A battery that stays warm under a heavy load: 1.5% a minute out of it while the charger is off (about
     /// 90 W from this Mac's battery), 0.5% a minute into it while the charger is on. The charge is read every
     /// 5 s (the default), every 20 s (the slowest setting) and once a minute (how often the battery gauge

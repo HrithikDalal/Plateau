@@ -56,10 +56,12 @@ public struct HeatProtection: Codable, Equatable, Sendable {
         return false
     }
 
-    /// A pause, or the charging window after it, is running (and isn't dated implausibly far ahead).
+    /// A pause, or the charging window after it, is running. A pause counts until it has become that
+    /// window (`endPauseIfOver`), however long ago it ended: the window still follows it.
     public func isRunning(at now: Date) -> Bool {
         switch phase {
-        case .paused(let u), .forcedCharging(let u): return now < u && u.timeIntervalSince(now) <= window
+        case .paused: return true
+        case .forcedCharging(let u): return now < u && u.timeIntervalSince(now) <= window
         case .idle: return false
         }
     }
