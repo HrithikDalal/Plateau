@@ -358,7 +358,9 @@ struct Chip: View {
             if filled && !dashed {
                 Capsule().fill(Theme.strong(color))
             } else {
-                Capsule().fill(color.opacity(0.14))   // Palette.tint: the ink on it is checked (ContrastTests)
+                // Palette.tint: the tint over a surface, so the ink reads on the window and the popover
+                // too (BadgeContrastTests; dusk and ember ink fail on the tint alone in dark mode).
+                ZStack { Capsule().fill(Theme.surfaceFill); Capsule().fill(color.opacity(0.14)) }
             }
         }
         // No outline normally; a solid one with Increase Contrast, so the pill keeps an edge.
