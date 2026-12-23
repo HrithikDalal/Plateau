@@ -123,13 +123,22 @@ struct ChargeControlPage: View {
 
 struct CalibrationPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.plateauRenderAsNormalMode) private var asNormal
+
+    /// The Helper section's state as Hardware & Safety shows it (the renderer's preview has none: not installed).
+    private var helperShown: HelperSetupState {
+        asNormal && model.helperSetup == .unused ? .notInstalled : model.helperSetup
+    }
 
     var body: some View {
         let run = model.controller.calibration
+        // Why it can't start, said once, with the way on (UX audit #9): no badge beside the button then.
+        let notice = model.calibrationNotice(helper: helperShown)
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Progress", accessory: {
                 HStack(spacing: Space.s) {
-                    FeatureBadge(status: model.feature(.calibration))
+                    if model.canUse(.calibration) { FeatureBadge(status: model.feature(.calibration)) }
                     if run != nil {
                         Button("Stop calibration") { model.stopCalibration() }.plateauButton(.secondary, tint: Theme.dusk)
                     } else {
@@ -166,8 +175,15 @@ struct CalibrationPage: View {
                     Text("Keep the Mac plugged in throughout. A full run takes several hours.")
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                 }
-                if run == nil, !model.calibrationBlockers.isEmpty {
-                    NoticeBox(lines: model.calibrationBlockers.map { "Calibration can't start. \($0.hasSuffix(".") ? String($0.dropLast()) : $0)." })
+                if let notice {
+                    NoticeBox(lines: [notice.text], action: notice.action.map { action in
+                        (title: notice.actionTitle ?? "", run: {
+                            switch action {
+                            case .showHelper: showHelperSection(openWindow)
+                            case .batterySettings: model.openBatterySettings()
+                            }
+                        })
+                    })
                 }
             }
 
