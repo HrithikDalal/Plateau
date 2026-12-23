@@ -16,10 +16,11 @@ public enum HelperIPC {
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
-    /// (`AppliedState.led`, `confirmLED`). 6 (not shipped yet): Low Power Mode through Energy Mode, and
-    /// the pause key went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`),
-    /// `macOSLimitOnlyOver` and `macOSLimitPrefs`.
-    public static let protocolVersion = 6
+    /// (`AppliedState.led`, `confirmLED`). 6 (0.2.0): Low Power Mode through Energy Mode, and the pause key
+    /// went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`). 7: a limit
+    /// change names what it replaces (`macOSLimitOnlyOver`), and every reply says what macOS's preferences
+    /// hold (`macOSLimitPrefs`).
+    public static let protocolVersion = 7
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }

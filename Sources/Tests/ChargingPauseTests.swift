@@ -216,11 +216,9 @@ final class PausingMac {
         .appendingPathComponent("plateau-pause-\(UUID().uuidString)", isDirectory: true))
     var model: AppModel
 
-    init(limit: Int = 80, percent: Int = 60, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true),
-         helperBuild: String? = nil) {
+    init(limit: Int = 80, percent: Int = 60, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true)) {
         prefs = FakeMacOSLimit(state: 1, limit: limit)
         mac = FakeMac(policy: policy, macOSLimit: prefs)
-        mac.helperBuild = helperBuild
         var h = mac.hooks
         h.readSystemLimit = { [prefs, gate] in gate.pmsetFails ? SystemChargeLimit(.unknown("pmset timed out")) : prefs.limitReading }
         let send = h.sendToHelper
@@ -313,7 +311,7 @@ struct ChargingPauseAppTests {
         #expect(model.pauseHelperBlocker == nil && model.pauseTitle == "Pause charging")
         // A helper that can't put it back anyway (stopped, or another version) must stay replaceable.
         model.startPause()
-        m.mac.helperBuild = "older"
+        m.mac.helperProtocol = HelperIPC.protocolVersion - 1
         m.run(60)   // the next reply names it
         #expect(model.pauseHelperBlocker == nil)
     }
@@ -456,7 +454,6 @@ struct ChargingPauseAppTests {
         #expect(why(PausingMac(percent: 40)) == "Under 50%")
         #expect(why(PausingMac(percent: 80)) == "At the limit")
         #expect(why(PausingMac(policy: WritePolicy(adapterControl: true))) != nil)
-        #expect(why(PausingMac(helperBuild: "older")) == "Update helper")
         let m = PausingMac()
         m.mac.cablePluggedIn = false; m.run(5)
         #expect(why(m) == "Plug in first")
@@ -563,12 +560,6 @@ struct HeatHoldAppTests {
         #expect(m.prefs.values.limit == 61)
         m.model.systemDidWake(); m.run(10)
         #expect(m.model.controller.pausedAt == 61)
-    }
-
-    @Test func aHelperFromAnotherVersionKeepsTheChargerSwitch() {
-        let m = PausingMac(helperBuild: "older")
-        warm(m); m.run(10)
-        #expect(m.mac.chargerOff && m.prefs.writes.isEmpty)
     }
 
     @Test func theLimitCheckAloneIsEnough() {

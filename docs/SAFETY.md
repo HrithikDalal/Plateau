@@ -63,8 +63,8 @@ is saved with the app's state first, and put back when the pause ends.
 - **The helper doesn't end a pause by itself.** It leaves macOS's limit alone at start-up, at sleep and when
   the app goes silent (§2). So after a crash or a force quit, macOS holds the paused limit until Plateau is
   next opened, which puts yours back and ends the pause. `--reset` also undoes it.
-- Pauses need a helper built from the same code as the app: only that one is sure to say what macOS's
-  preferences hold, which every step goes by (§2).
+- Pauses need the helper of protocol 7 or later, the first that says what macOS's preferences hold, which
+  every step goes by (§2). Plateau asks for the update when it finds an older one.
 - **Evidence:** a limit 2 points above the charge, set by hand while charging, was taken and held (77% at
   75%, §1a). One point above, which is what Plateau sends, hasn't been tried, nor whether macOS starts
   charging again after a raise of less than 5 points.
@@ -142,7 +142,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    `-a`; a request that names none is refused; 1.5 s limit). `powermode` isn't in this Mac's `pmset`
    manual page. Typed by hand on 2026-12-21, `sudo pmset -c powermode 1` read back 1 for the charger
    (System Settings showed Low Power) and `2` read back after; the helper's own call isn't recorded as
-   run yet (§6). From protocol 6 (this build), Low Power Mode is Energy
+   run yet (§6). From protocol 6 (0.2.0), Low Power Mode is Energy
    Mode's Low Power (`powermode 1`), behind the same switch; the separate `pmset lowpowermode` command
    and its policy switch are gone. The supervised check `sudo com.plateau.helper --power-sample` runs the same fixed
    powermetrics command once, whatever the policy says (it's a check run by hand, like `--verify-*`),
@@ -478,7 +478,7 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   (`HelperDaemon.swift`): the launchd lifecycle, the `root:admin` socket, the IOKit sleep notification
   before sleep, the SIGTERM signal source, the 15 s timer (the heartbeat watchdog after a force quit)
   and real `CHIE` writes by the daemon. **Not exercised:** the peer check against `getpeereid` for a
-  non-admin user, and this build (protocol 6), which hasn't been installed. The fake SMC can't show
+  non-admin user, and this build (protocol 7), which hasn't been installed. The fake SMC can't show
   what `CHIE` does on real hardware; the runs in §1 and §6 show it for off and on.
 
 ## 4. Verifying a mechanism on your Mac (needs your explicit go-ahead)
@@ -721,9 +721,13 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   macOS's Charge Limit, the power sample (the daemon's own `powermetrics` call) and Energy Mode at check
   version 1 (the daemon's own `pmset powermode` calls) passed; the MagSafe light check failed, and that
   feature was removed. Only each check's result was read back, not its lines.
+- **Run by the owner on this Mac with the 0.2.0 build (protocol 6), 2026-12-23.** Updated from the app.
+  All four setup checks passed: the charger switch, macOS's Charge Limit, the power sample and Energy Mode
+  at check version 2.
 - **Not recorded as run on this Mac:**
-  - This build (protocol 6), which hasn't been installed: its Energy Mode check (version 2), which must
-    pass again before Energy Mode is back on, and the no-limit form of macOS's limit check.
+  - This build (protocol 7), which hasn't been installed: limits set as "only over this value", and what
+    macOS's preferences hold in every reply.
+  - The no-limit form of macOS's limit check.
   - The app's Start and Remove buttons.
   - Heat protection, Pause charging, calibration and keep awake. For pauses: a limit one point above the
     charge, whether charging starts again after a raise of less than 5 points, holds from 50% to 70%,

@@ -1166,7 +1166,7 @@ that needed it:
   is the charger switch alone (no `allowCharging` or `holdOnDisconnect`), and the watchdog always goes
   back to the defaults. A policy's `chargeInhibit` is read and ignored. A rollback record that lists
   `inhibit` loads without it (`Mechanism.retired`), and an unreadable record assumes only the charger.
-  Still protocol 6: that version hasn't shipped.
+  Protocol 6, released as 0.2.0 later that day.
 - **App:** Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay awake until the
   limit and the "Control while asleep" row are gone. Quitting always sends a reset: the charger comes
   back on, and macOS's own limit keeps holding. Heat protection ran on the charger switch
@@ -1187,8 +1187,8 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
   protection. `macOSLimitLiftedFrom` is the user's limit to put back, `macOSLimitLiftedTo` the temporary
   one (nil means 100). `pausedAt` and `heatHoldAt` are fixed when they start.
 - **Helper:** every reply says what macOS's preferences hold (`HelperResponse.macOSLimitPrefs`), and a
-  temporary change names the value it replaces (`HelperRequest.macOSLimitOnlyOver`). Still protocol 6, which
-  hasn't shipped. Pauses need a helper from this app's own code.
+  temporary change names the value it replaces (`HelperRequest.macOSLimitOnlyOver`). Protocol 7:
+  0.2.0's helper (6) neither reports nor checks, so Plateau asks for the helper update first.
 - **One decision step:** `ChargeController.reconcileMacOSLimit` (`MacOSLimitLift.swift`) compares the record
   with those preferences and takes one step. `AppModel+MacOSLimit.swift` sends it. A request's outcome only
   decides messages and when to try again. The first version judged by outcomes; its review found lost and
@@ -1206,11 +1206,9 @@ and heat protection with its threshold set just under the battery's temperature.
 
 ### What's installed on this Mac now (read 2026-12-23)
 
-The one-password setup build (protocol 4), installed and then updated from the app on 2026-12-22. Its
-check records (result only): charger switch, macOS's Charge Limit, power sample and Energy Mode
-(check version 1) passed; the MagSafe light failed (that feature is gone). The old lock names beside
-the record are still there; installing this build removes them. After the protocol 6 update, Energy
-Mode stays off until its version 2 check passes (it reruns by itself).
+0.2.0, app and helper (protocol 6), updated from the app. All four checks passed (Energy Mode at version 2).
+The next build is protocol 7: Plateau shows **Update helper…** until it's installed, and nothing on macOS's
+limit, Top up or a pause works before that.
 
 ## Core and AppCore (2026-12-23)
 

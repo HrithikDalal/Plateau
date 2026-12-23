@@ -34,6 +34,15 @@ struct OlderVersionsTests {
         }
     }
 
+    /// Plateau 0.2.0 (protocol 6) doesn't say what macOS's preferences hold, and would write a limit without
+    /// checking what it replaces. Its helper is another version: Plateau asks for the update first.
+    @Test func theHelperOf020IsAnotherVersion() {
+        let reply = #"{"protocolVersion":6,"ok":true,"helperBuild":"bb5deab15e3c","applied":{"adapterEnabled":true},"policy":{"adapterControl":true,"macOSChargeLimit":true,"evidence":{},"verifiedOn":{}}}"#
+        #expect(throws: HelperClient.ClientError.incompatible(6)) { try HelperClient.decodeReply(Data(reply.utf8), wrote: true) }
+        let set = #"{"protocolVersion":6,"command":"setMacOSLimit","macOSLimit":80,"onlyIfUnchanged":true}"#
+        #expect(IncomingRequest.decode(Data(set.utf8)) == .otherVersion(app: 6))
+    }
+
     /// The policy on this Mac was written with `"lowPowerMode": false`; one written by hand may say true.
     /// Either way the key is ignored and every other switch keeps its meaning.
     @Test func aPolicyThatStillNamesLowPowerModeLoads() throws {

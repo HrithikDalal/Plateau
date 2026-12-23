@@ -98,10 +98,9 @@ struct PauseKeyRemovalTests {
         #expect(written?["chargeInhibit"] == nil, "the switch isn't written back")
     }
 
-    /// A protocol-6 `apply` from a build before the removal (never shipped, but built) still decodes:
-    /// the charger half is kept and the removed fields are ignored.
+    /// The removed fields in an `apply` are ignored; the charger half is kept.
     @Test func aStateThatStillNamesThePauseDecodes() throws {
-        let apply = #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":false,"allowCharging":false,"holdOnDisconnect":true}}"#
+        let apply = #"{"command":"apply","protocolVersion":\#(HelperIPC.protocolVersion),"state":{"adapterEnabled":false,"allowCharging":false,"holdOnDisconnect":true}}"#
         guard case .request(let r) = IncomingRequest.decode(Data(apply.utf8)) else { Issue.record("not decoded"); return }
         #expect(r.state == AppliedState(adapterEnabled: false))
     }

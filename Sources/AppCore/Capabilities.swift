@@ -95,7 +95,7 @@ public enum FeatureMatrix {
     /// writing that mechanism, and whether the helper is running.
     /// `macOSLimit`: the charge limit macOS itself is enforcing (System Settings → Battery), if any.
     public static func evaluate(probe: HardwareProbe, helperConnected: Bool, policy: WritePolicy = .disabled,
-                                macOSLimit: Int? = nil, canHoldLimit: Bool = true) -> [FeatureStatus] {
+                                macOSLimit: Int? = nil) -> [FeatureStatus] {
         let adapter = probe.adapterControl != nil
         let temp = !probe.temperatureKeys.isEmpty
 
@@ -137,7 +137,7 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .pauseCharging, state: gate(policy.macOSChargeLimit),
                                   detail: "Stops charging about where it is, from \(lowest)%, while the Mac runs from the charger: holds macOS's Charge Limit there until you resume, unplug or quit Plateau, then puts your limit back.",
                                   technical: limitTechnical))
-        if temp && policy.macOSChargeLimit && canHoldLimit {
+        if temp && policy.macOSChargeLimit {
             // macOS's limit stops the charge (ChargeController, step 5); the charger switch where it can't.
             let under = adapter && policy.adapterControl
                 ? " Under \(lowest)%, which macOS takes no limit for, it switches the charger off for 5 minutes at a time instead, never at \(ChargeController.heatChargerFloor)% or below."

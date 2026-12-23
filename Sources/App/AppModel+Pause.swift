@@ -4,12 +4,8 @@ import Foundation
 // screens. The rules are ChargeController's; the limit itself is sent from AppModel+MacOSLimit.swift.
 
 extension AppModel {
-    /// The helper is built from this app's own helper code. Another one may not say what macOS's preferences
-    /// hold (`HelperResponse.macOSLimitPrefs`), so nothing is paused through it.
-    var helperIsThisBuild: Bool { link.helperBuild == BuildInfo.helperSource }
-
     /// Plateau can hold macOS's limit at the charge for a while (the simulator holds its own battery).
-    var canHoldLimit: Bool { simulation || (canSetMacOSLimit && helperIsThisBuild) }
+    var canHoldLimit: Bool { simulation || canSetMacOSLimit }
 
     /// And right now: macOS's limit is on, and no setup check is using it.
     var canStartHold: Bool {
@@ -43,7 +39,6 @@ extension AppModel {
     var pauseBlocker: (full: String, short: String)? {
         if readingLost { return Self.readingLostReason }
         if !canUse(.pauseCharging) { return unavailableReason(.pauseCharging) }
-        if !canHoldLimit { return ("Plateau's helper is from another version; update it first", "Update helper") }
         if setupCheckInProgress(now: currentDate()) { return ("A check is running; charging can be paused when it's done", "Checking") }
         if !canStartHold {
             return limitPrefsOff

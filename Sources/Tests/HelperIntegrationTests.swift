@@ -535,8 +535,6 @@ final class FakeMac {
     /// A helper of another protocol version: it carries out only a reset (as the real one does, through
     /// `IncomingRequest`), and every reply reads as a version mismatch.
     var helperProtocol: Int?
-    /// The code the helper says it was built from (nil: this app's own).
-    var helperBuild: String?
     /// While true, the battery can't be read.
     var batteryUnreadable = false
     var sent: [HelperRequest.Command] = []
@@ -619,7 +617,6 @@ final class FakeMac {
                      default:
                          reply = service.process(req, now: now)
                      }
-                     if let helperBuild { reply.helperBuild = helperBuild }
                      guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
                      let late = replyDelay > Self.clientTimeout
                      inTransit.append((due: now + min(replyDelay, Self.clientTimeout), deliver: { [unowned self] in

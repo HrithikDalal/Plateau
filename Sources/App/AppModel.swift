@@ -515,8 +515,7 @@ final class AppModel {
                                      technical: f.technical, label: "Not in the simulator")
             }
         }
-        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit,
-                                      canHoldLimit: helper != .connected || helperIsThisBuild)
+        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
 
     func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }
