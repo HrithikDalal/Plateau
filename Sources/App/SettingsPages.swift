@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // Settings, split into pages by what they're for (designer #14): each sidebar page holds one kind of
@@ -7,17 +8,27 @@ import SwiftUI
 struct SettingsPage: View {
     @Environment(AppModel.self) private var model
 
+    /// The Energy Mode check, by its name on the setup row: Low Power Mode is Energy Mode's Low Power.
+    private var energyCheck: String { "the \(SetupRow.title(.powerMode)) check" }
+
+    private var lowPowerNowDetail: String {
+        model.canSwitchLowPowerMode
+            ? "For the power source in use: the charger or the battery."
+            : "Shows the current state for the power source in use. Plateau can change it once \(energyCheck) has passed on this Mac."
+    }
+
+    // The helper first: without it no check runs (UX audit #10: no "policy" or "supervised check").
     private var lowPowerDetail: String {
         if model.simulation { return "Switches the pretend battery's Low Power Mode. Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then." }
-        if !model.policy.powerMode { return "Switching waits for the helper's Energy Mode check (Low Power Mode is Energy Mode's Low Power setting). The rules are kept until then." }
-        if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
+        if model.helper != .connected { return "Switching needs Plateau's helper, then \(energyCheck) on this Mac. Your rules are kept until then." }
+        if !model.policy.powerMode { return "Switching waits for \(energyCheck) on this Mac. Your rules are kept until then." }
         return "Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then."
     }
 
     private var highPowerDetail: String {
         if model.simulation { return "The simulator has no Energy Mode of its own, so this stays off here." }
-        if !model.policy.powerMode { return "Switching needs the helper with Energy Mode allowed in its policy, which is off until a supervised check on this Mac." }
-        if model.helper != .connected { return "Switching needs the helper, which isn't running. The rules are kept but do nothing." }
+        if model.helper != .connected { return "Switching needs the helper, then \(energyCheck) on this Mac." }
+        if !model.policy.powerMode { return "Switching waits for \(energyCheck) on this Mac." }
         let base = "On the charger: High Power while the charger is strong enough and the battery is cooler than the threshold, otherwise Automatic. Acts only when you plug in or the temperature crosses the threshold; on battery nothing changes."
         return model.energyModeLastSwitchText.map { base + " " + $0 } ?? base
     }
@@ -72,7 +83,7 @@ struct SettingsPage: View {
             PageSection(title: "Keep awake") {
                 SettingRow(title: "Keep the Mac awake",
                            detail: model.sleepControlIsReal
-                           ? "Stops the Mac sleeping when idle, with a standard macOS power assertion (like caffeinate). Closing the lid or choosing Sleep still sleeps it. Ends when the time is up or Plateau quits."
+                           ? "Stops the Mac sleeping while it's idle. Closing the lid or choosing Sleep still puts it to sleep. Ends when the time is up or Plateau quits."
                            : "In the simulation nothing is held. This only shows how it works.") {
                     KeepAwakeMenu()
                 }
@@ -85,7 +96,7 @@ struct SettingsPage: View {
             }
 
             PageSection(title: "Low Power Mode") {
-                SettingRow(title: "Low Power Mode now", detail: "For the power source in use. Shows the current state; changing it from Plateau has to be allowed first.",
+                SettingRow(title: "Low Power Mode now", detail: lowPowerNowDetail,
                            feature: model.feature(.lowPowerMode)) {
                     Toggle("Low Power Mode", isOn: Binding(get: { model.snapshot?.lowPowerMode ?? false }, set: { model.setLowPowerMode($0) }))
                         .labelsHidden().toggleStyle(.switch)
@@ -195,7 +206,7 @@ struct NotificationsPage: View {
     @Environment(AppModel.self) private var model
 
     private var notificationPermissionDetail: String {
-        guard model.canPostNotifications else { return "Not in this window: screenshots and tests post nothing." }
+        guard model.canPostNotifications else { return "This preview doesn't post notifications." }
         switch model.notificationPermission {
         case nil: return "Not asked yet. macOS asks the first time Plateau has something to tell you, or when you send a test."
         case true?: return "Allowed. Change how they look in System Settings → Notifications → Plateau."
@@ -279,25 +290,51 @@ struct SimulatorPage: View {
     }
 }
 
-/// Links the Shortcuts app can open.
+/// Links the Shortcuts app can open, each with what it does and a Copy button (UX audit #13).
 struct ShortcutsPage: View {
     @Environment(AppModel.self) private var model
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _copied = State<String?>(initialValue: nil)
+    /// The link last copied, whose button says so.
+    private var copied: String? { get { _copied.wrappedValue } nonmutating set { _copied.wrappedValue = newValue } }
 
     var body: some View {
-        @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Links") {
-                Text("In the Shortcuts app, use the Open URL action with one of these links.")
-                    .font(TypeScale.body).foregroundStyle(Theme.muted)
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    ForEach(["plateau://limit/80", "plateau://discharge/50", "plateau://topup", "plateau://calibrate",
-                             "plateau://pause", "plateau://stop", "plateau://lowpower/1", "plateau://awake/60",
-                             "plateau://awake/off"], id: \.self) { link in
-                        Text(link).font(TypeScale.code).textSelection(.enabled)
-                    }
+                Text("In the Shortcuts app, add the Open URL action and paste one of these links into it.")
+                    .font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                ForEach(ShortcutLink.all, id: \.link) { entry in
+                    if entry.link != ShortcutLink.all.first?.link { Hairline() }
+                    row(entry)
                 }
             }
         }
+    }
+
+    private func row(_ entry: ShortcutLink) -> some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.link).font(TypeScale.code).textSelection(.enabled)
+                Text(entry.summary).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: Space.m)
+            // Only where this Mac can't do it as things stand: the badge says what's missing.
+            if let feature = entry.feature, !model.canUse(feature) {
+                FeatureBadge(status: model.feature(feature))
+            }
+            Button(copied == entry.link ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.link, forType: .string)
+                copied = entry.link
+            }
+            .plateauButton(.quiet)
+            .fixedSize()
+            .help("Copy \(entry.link)")
+            .accessibilityLabel("Copy \(entry.link)")
+            .accessibilityValue(copied == entry.link ? "Copied" : "")
+        }
+        .padding(.vertical, Space.xs)
     }
 }
 
