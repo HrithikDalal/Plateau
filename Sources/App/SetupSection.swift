@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Hardware & Safety → "Setting up on this Mac": each feature the helper checks, its state, and what
-/// the person can do about it.
+/// Hardware & Safety → "Setting up on this Mac": each check the helper runs, what a pass of it turns on,
+/// its state, and what the person can do about it. Shown before the helper is installed too, so the
+/// page says what installing it leads to (UX audit #5, #6).
 struct SetupSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
@@ -15,11 +16,18 @@ struct SetupSection: View {
                     row(f, setup: setup)
                     Hairline()
                 }
-            } else {
-                Text(model.helper == .connected
-                     ? "This helper doesn't check features by itself yet. Update the helper above."
-                     : "Once the helper is installed, Plateau checks each feature on this Mac and switches on the ones that pass.")
+            } else if model.helperShownConnected {
+                Text("This helper doesn't check features by itself yet. Update the helper above.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Once the helper is installed, Plateau runs these checks on this Mac by itself and switches on each feature whose check passes. A check undoes what it changed when it ends.")
+                    .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                ForEach(SetupFeature.allCases, id: \.self) { f in
+                    rowLayout(f, words: f == .macOSChargeLimit && model.macOSLimitOff ? SetupRow.chargeLimitOffWaiting : SetupRow.beforeHelper) {
+                        batterySettingsButton(f)
+                    }
+                    Hairline()
+                }
             }
         }
     }
@@ -30,17 +38,44 @@ struct SetupSection: View {
         let waiting = model.setupWaiting(for: f)
         let words = SetupRow.words(s, running: setup.running, waiting: waiting, now: now,
                                    on: model.policy.allows(f))
+        rowLayout(f, words: words) {
+            HStack(spacing: Space.s) {
+                if waiting == SetupRow.chargeLimitOffWaiting { batterySettingsButton(f) }
+                actions(f, s, setup: setup)
+            }
+        }
+    }
+
+    /// Name, what it turns on and its state on the left; what can be done on the right.
+    private func rowLayout<Actions: View>(_ f: SetupFeature, words: String, @ViewBuilder actions: () -> Actions) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(SetupRow.title(f)).font(TypeScale.heading)
+                Text(SetupRow.turnsOn(f)).font(TypeScale.caption)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(words).font(TypeScale.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Space.m)
-            actions(f, s, setup: setup)
+            actions()
         }
         .padding(.vertical, Space.xs)
+        .background {
+            if DashboardNavigation.shared.highlightedFeature == DashboardNavigation.setupID(f) {
+                RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.plateau.opacity(0.12)).padding(.horizontal, -Space.s)
+            }
+        }
         .accessibilityElement(children: .contain)
+        .id(DashboardNavigation.setupID(f))
+    }
+
+    /// The limit's check needs macOS's Charge Limit on; System Settings is where it's turned on.
+    @ViewBuilder private func batterySettingsButton(_ f: SetupFeature) -> some View {
+        if f == .macOSChargeLimit, model.macOSLimitOff {
+            Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                .fixedSize()
+                .help("Opens System Settings → Battery, where macOS's Charge Limit is turned on")
+        }
     }
 
     @ViewBuilder private func actions(_ f: SetupFeature, _ s: SetupFeatureState, setup: SetupStatus) -> some View {

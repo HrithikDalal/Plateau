@@ -2,14 +2,34 @@ import Foundation
 
 /// The words of one "Setting up on this Mac" row (docs/superpowers/specs/2026-12-22-one-password-setup-design.md).
 enum SetupRow {
+    /// The names the rest of the app uses for what each check covers (UX audit #6).
     static func title(_ f: SetupFeature) -> String {
         switch f {
-        case .powerMetrics: return "Power readings"
+        case .powerMetrics: return "Power by component"
         case .powerMode: return "Energy Mode"
-        case .adapterControl: return "Charger control"
-        case .macOSChargeLimit: return "macOS's charge limit"
+        case .adapterControl: return "Charger switch"
+        case .macOSChargeLimit: return "macOS's Charge Limit"
         }
     }
+
+    /// What a pass switches on, in the names its features have elsewhere (`SetupFeature.turnsOn`).
+    static func unlocks(_ f: SetupFeature) -> String {
+        switch f {
+        case .adapterControl: return "Discharge, Calibration and Heat protection"
+        case .macOSChargeLimit: return "changing the limit from Plateau, and Top up"
+        case .powerMode: return "Low Power Mode and High Power Mode"
+        case .powerMetrics: return "CPU, GPU and Neural Engine power on Overview"
+        }
+    }
+
+    static func turnsOn(_ f: SetupFeature) -> String { "Turns on: " + unlocks(f) }
+
+    /// A row's words before the helper is there: the checks are the helper's.
+    static let beforeHelper = "Runs once the helper is installed"
+
+    /// The limit check's row while macOS's Charge Limit is off: the check needs a limit to raise, and the
+    /// form that sets one where there's none isn't approved (`SetupFeature.noLimitFormApproved`).
+    static let chargeLimitOffWaiting = "Waiting: Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower"
 
     /// How long a check usually takes at most, in minutes; nil for checks that take seconds.
     static func expectedMinutes(_ f: SetupFeature) -> Int? {
@@ -65,6 +85,8 @@ extension AppModel {
     /// What `f`'s check is waiting for, in words for its row; nil when its conditions are met now.
     /// With the charger held off this Mac can read "unplugged": the charger is still there.
     func setupWaiting(for f: SetupFeature) -> String? {
+        // Nothing to raise and put back: the person's step comes first, whatever the battery is doing.
+        if f == .macOSChargeLimit, macOSLimitOff, !SetupFeature.noLimitFormApproved { return SetupRow.chargeLimitOffWaiting }
         var battery = snapshot
         battery?.isPluggedIn = effectivelyPluggedIn
         return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: systemLimit)
@@ -83,8 +105,8 @@ enum SetupBanner {
 
 /// The notifications a new status brings.
 enum SetupNotices {
-    static func passed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) is on: it passed its check on this Mac" }
-    static func failed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) didn't pass its check: see Hardware & Safety" }
+    static func passed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) passed its check on this Mac. On now: \(SetupRow.unlocks(f))." }
+    static func failed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) didn't pass its check on this Mac: see Hardware & Safety" }
 
     /// A pass or a failure that wasn't in `old`. The first status (nil `old`) only sets the baseline.
     static func news(from old: SetupStatus?, to new: SetupStatus) -> [PlateauNotification] {

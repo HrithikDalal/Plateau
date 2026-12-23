@@ -479,7 +479,7 @@ final class AppModel {
     /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
     var previewProbe: HardwareProbe?
 
-    var features: [FeatureStatus] { Self.withEnergyFeature(matrixFeatures) }
+    var features: [FeatureStatus] { withSetupWords(Self.withEnergyFeature(matrixFeatures)) }
 
     /// Energy use per app is read from `top` (app-side); the matrix in Core predates it and still says
     /// "not implemented". Corrected here so Core, part of the helper's build ID, stays as installed.
@@ -958,8 +958,9 @@ final class AppModel {
         if !out.allowCharging && out.adapterEnabled && !macOSPauses && effectivelyPluggedIn {
             if limitHeldByMacOS {
                 n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
-            } else {
-                n.append("Plateau wants to pause charging but this Mac has no documented way to do that. Use macOS's Charge Limit in System Settings → Battery.")
+            } else if !nothingHoldsALimit {
+                // With macOS's limit off, the limit row says so and how to turn it on (UX audit #2).
+                n.append("Nothing pauses charging at \(limitInForce)% on this Mac: only macOS's Charge Limit can, in System Settings → Battery.")
             }
         }
         if !out.adapterEnabled {
@@ -1425,10 +1426,12 @@ final class AppModel {
 
     /// Why a feature that needs the helper can't run here, from its state: a sentence and a tile caption.
     func unavailableReason(_ id: FeatureID) -> (full: String, short: String) {
+        // Which check it waits for, and how that check went (AppModel+FeatureGroups.swift).
+        if let wait = featureWait(id) { return (wait.full(id), wait.short(id)) }
         switch feature(id)?.state {
         case .needsHelper?: return ("Needs Plateau's helper, which isn't installed or isn't answering", "Needs helper")
-        case .writeDisabled?: return ("Off until the charger control has been checked on this Mac", "Off until checked")
-        case .unsupported?: return ("This Mac has no verified way to do this", "Not on this Mac")
+        case .writeDisabled?: return ("Off until it has passed its check on this Mac", "Off until checked")
+        case .unsupported?: return ("This Mac doesn't have what this needs; Hardware & Safety says what's missing", "Not on this Mac")
         case let s?: return (feature(id)?.detail ?? s.displayTitle, s.displayTitle)
         case nil: return ("Not available", "Unavailable")
         }
@@ -1467,14 +1470,8 @@ final class AppModel {
     }
     var topUpBlocker: (full: String, short: String)? {
         if readingLost { return Self.readingLostReason }
-        if !canUse(.topUp) {
-            // UX r1 M7: the reason follows the feature's state; "no verified way" only where that's true.
-            switch feature(.topUp)?.state {
-            case .needsHelper?: return unavailableReason(.topUp)
-            case .writeDisabled?: return ("Off until lifting the limit has been checked on this Mac", "Off until checked")
-            default: return ("Plateau has no verified way to pause charging here, so there's nothing to lift", stateTitle(.topUp) ?? "Unavailable")
-            }
-        }
+        // UX r1 M7: the reason follows the feature's state and says which check it waits for.
+        if !canUse(.topUp) { return unavailableReason(.topUp) }
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
         if !controller.topUpActive, let why = helperBusy { return why }

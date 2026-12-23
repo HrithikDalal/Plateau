@@ -21,7 +21,7 @@ struct QuickActionsTests {
         let items = model.quickItems
         #expect(items.map(\.action) == [.discharge, .topUp, .calibrate])
         #expect(items.allSatisfy { $0.disabledReason != nil })
-        #expect(items[0].disabledReason == "Off until the charger control has been checked on this Mac")
+        #expect(items[0].disabledReason == "Waiting for the charger switch check on this Mac")
         model.run(.discharge)
         model.run(.topUp)
         #expect(model.controller.manualDischargeTarget == nil && !model.controller.topUpActive)
@@ -46,7 +46,7 @@ struct QuickActionsTests {
         model.confirmLink = { _ in true }
         model.handle(url: try #require(URL(string: "plateau://discharge/60")))
         #expect(model.controller.manualDischargeTarget == nil)
-        #expect(model.lastActionMessage == "Discharge didn't start: off until the charger control has been checked on this Mac.")
+        #expect(model.lastActionMessage == "Discharge didn't start: waiting for the charger switch check on this Mac.")
         model.handle(url: try #require(URL(string: "plateau://topup")))
         #expect(!model.controller.topUpActive)
         #expect(model.lastActionMessage?.hasPrefix("Top up didn't start: ") == true)
@@ -121,17 +121,17 @@ struct QuickActionsTests {
     /// gets the same refusal; none starts anything.
     @Test func everyWayInPassesTheSameCheck() throws {
         let (mac, model) = start(policy: WritePolicy())
-        let why = "Off until the charger control has been checked on this Mac"
+        let why = "Waiting for the charger switch check on this Mac"
         #expect(model.dischargeRefusal(to: 60) == why)
         #expect(model.startDischarge(to: 60) == why, "Charge Control's button")
         #expect(model.tap(.discharge) != .ran, "the popover tile")
         model.run(.discharge)                                  // the right-click menu
         model.confirmLink = { _ in true }
         model.handle(url: try #require(URL(string: "plateau://discharge/60")))
-        #expect(model.lastActionMessage == "Discharge didn't start: off until the charger control has been checked on this Mac.")
-        #expect(model.perform(.dischargeTo(60)) == "Skipped: off until the charger control has been checked on this Mac.")
+        #expect(model.lastActionMessage == "Discharge didn't start: waiting for the charger switch check on this Mac.")
+        #expect(model.perform(.dischargeTo(60)) == "Skipped: waiting for the charger switch check on this Mac.")
         #expect(model.perform(.topUp).hasPrefix("Skipped: "), "a scheduled Top up this Mac can't do is a skip, not a run")
-        #expect(model.scheduleHint(for: .dischargeTo(60)) == "As things stand this would be skipped: off until the charger control has been checked on this Mac.")
+        #expect(model.scheduleHint(for: .dischargeTo(60)) == "As things stand this would be skipped: waiting for the charger switch check on this Mac.")
         mac.run(5, model: model)
         #expect(model.controller.manualDischargeTarget == nil && !model.controller.topUpActive && !mac.chargerOff)
     }

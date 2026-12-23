@@ -26,6 +26,9 @@ struct HelperSetupControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(statusLine, systemImage: "lock.shield").font(TypeScale.body)
+            if let explainer {
+                Text(explainer).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             if state != .unused {
                 if let running {
                     working(running)
@@ -66,23 +69,35 @@ struct HelperSetupControls: View {
     private var statusLine: String {
         switch state {
         case .unused: return "Not used by the simulator"
-        case .notInstalled: return "Not installed. All hardware writes are off."
+        case .notInstalled: return "Not installed"
         case .running: return "Installed and running"
         case .differentCode: return "Installed, from a different version of Plateau"
         case .stopped: return "Installed, but stopped"
         }
     }
 
+    /// What installing gives and what follows, where the person decides (UX audit #12).
+    private var explainer: String? {
+        switch state {
+        case .notInstalled: return Self.whatItDoes
+        case .stopped: return "While it's stopped, Plateau only reads the battery. Start it to switch its features back on."
+        case .differentCode: return "Update it so it matches this copy of Plateau. Its features stay off until it does."
+        case .running, .unused: return nil
+        }
+    }
+
+    static let whatItDoes = "Plateau's helper lets Plateau change things on this Mac: macOS's Charge Limit, Top up, Discharge, Calibration, Heat protection and Energy Mode. Installing it asks for your password once. Then Plateau checks each feature on this Mac by itself and switches on the ones that pass."
+
     @ViewBuilder private var buttons: some View {
         HStack(spacing: Space.s) {
             switch state {
             case .notInstalled:
-                Button("Install helper") { perform(.install) }.plateauButton(.primary).disabled(blocker != nil)
+                Button("Install helper…") { perform(.install) }.plateauButton(.primary).disabled(blocker != nil)
             case .differentCode:
-                Button("Update helper") { perform(.update) }.plateauButton(.primary).disabled(blocker != nil)
+                Button("Update helper…") { perform(.update) }.plateauButton(.primary).disabled(blocker != nil)
                 removeButton
             case .stopped:
-                Button("Start helper") { perform(.start) }.plateauButton(.primary).disabled(startBlocker != nil)
+                Button("Start helper…") { perform(.start) }.plateauButton(.primary).disabled(startBlocker != nil)
                 removeButton
             case .running:
                 removeButton

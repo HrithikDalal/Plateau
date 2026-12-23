@@ -51,6 +51,13 @@ extension AppModel {
                               filesInstalled: helperFilesInstalled())
     }
 
+    /// The helper as a screen shows it. The renderer's normal-mode preview has no helper: not installed,
+    /// unless it pretends one (a setup status to show).
+    func helperSetupShown(asNormal: Bool) -> HelperSetupState {
+        if asNormal && helperSetup == .unused { return helperShownConnected ? .running : .notInstalled }
+        return helperSetup
+    }
+
     /// Why installing, updating or removing can't start now, or nil.
     var helperActionBlocker: String? { helperActionBlocker(for: .install) }
 

@@ -1,7 +1,8 @@
 import Foundation
 
 /// Hardware & Safety's list, grouped by what a feature's state means here, so each meaning (and a
-/// reason or key line every row in a group shares) is said once, above the group, not on every row.
+/// reason every row in a group shares) is said once, above the group, not on every row. Key names and
+/// commands aren't here: the page keeps them under Technical details (UX audit #5).
 struct FeatureGroup: Equatable, Identifiable {
     struct Row: Equatable, Identifiable {
         var id: String { name }
@@ -9,43 +10,37 @@ struct FeatureGroup: Equatable, Identifiable {
         var name: String
         /// Its name on screen.
         var title: String
-        /// A badge for a row whose state differs from the group's plain one ("Approximate"); nil otherwise.
+        /// A badge for a row whose state differs from the group's ("Approximate", "Waiting for charger
+        /// check"); nil when the group's badge already says it.
         var badge: String?
         var badgeState: FeatureState?
         /// Its own explanation; nil when the group's caption already says it.
         var detail: String?
-        /// Its own key or mechanism line; nil when the group states it once.
-        var technical: String?
     }
 
     var id: String { title }
     var title: String
     /// Drives the group's badge colour, symbol and solid or dashed edge.
     var state: FeatureState
-    /// The badge words (the group's title is a heading; the badge is the state the rows share).
-    var badge: String
+    /// The badge every row shares, said once; nil when the rows differ and each shows its own.
+    var badge: String?
     var simulated: Bool = false
     var caption: String
-    /// A technical line every row shares, shown once.
-    var sharedTechnical: String?
     var rows: [Row]
 }
 
 enum FeatureGrouping {
-    /// The order groups appear in: what works first, then what could work with a step from you, then
-    /// what can't, then what isn't built.
+    /// The order groups appear in: what works first, then what switches on once set up, then what this
+    /// Mac can't do, then what isn't built.
     private enum Kind: Int, CaseIterable {
-        case simulated, works, offUntilChecked, needsHelper, noVerifiedWay, notPossible, notImplemented
+        case simulated, works, waiting, notPossible, notImplemented
     }
 
     private static func kind(_ f: FeatureStatus, simulated: Bool) -> Kind {
         switch f.state {
         case .works, .approximate, .byMacOS: return simulated ? .simulated : .works
-        case .writeDisabled: return .offUntilChecked
-        case .needsHelper: return .needsHelper
-        // A feature with words of its own ("Not possible", "Not needed here") isn't "no verified way":
-        // nothing better could be found for it.
-        case .unsupported: return f.label == nil ? .noVerifiedWay : .notPossible
+        case .writeDisabled, .needsHelper: return .waiting
+        case .unsupported: return .notPossible
         case .notImplemented: return .notImplemented
         }
     }
@@ -56,23 +51,26 @@ enum FeatureGrouping {
             return ("Simulated", .works, "Simulated",
                     "These run against a pretend battery, so they say nothing about this Mac. Open Plateau normally to see its real status.")
         case .works:
-            return ("Works here", .works, "Works",
-                    "Does its job on this Mac. Approximate means an estimate from what the Mac reports; Held by macOS means macOS's own setting does it.")
-        case .offUntilChecked:
-            return ("Off until checked", .writeDisabled, FeatureState.writeDisabled.displayTitle,
-                    "Might work here, but stays off until it has passed a check on this Mac and been allowed.")
-        case .needsHelper:
-            return ("Needs the helper", .needsHelper, FeatureState.needsHelper.displayTitle,
-                    "Needs Plateau's helper, then a passing check on this Mac before it's allowed. The safety guide, below, has the steps.")
-        case .noVerifiedWay:
-            return ("No verified way here", .unsupported, FeatureState.unsupported.displayTitle,
-                    "Plateau has no documented, checked way to do this on this Mac, though other software may still manage it.")
+            return ("Works here", .works, "Works", "Does its job on this Mac now.")
+        case .waiting:
+            return ("Waiting for setup", .writeDisabled, FeatureState.writeDisabled.displayTitle,
+                    "Each switches on by itself once its check has passed on this Mac. Its label says what it's waiting for; Setting up on this Mac, above, has the details.")
         case .notPossible:
-            return ("Not possible or not needed", .unsupported, "Not possible",
-                    "Either nothing can do it on this Mac, or something else already covers it. Each row says which.")
+            return ("Not possible here", .unsupported, FeatureState.unsupported.displayTitle,
+                    "This Mac doesn't have what these need. Each row says what's missing.")
         case .notImplemented:
             return ("Not implemented", .notImplemented, FeatureState.notImplemented.displayTitle,
                     "Plateau doesn't do this.")
+        }
+    }
+
+    /// The waiting group's caption when every row waits for the same thing.
+    private static func waitingCaption(_ badge: String) -> String? {
+        switch badge {
+        case FeatureState.needsHelper.displayTitle:
+            return "Needs Plateau's helper. Once it's installed, Plateau checks each of these on this Mac by itself and switches it on when its check passes."
+        default:
+            return nil
         }
     }
 
@@ -82,27 +80,212 @@ enum FeatureGrouping {
         return Kind.allCases.compactMap { k -> FeatureGroup? in
             guard let members = byKind[k], !members.isEmpty else { return nil }
             let h = heading(k)
+            // The waiting group's rows wait for different things: a badge is said once only when they all
+            // share it ("Needs helper"), otherwise each row shows its own.
+            let titles = Set(members.map(\.title))
+            let groupBadge: String? = k == .waiting ? (titles.count == 1 ? members[0].title : nil) : h.badge
+            let groupState = k == .waiting && titles.count == 1 ? members[0].state : h.state
+            let caption = k == .waiting ? (groupBadge.flatMap(waitingCaption) ?? h.caption) : h.caption
             // Said once when every row says the same; a single row keeps its own (there's nothing to share).
             let details = Set(members.map(\.detail))
             let shareDetail = members.count > 1 && details.count == 1
-            let techs = Set(members.map { $0.technical ?? "" })
-            let shareTech = members.count > 1 && techs.count == 1 && !(members[0].technical ?? "").isEmpty
             let rows = members.map { f -> FeatureGroup.Row in
                 // A badge only where the row's words differ from the group's.
-                let badge: String? = {
-                    if k == .simulated { return nil }
-                    return f.title == h.badge ? nil : f.title
-                }()
+                let badge: String? = k == .simulated || f.title == groupBadge ? nil : f.title
                 return FeatureGroup.Row(name: f.name, title: names[f.name] ?? f.name,
                                         badge: badge, badgeState: badge == nil ? nil : f.state,
                                         // The simulator's rows describe a pretend battery: their real-Mac
                                         // explanations would mislead.
-                                        detail: k == .simulated || shareDetail ? nil : f.detail,
-                                        technical: k == .simulated || shareTech ? nil : f.technical)
+                                        detail: k == .simulated || shareDetail ? nil : f.detail)
             }
-            return FeatureGroup(title: h.title, state: h.state, badge: h.badge, simulated: k == .simulated,
-                                caption: shareDetail ? members[0].detail : h.caption,
-                                sharedTechnical: shareTech ? members[0].technical : nil, rows: rows)
+            return FeatureGroup(title: h.title, state: groupState, badge: groupBadge, simulated: k == .simulated,
+                                caption: shareDetail ? members[0].detail : caption, rows: rows)
         }
+    }
+}
+
+/// What a feature that a setup check switches on is waiting for, from the helper's setup status.
+/// Core's matrix knows only the helper and its policy; this says which check, and how it went, so a
+/// badge, a tile and a refusal can say what will switch the feature on (UX audit #1, #6).
+enum FeatureWait: Equatable {
+    /// Plateau's helper isn't installed or isn't answering.
+    case helper
+    /// The helper has no setup checks, or wasn't given this one at install.
+    case updateHelper
+    /// macOS's Charge Limit is off in System Settings: nothing holds a limit and there's nothing to check.
+    case chargeLimitOff
+    /// Its check hasn't passed on this Mac yet; Plateau runs it by itself.
+    case check(SetupFeature)
+    case checking(SetupFeature)
+    case failed(SetupFeature)
+    /// The person switched it off on Hardware & Safety.
+    case switchedOff(SetupFeature)
+
+    /// nil for a feature that works, or that no check can switch on.
+    static func of(_ f: FeatureStatus, setup: SetupStatus?, policy: WritePolicy, macOSLimitOff: Bool,
+                   stamp: String) -> FeatureWait? {
+        guard let check = f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
+        // The limit's features wait for System Settings first: until Charge Limit is on, macOS holds no
+        // limit, and the check has nothing to change. Not once the check has passed: Plateau then sets one.
+        if check == .macOSChargeLimit, macOSLimitOff, !policy.macOSChargeLimit { return .chargeLimitOff }
+        if f.state == .needsHelper { return .helper }
+        // No status yet (just connected): its check is what it waits for.
+        guard let setup else { return .check(check) }
+        guard let s = setup.state(check), s.consented else { return .updateHelper }
+        if setup.running?.feature == check { return .checking(check) }
+        guard let r = s.record else { return .check(check) }
+        if r.switchedOffByYou { return .switchedOff(check) }
+        if r.result == .failed { return .failed(check) }
+        return .check(check)
+    }
+
+    /// For a badge or a tile.
+    func short(_ id: FeatureID) -> String {
+        switch self {
+        case .helper: return "Needs helper"
+        case .updateHelper: return "Update helper"
+        case .chargeLimitOff: return id == .topUp ? "No limit to lift" : "Turn on Charge Limit"
+        case .check(let f): return "Waiting for \(f.badgeName) check"
+        case .checking: return "Checking"
+        case .failed: return "Didn't pass"
+        case .switchedOff: return "Switched off"
+        }
+    }
+
+    /// One sentence, without its full stop (callers add it, or join it into a longer one).
+    func full(_ id: FeatureID) -> String {
+        switch self {
+        case .helper: return "Needs Plateau's helper, which isn't installed or isn't answering"
+        case .updateHelper: return "Plateau's helper needs updating before it can check this on this Mac"
+        case .chargeLimitOff:
+            return id == .topUp ? "macOS's Charge Limit is off, so the Mac already charges to 100%"
+                : "macOS's Charge Limit is off. Turn it on in System Settings → Battery"
+        case .check(let f): return "Waiting for the \(f.checkName) check on this Mac"
+        case .checking(let f): return "Plateau is checking the \(f.checkName) on this Mac now"
+        case .failed(let f): return "The \(f.checkName) check didn't pass on this Mac"
+        case .switchedOff(let f): return "You switched off the \(f.checkName) on Hardware & Safety"
+        }
+    }
+
+    /// The setup check its badge leads to on Hardware & Safety; nil for the Helper section.
+    var setupRow: SetupFeature? {
+        switch self {
+        case .helper, .updateHelper: return nil
+        case .chargeLimitOff: return .macOSChargeLimit
+        case .check(let f), .checking(let f), .failed(let f), .switchedOff(let f): return f
+        }
+    }
+}
+
+extension SetupFeature {
+    /// The check's name in a badge: "Waiting for charger check".
+    var badgeName: String {
+        switch self {
+        case .adapterControl: return "charger"
+        case .macOSChargeLimit: return "limit"
+        case .powerMode: return "Energy Mode"
+        case .powerMetrics: return "power"
+        }
+    }
+
+    /// The check's name in a sentence: "the charger switch check".
+    var checkName: String {
+        switch self {
+        case .adapterControl: return "charger switch"
+        case .macOSChargeLimit: return "macOS Charge Limit"
+        case .powerMode: return "Energy Mode"
+        case .powerMetrics: return "power sample"
+        }
+    }
+}
+
+extension AppModel {
+    /// macOS reports no Charge Limit set, read on the charger: its silence on battery doesn't count (the
+    /// tracker keeps the last report through it), nor does a limit not read yet. The renderer's preview
+    /// with no pretend limit is that Mac.
+    var macOSLimitOff: Bool {
+        if previewProbe != nil { return previewMacOSLimit == nil && !previewMacOSLimitWritable }
+        return !simulation && systemLimit?.reading == SystemChargeLimit.Reading.none
+    }
+
+    /// Plateau's limit control does something: Plateau sets macOS's Charge Limit, or the simulator holds
+    /// its pretend battery. Anywhere else nothing would hold the value, so the control is read-only.
+    var limitControlEditable: Bool { canSetMacOSLimit || !realCapabilities }
+
+    /// macOS's Charge Limit is off and Plateau can't set one: nothing stops the charge at a limit on this
+    /// Mac until it's turned on in System Settings (UX audit #2).
+    var nothingHoldsALimit: Bool { realCapabilities && macOSLimitOff && !canSetMacOSLimit }
+
+    /// The helper as the screens count it. The renderer's preview has none, unless it pretends one: a
+    /// settable limit, or a setup status to show.
+    var helperShownConnected: Bool {
+        if previewProbe != nil { return previewMacOSLimitWritable || setup != nil }
+        return helper == .connected
+    }
+
+    /// What `id` is waiting for, or nil.
+    func featureWait(_ id: FeatureID) -> FeatureWait? {
+        guard let f = feature(id) else { return nil }
+        return FeatureWait.of(f, setup: setup, policy: policy, macOSLimitOff: macOSLimitOff, stamp: Self.machineStamp)
+    }
+
+    /// The matrix's rows with what each one waits for in its badge, and the Charge limit's words for the
+    /// state it's in. Not in the simulator, where everything works.
+    func withSetupWords(_ list: [FeatureStatus]) -> [FeatureStatus] {
+        guard realCapabilities else { return list }
+        return list.map { f in
+            // The preview's pretend helper: what needs a helper then waits for its check.
+            let state: FeatureState = f.state == .needsHelper && f.id.setupCheck != nil && helperShownConnected ? .writeDisabled : f.state
+            let shown = FeatureStatus(id: f.id, state: state, detail: f.detail, technical: f.technical, label: f.label, hidden: f.hidden)
+            if f.id == .chargeLimit, f.state == .byMacOS,
+               case .failed? = FeatureWait.of(FeatureStatus(id: .chargeLimit, state: .writeDisabled, detail: ""), setup: setup,
+                                              policy: policy, macOSLimitOff: false, stamp: Self.machineStamp) {
+                return FeatureStatus(id: f.id, state: f.state,
+                                     detail: f.detail.replacingOccurrences(of: Self.canChangeOnceChecked, with: Self.checkDidntPass),
+                                     technical: f.technical, label: f.label, hidden: f.hidden)
+            }
+            guard let wait = FeatureWait.of(shown, setup: setup, policy: policy, macOSLimitOff: macOSLimitOff, stamp: Self.machineStamp)
+            else { return shown }
+            var detail = f.detail
+            if wait == .chargeLimitOff {
+                detail = f.id == .topUp
+                    ? "Lifts macOS's Charge Limit to 100% once. While Charge Limit is off in System Settings → Battery, the Mac already charges to 100%."
+                    : Self.turnOnChargeLimit
+            }
+            return FeatureStatus(id: f.id, state: state, detail: detail, technical: f.technical,
+                                 label: wait.short(f.id), hidden: f.hidden)
+        }
+    }
+
+    static let canChangeOnceChecked = "Plateau can change it from here once its helper has checked it on this Mac."
+    static let checkDidntPass = "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery."
+    /// What changing macOS's limit from Plateau waits for, for the Charge limit row while macOS holds it.
+    var limitChangeHint: String {
+        switch featureWait(.topUp) {
+        case .failed?: return "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery."
+        case .helper?: return "Plateau can change it from here once its helper is installed and has checked it."
+        default: return "Plateau can change it from here once its check has passed; until then, change it in System Settings → Battery."
+        }
+    }
+
+    /// The popover's shorter form of `turnOnChargeLimit`.
+    static let turnOnChargeLimitShort = "Turn on Charge Limit in System Settings → Battery, at 90% or lower, so a limit holds and Plateau's helper can check it."
+    /// The instruction for a Mac where macOS's Charge Limit is off: the only way a limit holds here.
+    static let turnOnChargeLimit = "macOS's Charge Limit is off, so nothing stops the charge at a limit. Turn it on in System Settings → Battery, at 90% or lower, so Plateau's helper can check it and then change it from here."
+}
+
+/// Where a click on a feature's badge or greyed tile lands on Hardware & Safety (UX audit #4): the Helper
+/// section when the helper is what's missing, the check's setup row when that check is, else the
+/// feature's own row.
+enum HardwareTarget: Equatable {
+    case helper
+    case setup(SetupFeature)
+    case feature(String)
+}
+
+extension AppModel {
+    func hardwareTarget(for feature: String) -> HardwareTarget {
+        guard let id = FeatureID(rawValue: feature), let wait = featureWait(id) else { return .feature(feature) }
+        return wait.setupRow.map { .setup($0) } ?? .helper
     }
 }

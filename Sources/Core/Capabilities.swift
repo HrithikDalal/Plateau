@@ -65,7 +65,7 @@ extension FeatureState {
     public var displayTitle: String {
         switch self {
         case .writeDisabled: return "Off until checked"
-        case .unsupported: return "No verified way here"
+        case .unsupported: return "Not on this Mac"
         default: return rawValue
         }
     }
@@ -89,6 +89,26 @@ public enum FeatureID: String, CaseIterable, Sendable {
     case powerBreakdown = "Per-component power breakdown (SoC/display/USB)"
     case appEnergy = "Apps using significant energy"
     case shortcuts = "Shortcuts actions"
+}
+
+extension FeatureID {
+    /// The setup check whose pass switches this feature on (docs/SAFETY.md §2a); nil for a feature that
+    /// needs none. Badges name it ("Waiting for charger check") and each setup row lists what it turns on.
+    public var setupCheck: SetupFeature? {
+        switch self {
+        case .chargeLimit, .topUp: return .macOSChargeLimit
+        case .heatProtection, .discharge, .calibration: return .adapterControl
+        case .lowPowerMode, .highPowerRules: return .powerMode
+        case .powerBreakdown: return .powerMetrics
+        case .batteryMonitoring, .batteryTemperature, .schedule, .powerFlow, .hardwarePercentage, .appEnergy, .shortcuts:
+            return nil
+        }
+    }
+}
+
+extension SetupFeature {
+    /// The features a pass of this check switches on, in the matrix's order.
+    public var turnsOn: [FeatureID] { FeatureID.allCases.filter { $0.setupCheck == self } }
 }
 
 public struct FeatureStatus: Identifiable, Sendable {
@@ -119,25 +139,16 @@ public enum FeatureMatrix {
         let adapter = probe.adapterControl != nil
         let temp = !probe.temperatureKeys.isEmpty
 
+        /// A feature a setup check switches on: waits for the helper, then for the check's pass.
+        func gate(_ allowed: Bool) -> FeatureState { !helperConnected ? .needsHelper : allowed ? .works : .writeDisabled }
         /// `present`: key found. `allowed`: policy enables the write.
         func control(_ id: FeatureID, present: Bool, allowed: Bool, missing: String, missingTechnical: String? = nil,
                      detail: String, technical: String? = nil) -> FeatureStatus {
             if !present { return FeatureStatus(id: id, state: .unsupported, detail: missing, technical: missingTechnical) }
-            // Without the helper its policy is unknown, and installing it is the first step.
-            if !helperConnected {
-                return FeatureStatus(id: id, state: .needsHelper,
-                                     detail: allowed ? "Allowed, but Plateau's helper isn't running."
-                                         : "This Mac has the switch. It needs Plateau's helper, and then a passing check on this Mac before it's allowed (the safety guide, below, has the steps).",
-                                     technical: technical)
-            }
-            if !allowed {
-                return FeatureStatus(id: id, state: .writeDisabled,
-                                     detail: "This Mac has the switch. It stays off until it's allowed in the helper's root-owned policy, which needs a passing check on this Mac first (the safety guide, below, has the steps).",
-                                     technical: technical.map { "\($0). Writing it is off in the root-owned policy." } ?? "Writing it is off in the root-owned policy.")
-            }
-            return FeatureStatus(id: id, state: .works, detail: detail, technical: technical)
+            // The row says what the feature does; its badge says what it waits for: the helper (installing
+            // it is the first step, and without it the policy is unknown), then its check on this Mac.
+            return FeatureStatus(id: id, state: gate(allowed), detail: detail, technical: technical)
         }
-        let noPause = "This Mac has no documented way for Plateau to pause charging. Other battery apps may use an undocumented method Plateau hasn't verified. Use macOS's own Charge Limit in System Settings → Battery."
         let noPauseKey = "No documented key to pause charging on this firmware."
         var list: [FeatureStatus] = []
 
@@ -147,24 +158,21 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .batteryTemperature, state: temp ? .works : .unsupported,
                                   detail: temp ? "Read from the battery's own temperature sensors." : "No battery temperature sensor found on this Mac.",
                                   technical: temp ? "Read-only SMC keys \(probe.temperatureKeys.joined(separator: ", "))" : "No TB*T key; IOKit doesn't report it on this macOS"))
-        if policy.macOSChargeLimit {
-            list.append(FeatureStatus(id: .chargeLimit, state: helperConnected ? .works : .needsHelper,
-                                      detail: helperConnected
-                                        ? "Sets macOS's own Charge Limit (80% to 100%) through the helper. macOS enforces it, also when Plateau is closed."
-                                        : "Enabled in policy (sets macOS's own Charge Limit); the root helper is not running."))
-        } else if let macOSLimit {
+        // There's no pause key here: the limit is macOS's own Charge Limit, which Plateau sets through the
+        // helper once the macOS Charge Limit check has passed. Until then macOS holds whatever it has.
+        let limitTechnical = "macOS's Charge Limit preferences, set by the helper; read with pmset -g battlimit"
+        if let macOSLimit, !policy.macOSChargeLimit {
             list.append(FeatureStatus(id: .chargeLimit, state: .byMacOS,
-                                      detail: "macOS's own Charge Limit is holding \(macOSLimit)%. macOS enforces it, not Plateau, so it doesn't depend on Plateau running. System Settings → Battery offers 80% to 100%. Plateau reads it; it has no verified way to set it yet."))
+                                      detail: "macOS's own Charge Limit is holding \(macOSLimit)%, also when Plateau is closed. System Settings → Battery offers 80% to 100%. Plateau can change it from here once its helper has checked it on this Mac.",
+                                      technical: limitTechnical))
         } else {
-            list.append(FeatureStatus(id: .chargeLimit, state: .unsupported, detail: noPause, technical: noPauseKey))
+            list.append(FeatureStatus(id: .chargeLimit, state: gate(policy.macOSChargeLimit),
+                                      detail: "Sets macOS's own Charge Limit (80% to 100%). macOS keeps it, also when Plateau is closed.",
+                                      technical: limitTechnical))
         }
-        if policy.macOSChargeLimit {
-            list.append(FeatureStatus(id: .topUp, state: helperConnected ? .works : .needsHelper,
-                                      detail: "Lifts macOS's Charge Limit to 100% until you unplug or end it, then puts your limit back."))
-        } else {
-            list.append(FeatureStatus(id: .topUp, state: .unsupported,
-                                      detail: "Needs a way to pause charging, so there's no Plateau limit to lift.", technical: noPauseKey))
-        }
+        list.append(FeatureStatus(id: .topUp, state: gate(policy.macOSChargeLimit),
+                                  detail: "Lifts macOS's Charge Limit to 100% once, until you unplug or stop it, then puts your limit back.",
+                                  technical: limitTechnical))
         if !adapter {
             list.append(FeatureStatus(id: .heatProtection, state: .unsupported,
                                       detail: temp ? "The temperature is readable, but stopping the charge needs a way to pause charging or switch the charger off." : "Needs a temperature sensor and a way to pause charging.",
@@ -188,12 +196,10 @@ public enum FeatureMatrix {
                             detail: policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
                                 : calibrationSteps + " The charge steps need macOS to charge to 100%: turn off macOS's own Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
-        list.append(FeatureStatus(id: .lowPowerMode,
-                                  state: !helperConnected ? .needsHelper : (policy.powerMode ? .works : .writeDisabled),
-                                  detail: "Low Power Mode is Energy Mode's Low Power setting, so Plateau switches it once the Energy Mode check has passed. The current state always shows.",
+        list.append(FeatureStatus(id: .lowPowerMode, state: gate(policy.powerMode),
+                                  detail: "Switches Low Power Mode, which is Energy Mode's Low Power setting. The current state always shows.",
                                   technical: "pmset -b or -c powermode 1 (on) or 0 (off), one power source, run by the helper"))
-        list.append(FeatureStatus(id: .highPowerRules,
-                                  state: !helperConnected ? .needsHelper : (policy.powerMode ? .works : .writeDisabled),
+        list.append(FeatureStatus(id: .highPowerRules, state: gate(policy.powerMode),
                                   detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
                                   technical: "pmset -c powermode 0 or 2 (the charger only), run by the helper"))
         list.append(FeatureStatus(id: .schedule, state: .works,
@@ -207,10 +213,10 @@ public enum FeatureMatrix {
                                   technical: "Raw remaining ÷ raw full capacity"))
         list.append(FeatureStatus(id: .powerBreakdown,
                                   state: !helperConnected ? .needsHelper : (policy.powerMetrics ? .approximate : .writeDisabled),
-                                  detail: "CPU, GPU and Neural Engine power, sampled by the helper about every 10 seconds while Overview shows it. Off until one supervised run has checked powermetrics' output on this Mac. Display and USB aren't covered.",
+                                  detail: "CPU, GPU and Neural Engine power, sampled by the helper about every 10 seconds while Overview shows it. Display and USB aren't covered.",
                                   technical: "/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist, run by the helper (read-only)"))
         list.append(FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "macOS has no public way to read each app's energy use."))
-        list.append(FeatureStatus(id: .shortcuts, state: .approximate,
+        list.append(FeatureStatus(id: .shortcuts, state: .works,
                                   detail: "No Shortcuts actions of its own (they need full Xcode). Shortcuts can open plateau:// links instead.",
                                   technical: "No App Intents; Open URL"))
         return list

@@ -902,7 +902,7 @@ struct AppHelperWiringTests {
         let mac = FakeMac(policy: .disabled)
         let model = start(mac)
         // Architect #9: the command itself refuses, so nothing is even asked of the helper.
-        #expect(model.startDischarge(to: 77) == "Off until the charger control has been checked on this Mac")
+        #expect(model.startDischarge(to: 77) == "Waiting for the charger switch check on this Mac")
         mac.run(30, model: model)
         #expect(mac.smc.writes.isEmpty)
         #expect(!model.chargerHeldOff && !model.isEnforced)

@@ -14,13 +14,15 @@ struct ChargeControlPage: View {
             PageSection(title: "Limit") {
                 SettingRow(title: "Charge limit",
                            detail: model.canSetMacOSLimit
-                               ? "Plateau sets macOS's own Charge Limit, which macOS enforces even when Plateau is closed. macOS accepts 80% to 100%."
+                               ? "Plateau sets macOS's own Charge Limit, from 80% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it."
                                : model.limitHeldByMacOS
-                               ? "macOS's own Charge Limit is holding \(model.limitInForce)%, and Plateau plans around it. macOS offers 80% to 100% in System Settings → Battery. Plateau has no verified way to set it yet."
-                               : model.canUse(.chargeLimit)
+                               ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint
+                               : model.nothingHoldsALimit
+                               ? AppModel.turnOnChargeLimit
+                               : !model.realCapabilities
                                ? "While plugged in, charging stops here and the Mac runs from the charger. Between 50% and 80% is gentlest on the battery."
-                               // Nothing holds a limit here: don't promise that charging stops.
-                               : "Where charging should stop. Nothing holds it on this Mac yet, so the battery charges past it; the label on this row says what's missing. Between 50% and 80% is gentlest on the battery.",
+                               // macOS's limit not read yet: don't promise that charging stops.
+                               : "macOS's own Charge Limit sets where charging stops on this Mac. Plateau hasn't read it yet; it reads it again with the charger connected.",
                            feature: f(.chargeLimit), disableWhenUnavailable: false) {
                     if model.canSetMacOSLimit {
                         HStack(spacing: Space.s) {
@@ -35,11 +37,15 @@ struct ChargeControlPage: View {
                                 .labelsHidden().frame(width: 130)
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
-                    } else if model.limitHeldByMacOS {
+                    } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
+                        // Read-only: set in System Settings, where macOS's Charge Limit lives (UX audit #2).
                         HStack(spacing: Space.s) {
-                            Text("\(model.limitInForce)%").font(TypeScale.smallValue)
+                            Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                             Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                         }
+                    } else if !model.limitControlEditable {
+                        // Nothing Plateau may change holds a limit yet: the value, no control that does nothing.
+                        Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
                     } else {
                         HStack(spacing: Space.s) {
                             Slider(value: Binding(get: { Double(model.settings.chargeLimit) }, set: { model.setLimit(Int($0.rounded())) }),
@@ -86,8 +92,8 @@ struct ChargeControlPage: View {
                     }
                 }
                 Hairline()
-                SettingRow(title: "Top up", detail: model.canSetMacOSLimit
-                           ? "Charge to 100% once, before a trip for example. Ends when you unplug. Plateau lifts macOS's Charge Limit to 100% for it and puts yours back after; not yet tried on this Mac."
+                SettingRow(title: "Top up", detail: model.realCapabilities
+                           ? "Charge to 100% once, before a trip for example. Plateau lifts macOS's Charge Limit to 100% and puts your limit back when you unplug or stop it."
                            : "Charge to 100% once, before a trip for example. Ends when you unplug.", feature: f(.topUp)) {
                     let why = model.controller.topUpActive ? nil : model.topUpBlocker
                     HStack(spacing: Space.s) {

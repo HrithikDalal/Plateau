@@ -59,10 +59,10 @@ struct SetupScreenTests {
     }
 
     @Test func titlesAndNotices() {
-        #expect(SetupRow.title(.adapterControl) == "Charger control")
-        #expect(SetupNotices.passed(.adapterControl) == "Charger control is on: it passed its check on this Mac")
-        #expect(SetupNotices.failed(.adapterControl) == "Charger control didn't pass its check: see Hardware & Safety")
-        #expect(SetupBanner.text(.adapterControl) == "Checking charger control on this Mac")
+        #expect(SetupRow.title(.adapterControl) == "Charger switch")
+        #expect(SetupNotices.passed(.adapterControl) == "Charger switch passed its check on this Mac. On now: Discharge, Calibration and Heat protection.")
+        #expect(SetupNotices.failed(.adapterControl) == "Charger switch didn't pass its check on this Mac: see Hardware & Safety")
+        #expect(SetupBanner.text(.adapterControl) == "Checking charger switch on this Mac")
     }
 
     @Test func aNewResultIsNewsAnOldOneIsnt() {

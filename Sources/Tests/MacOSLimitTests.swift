@@ -1503,10 +1503,10 @@ struct MacOSLimitOnBatteryTests {
         model.start()
         model.settings.chargeLimit = 80
         mac.run(10, model: model)
-        #expect(model.notices.contains { $0.contains("wants to pause charging") }, "on the charger it's worth saying")
+        #expect(model.notices.contains { $0.contains("Nothing pauses charging at 80%") }, "on the charger it's worth saying")
         mac.cablePluggedIn = false
         mac.run(10, model: model)
-        #expect(!model.notices.contains { $0.contains("wants to pause charging") }, "on battery nothing charges")
+        #expect(!model.notices.contains { $0.contains("Nothing pauses charging") }, "on battery nothing charges")
     }
 
     @Test func startedOnBatteryItSaysWhyTheLimitIsntKnownYet() {

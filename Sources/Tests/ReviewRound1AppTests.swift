@@ -15,10 +15,11 @@ struct ReviewRound1AppTests {
         return (mac, model)
     }
 
-    @Test func topUpWithNoWayToPauseSaysSo() {
+    /// UX audit #1: Top up works through macOS's limit, so it waits for that check, and says so.
+    @Test func topUpSaysWhichCheckItWaitsFor() {
         let (_, model) = start(policy: WritePolicy(adapterControl: true))
-        #expect(model.feature(.topUp)?.state == .unsupported)
-        #expect(model.topUpBlocker?.full.hasPrefix("Plateau has no verified way to pause charging here") == true)
+        #expect(model.feature(.topUp)?.state == .writeDisabled)
+        #expect(model.topUpBlocker?.full.hasPrefix("Waiting for the macOS Charge Limit check") == true)
     }
 
     @Test func anAutomaticDischargeCanBeStoppedFromThePopover() {

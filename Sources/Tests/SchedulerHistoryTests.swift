@@ -112,7 +112,7 @@ struct FeatureMatrixTests {
         #expect(limit?.state == .byMacOS)
         #expect(limit?.detail.contains("80%") == true)
         #expect(state(m, "Heat protection") == .needsHelper, "the charger switch can stop the charge")
-        #expect(state(m, "Top Up") == .unsupported, "nothing Plateau may lift while setting the limit is off")
+        #expect(state(m, "Top Up") == .needsHelper, "it lifts macOS's limit once the helper has checked it (UX audit #1)")
     }
 
     @Test func settingMacOSsLimitMakesTopUpAndTheLimitWorkWithTheHelper() {
@@ -132,14 +132,14 @@ struct FeatureMatrixTests {
         let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
         func title(_ n: String) -> String? { m.first { $0.name == n }?.title }
         #expect(title("Charge limit") == "Held by macOS")
-        #expect(title("Top Up") == "No verified way here", "other unsupported rows keep the general words")
+        #expect(title("Top Up") == "Needs helper", "not \"no verified way\": the helper and its check switch it on")
     }
 
     @Test func defaultPolicyDisablesEveryWrite() {
         let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true)
         #expect(state(m, "Discharge / automatic discharge") == .writeDisabled, "key present is not enough")
         #expect(state(m, "Low Power Mode toggle") == .writeDisabled)
-        #expect(state(m, "Charge limit") == .unsupported, "no way to pause charging here, nor a macOS limit to set")
+        #expect(state(m, "Charge limit") == .writeDisabled, "macOS's limit, once its check has passed (UX audit #1)")
         #expect(state(m, "Battery monitoring") == .works)
         #expect(state(m, "Battery temperature") == .works)
     }
@@ -153,7 +153,7 @@ struct FeatureMatrixTests {
     @Test func missingKeysAreUnsupportedRegardlessOfPolicy() {
         let all = WritePolicy(adapterControl: true, powerMode: true)
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true, policy: all)
-        #expect(state(m, "Charge limit") == .unsupported)
+        #expect(state(m, "Charge limit") == .writeDisabled, "macOS's own limit needs no SMC key, only its check")
         #expect(state(m, "Heat protection") == .unsupported)
         #expect(state(m, "Apps using significant energy") == .notImplemented)
     }

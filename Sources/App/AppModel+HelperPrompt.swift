@@ -1,14 +1,15 @@
 import Foundation
 
-/// The words of the first-launch offer to install the helper, which the app calls the charge
-/// controller here. After the one password, the helper checks each feature and switches on the ones that pass.
+/// The words of the first-launch offer to install the helper. After the one password, the helper checks
+/// each feature and switches on the ones that pass (UX audit #12: say what it unlocks here, and that
+/// the checks then run by themselves).
 enum HelperPrompt {
-    static let title = "Set up the charge controller"
-    static let what = "Plateau can watch your battery on its own. To control charging it installs a small helper that runs as administrator; macOS asks for your password once."
-    static let afterwards = "Afterwards Plateau tests each feature on this Mac when it can (for example, it switches the charger off for a minute and back on) and turns on the ones that pass. You'll see each test as it runs, and you can stop it."
+    static let title = "Set up Plateau's helper"
+    static let what = "Plateau reads your battery on its own. Its helper lets it change things too: macOS's Charge Limit, Top up, Discharge, Calibration, Heat protection and Energy Mode. It runs as administrator, so macOS asks for your password once."
+    static let afterwards = "Then Plateau checks each feature on this Mac by itself and switches on the ones that pass. A check puts back what it changed (the charger off for up to 5 minutes, or macOS's limit raised for up to 15 minutes), and you can stop it."
     /// "No helper" is the menu-bar window footer's link, kept on one line.
-    static let later = "You can do this later in Hardware & Safety, under Helper, or by clicking \"No\u{00A0}helper\" at the bottom of the menu-bar window."
-    static let install = "Install helper"
+    static let later = "Not now? Install it later with Install helper… in the Monitoring only banner, or from \"No\u{00A0}helper\" at the bottom of the menu-bar window."
+    static let install = "Install helper…"
     static let skip = "Not now"
 }
 

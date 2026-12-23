@@ -57,7 +57,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .control: return "Where charging stops, and what happens around heat."
         case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
         case .schedule: return "What runs next, and actions at set times while the Mac is awake."
-        case .hardware: return "What this Mac allows, what's switched off, and why."
+        case .hardware: return "Plateau's helper, the checks it runs on this Mac, and what works here."
         case .settings: return "Opening at login, reading the battery, keeping the Mac awake, and Low Power and High Power Mode."
         case .menuBar: return "What the menu bar shows, and what the popover holds and in which order."
         case .notifications: return "Which events Plateau tells you about."
@@ -66,11 +66,13 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Sidebar groups: the structure tells you what kind of page it is.
+    /// Sidebar groups: the structure tells you what kind of page it is. Hardware & Safety, where the
+    /// helper is installed and its checks show, leads Plateau's own pages; the Simulator, a tool, ends
+    /// them (UX audit #15).
     static let groups: [(String, [DashboardPage])] = [
         ("Battery", [.overview, .history]),
         ("Charging", [.control, .calibration, .schedule]),
-        ("Plateau", [.settings, .menuBar, .notifications, .simulator, .shortcuts, .hardware]),
+        ("Plateau", [.hardware, .settings, .menuBar, .notifications, .shortcuts, .simulator]),
     ]
 }
 
@@ -132,6 +134,8 @@ final class DashboardNavigation {
     static let helperID = "section:helper"
     /// The scroll id of a feature's row on Hardware & Safety.
     static func rowID(_ feature: String) -> String { "feature:" + feature }
+    /// The scroll id of a check's row under "Setting up on this Mac", and its highlight.
+    static func setupID(_ check: SetupFeature) -> String { "setup:" + check.rawValue }
     /// The scroll id of a group on Hardware & Safety: its heading, where the reason its rows share is.
     static func groupID(_ group: String) -> String { "group:" + group }
 }
@@ -168,7 +172,8 @@ struct DashboardView: View {
                                 if banner { ModeBannerView(linksToHardware: page != .hardware) }
                                 // A present fault stays in view on every page (UI r5 M2).
                                 if unreadable {
-                                    WarningBox(lines: [AppModel.batteryUnreadableNotice, "Plateau keeps trying. If it lasts, restart the Mac."],
+                                    // One message, one warning sign (UX audit #14).
+                                    WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
                                                color: Theme.slate, symbol: "exclamationmark.triangle")
                                 }
                                 if message { ActionMessageBar() }
@@ -210,6 +215,8 @@ extension DashboardView {
     /// Brings the requested Hardware & Safety row into view, from its group's heading, which holds the
     /// reason the group's rows share. Waits a moment so a window that has only just opened is laid out
     /// first, then tints the row (and Hardware & Safety moves VoiceOver to it).
+    /// UX audit #4: a feature that needs the helper lands on the Helper section, with its Install button;
+    /// one waiting for a check lands on that check's row.
     func scrollToFocus(_ proxy: ScrollViewProxy) {
         if page == .hardware, nav.focusHelper {
             nav.focusHelper = false
@@ -221,11 +228,21 @@ extension DashboardView {
         guard page == .hardware, let feature = nav.focusFeature else { return }
         nav.focusFeature = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            let group = FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: HardwarePage.displayName)
-                .first { $0.rows.contains { $0.name == feature } }
-            let target = group.map { DashboardNavigation.groupID($0.id) } ?? DashboardNavigation.rowID(feature)
+            let target: String
+            switch model.hardwareTarget(for: feature) {
+            case .helper:
+                target = DashboardNavigation.helperID
+                nav.highlightedFeature = nil
+            case .setup(let check):
+                target = DashboardNavigation.setupID(check)
+                nav.highlightedFeature = target
+            case .feature(let name):
+                let group = FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: HardwarePage.displayName)
+                    .first { $0.rows.contains { $0.name == name } }
+                target = group.map { DashboardNavigation.groupID($0.id) } ?? DashboardNavigation.rowID(name)
+                nav.highlightedFeature = name
+            }
             withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .top) }
-            nav.highlightedFeature = feature
         }
     }
 }
@@ -260,12 +277,23 @@ struct OverviewPage: View {
                         .accessibilityLabel(model.spokenReadout(s, compact: false)
                                             + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                                     color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                                     color: model.gaugeColor, enforced: model.limitMarkHolds, editable: model.limitControlEditable,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                             .frame(height: 56)
                             .padding(.top, Space.s)
                         if let reason = model.reasonLineUnderGauge {
                             Text(reason).font(TypeScale.body).foregroundStyle(Theme.muted)
+                        }
+                        // UX audit #2: nothing holds a limit here, so say what does, and where it's set.
+                        if model.nothingHoldsALimit {
+                            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                                Text(AppModel.turnOnChargeLimit).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                                    .fixedSize()
+                                    .help("Opens System Settings → Battery, where macOS's Charge Limit is turned on")
+                            }
                         }
                     }
                 }

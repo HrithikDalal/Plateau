@@ -70,6 +70,9 @@ extension AppModel {
     }
 
     var gaugeColor: Color { isEnforced ? statusColor : Theme.slate }
+
+    /// What to do about an unreadable battery, said in the same warning (UX audit #14).
+    static let batteryUnreadableAdvice = "Plateau keeps trying. If it lasts, restart the Mac."
 }
 
 /// How much control Plateau has, stated on every screen so simulation is never mistaken for control.
@@ -94,21 +97,87 @@ struct ModeBannerView: View {
             ModeBanner(symbol: "flask", title: "Preview of this Mac", color: Theme.dusk,
                        message: "This Mac's real hardware findings with pretend battery readings. Nothing is controlled.")
         } else if !model.canUse(.chargeLimit) && !model.canUse(.discharge) {
-            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
-                       message: model.limitHeldByMacOS
-                           ? "macOS's own Charge Limit is set to \(model.limitInForce)%. Plateau reads the battery and changes nothing."
-                           : "Plateau reads the battery and changes nothing.",
-                       link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil,
-                       note: linksToHardware ? nil : "Why is listed on this page.")
+            monitoringOnly(model.helperSetupShown(asNormal: asNormal))
         }
+    }
+
+    /// UX audit #4: what keeps Plateau to monitoring, and the one action that ends it, right here.
+    @ViewBuilder private func monitoringOnly(_ setup: HelperSetupState) -> some View {
+        let held = model.limitHeldByMacOS ? "macOS's own Charge Limit is set to \(model.limitInForce)%. " : ""
+        switch setup {
+        case .notInstalled:
+            ActionBanner(message: held + "Plateau reads the battery and changes nothing until its helper is installed.",
+                         action: ("Install helper…", { helper(.install) }), busy: model.helperActionRunning != nil)
+        case .stopped:
+            ActionBanner(message: held + "Plateau's helper is stopped, so Plateau changes nothing.",
+                         action: ("Start helper…", { helper(.start) }), busy: model.helperActionRunning != nil)
+        case .differentCode:
+            ActionBanner(message: held + "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated.",
+                         action: ("Update helper…", { helper(.update) }), busy: model.helperActionRunning != nil)
+        case .running:
+            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
+                       message: held + "Nothing Plateau changes has passed its check on this Mac yet. Its helper runs the checks by itself.",
+                       link: linksToHardware ? ("See the checks in Hardware & Safety", { openDashboard(openWindow, page: .hardware, helper: true) }) : nil,
+                       note: linksToHardware ? nil : "The checks are below, under Setting up on this Mac.")
+        case .unused:
+            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
+                       message: held + "Plateau reads the battery and changes nothing.",
+                       link: linksToHardware ? ("See why in Hardware & Safety", { openDashboard(openWindow, page: .hardware) }) : nil)
+        }
+    }
+
+    /// Opens Hardware & Safety at the Helper section, where the action's progress and result show, and
+    /// runs it there (macOS asks for the password; nothing runs if something blocks it, and the section
+    /// says why).
+    private func helper(_ action: HelperAction) {
+        openDashboard(openWindow, page: .hardware, helper: true)
+        model.performHelperAction(action)
+    }
+}
+
+/// The Monitoring only banner with the button that ends it (Install, Start or Update the helper): the
+/// mode banner's look, with a button where its link would be.
+private struct ActionBanner: View {
+    let message: String
+    let action: (title: String, run: () -> Void)
+    /// A helper action is already running: the button waits.
+    var busy = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "eye").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(Theme.slate))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Monitoring only").font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.slate))
+                Text(message).font(TypeScale.caption).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                Button(action.title, action: action.run)
+                    .plateauButton(.primary)
+                    .fixedSize()
+                    .disabled(busy)
+                    .padding(.top, Space.xs)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ZStack {
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.slate.opacity(0.10))
+        })
+        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+            .strokeBorder(Theme.line(Theme.slate, 0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
+        // The button stays its own element, so VoiceOver can press it.
+        .accessibilityElement(children: .contain)
     }
 }
 
 /// Opens the dashboard, optionally on a page. Shared by the popover and the app's ⌘, command.
+/// `helper`: Hardware & Safety scrolls to its Helper section.
 @MainActor
-func openDashboard(_ openWindow: OpenWindowAction, page: DashboardPage? = nil, feature: String? = nil) {
+func openDashboard(_ openWindow: OpenWindowAction, page: DashboardPage? = nil, feature: String? = nil, helper: Bool = false) {
     if let page { DashboardNavigation.shared.page = page }
     if let feature { DashboardNavigation.shared.focusFeature = feature }
+    if helper { DashboardNavigation.shared.focusHelper = true }
     openWindow(id: "dashboard")
     NSApp.activate(ignoringOtherApps: true)
 }
@@ -211,7 +280,8 @@ struct PopoverView: View {
             } else if model.batteryReadFailing {
                 // No reading, and the reads are failing: say so, rather than "Reading the battery…" forever.
                 // A present fault, so solid, not the dashed "can't do right now" (designer r2 minor 13).
-                WarningBox(lines: [AppModel.batteryUnreadableNotice, "Plateau keeps trying. If it lasts, restart the Mac."],
+                // One message, one warning sign (UX audit #14).
+                WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
                            color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()   // e.g. what was stopped when the reading went
             } else {
@@ -271,12 +341,17 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.m) {
             limitRow
             PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                         color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
+                         color: model.gaugeColor, enforced: model.limitMarkHolds, editable: model.limitControlEditable,
                          range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                 .frame(height: 52)
                 .padding(.top, Space.xs)
             if let reason = model.reasonLineUnderGauge {
                 Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // UX audit #2: nothing holds a limit here; say what would, and where.
+            if model.nothingHoldsALimit {
+                Text(AppModel.turnOnChargeLimitShort).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -317,6 +392,8 @@ struct PopoverView: View {
                 Text("Charge limit").font(TypeScale.heading)
                 if model.limitHeldByMacOS || model.canSetMacOSLimit {
                     Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                } else if model.nothingHoldsALimit {
+                    Text("Off in macOS").font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
@@ -326,11 +403,15 @@ struct PopoverView: View {
                         in: LimitInput.macOSRange, step: 5)
                     .labelsHidden()
                     .help("macOS's own Charge Limit, set through Plateau's helper (80% to 100%)")
-            } else if model.limitHeldByMacOS {
-                Text("\(model.limitInForce)%").font(TypeScale.smallValue)
+            } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
+                // Read-only: macOS holds the limit, or nothing does until Charge Limit is turned on there.
+                Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                     .fixedSize()
                     .help("Opens System Settings → Battery, where macOS's Charge Limit is set (80% to 100%)")
+            } else if !model.limitControlEditable {
+                // Nothing Plateau may change holds a limit (macOS's not read yet): the value, no control.
+                Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
             } else {
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
                 Stepper("Charge limit", value: Binding(get: { model.settings.chargeLimit }, set: { model.setLimit($0) }),
@@ -414,7 +495,8 @@ struct PopoverView: View {
             if footerStatus.isEmpty {
                 Text("").accessibilityHidden(true)
             } else {
-                Button { openDashboard(openWindow, page: .hardware) } label: {
+                // UX audit #4: straight to the Helper section, where Install (or Start, or Update) is.
+                Button { openDashboard(openWindow, page: .hardware, helper: true) } label: {
                     Text(footerStatus)
                         .font(TypeScale.footnote)
                         .foregroundStyle(model.helper == .connected ? Theme.muted : Theme.ink(Theme.slate))
@@ -424,7 +506,7 @@ struct PopoverView: View {
                 .buttonStyle(.plain)
                 .help("\(model.helper.label) Click for Hardware & Safety.")
                 .accessibilityLabel(model.helper.label)
-                .accessibilityHint("Opens Hardware & Safety")
+                .accessibilityHint("Opens Hardware & Safety at Helper")
             }
             Spacer(minLength: 0)
             Button { openDashboard(openWindow, page: .settings) } label: { Image(systemName: "gearshape") }

@@ -90,13 +90,22 @@ final class HelperPromptTests {
     }
 
     @Test func wordingSaysWhatItDoesAndWhereToFindItLater() {
-        #expect(HelperPrompt.title == "Set up the charge controller")
-        #expect(HelperPrompt.what == "Plateau can watch your battery on its own. To control charging it installs a small helper that runs as administrator; macOS asks for your password once.")
-        #expect(HelperPrompt.afterwards == "Afterwards Plateau tests each feature on this Mac when it can (for example, it switches the charger off for a minute and back on) and turns on the ones that pass. You'll see each test as it runs, and you can stop it.")
-        #expect(HelperPrompt.later.contains("Hardware & Safety"))
-        #expect(HelperPrompt.later.contains("Helper"))
+        // UX audit #12: one name ("helper"), what it unlocks, and that the checks then run by themselves.
+        #expect(HelperPrompt.title == "Set up Plateau's helper")
+        for feature in ["Charge Limit", "Top up", "Discharge", "Calibration", "Heat protection", "Energy Mode"] {
+            #expect(HelperPrompt.what.contains(feature), "says it unlocks \(feature)")
+        }
+        #expect(HelperPrompt.what.contains("password once"))
+        #expect(HelperPrompt.afterwards.hasPrefix("Then Plateau checks each feature on this Mac by itself"))
+        // The checks' longest changes, as docs/SAFETY.md §2a gives them: not "a minute".
+        #expect(HelperPrompt.afterwards.contains("up to 5 minutes") && HelperPrompt.afterwards.contains("up to 15"))
+        for words in [HelperPrompt.title, HelperPrompt.what, HelperPrompt.afterwards, HelperPrompt.later] {
+            #expect(!words.contains("charge controller") && !words.contains("daemon") && !words.contains("privileged"))
+        }
+        // Where to find it later: the banner's button and the footer's link both lead to Install.
+        #expect(HelperPrompt.later.contains("Install helper…"))
         #expect(HelperPrompt.later.contains("\"No\u{00A0}helper\""))   // the footer's words, on one line
-        #expect(HelperPrompt.install == "Install helper")
+        #expect(HelperPrompt.install == "Install helper…")
         #expect(HelperPrompt.skip == "Not now")
     }
 }

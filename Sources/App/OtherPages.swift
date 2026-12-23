@@ -328,17 +328,46 @@ struct HardwarePage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
 
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _technicalOpen: State<Bool>
+    private var technicalOpen: Bool { get { _technicalOpen.wrappedValue } nonmutating set { _technicalOpen.wrappedValue = newValue } }
+    /// `technicalOpen` lets the snapshot renderer show Technical details open; the app starts it closed.
+    init(technicalOpen: Bool = false) { _technicalOpen = State<Bool>(initialValue: technicalOpen) }
+
     /// The helper isn't part of this view at all (the simulator, or the renderer's preview).
     private var helperUnused: Bool { model.simulation && !asNormal }
     /// What the Helper section shows. The renderer's normal-mode preview has no helper: not installed.
     private var helperSetup: HelperSetupState {
         if helperUnused { return .unused }
-        if asNormal && model.helperSetup == .unused { return .notInstalled }
-        return model.helperSetup
+        return model.helperSetupShown(asNormal: asNormal)
     }
 
+    /// UX audit #5: the helper and its checks first, since they decide everything below; then what works
+    /// and what waits, in plain words; key names, commands and builds last, folded away.
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
+            PageSection(title: "Helper") {
+                HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
+                                    blocker: model.helperActionBlocker, startBlocker: model.helperActionBlocker(for: .start),
+                                    perform: { model.performHelperAction($0) })
+                if let guide = model.safetyGuideURL {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Text("The Safety Guide says what each check does and how everything is put back.")
+                            .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        Button("Open the Safety Guide") { NSWorkspace.shared.open(guide) }
+                            .plateauButton(.quiet)
+                            .fixedSize()
+                            .help(guide.path)
+                    }
+                } else {
+                    Text("docs/SAFETY.md, in the folder Plateau was built from, says what each check does and how everything is put back.")
+                        .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .id(DashboardNavigation.helperID)
+
+            if !helperUnused { SetupSection() }
+
             ForEach(groups) { group in
                 PageSection(title: group.title) {
                     groupHeader(group)
@@ -350,53 +379,65 @@ struct HardwarePage: View {
                 .id(DashboardNavigation.groupID(group.id))
             }
 
-            PageSection(title: "Helper") {
-                HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
-                                    blocker: model.helperActionBlocker, startBlocker: model.helperActionBlocker(for: .start),
-                                    perform: { model.performHelperAction($0) })
-                if !helperUnused {
-                    Text(model.helper == .notInstalled ? "All hardware writes are off." : model.policyNote)
-                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
-                }
-                Text(model.safetyGuideURL == nil
-                     ? "Every hardware change is off until it has passed its check on this Mac. Plateau runs the checks itself once the helper is installed; docs/SAFETY.md, in the folder Plateau was built from, says what each one does."
-                     : "Every hardware change is off until it has passed its check on this Mac. Plateau runs the checks itself once the helper is installed; the Safety Guide says what each one does.")
-                    .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                if let guide = model.safetyGuideURL {
-                    Button("Open the Safety Guide") { NSWorkspace.shared.open(guide) }
-                        .plateauButton(.secondary, tint: Theme.plateau)
-                        .help(guide.path)
-                }
+            DisclosureGroup(isExpanded: Binding(get: { technicalOpen }, set: { technicalOpen = $0 })) {
+                technicalDetails.padding(.top, Space.s)
+            } label: {
+                Text("Technical details").font(TypeScale.heading).foregroundStyle(Theme.muted).accessibilityAddTraits(.isHeader)
             }
-            .id(DashboardNavigation.helperID)
+        }
+        .onChange(of: DashboardNavigation.shared.highlightedFeature, initial: true) { _, row in
+            if let row { voiceOverRow = row }
+        }
+    }
 
-            if !helperUnused { SetupSection() }
-
-            PageSection(title: "Builds") {
+    /// Keys, commands, the helper's policy and the builds: for someone checking how Plateau does it.
+    @ViewBuilder private var technicalDetails: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            let mechanisms = model.features.filter { !$0.hidden && $0.technical != nil }
+            if !model.isPureSimulation, !mechanisms.isEmpty {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(AboutPlateau.buildsLine(info: Bundle.main.infoDictionary))
-                        .font(TypeScale.caption).foregroundStyle(Theme.muted)
-                    buildRow("App build", BuildInfo.short)
-                    buildRow("Helper code in this app", BuildInfo.helperShort)
-                    if !helperUnused, model.helper == .connected {
-                        let helperBuild = model.link.helperBuild.map { String($0.prefix(12)) }
-                        buildRow("Installed helper", helperBuild ?? "Not reported")
-                        // Compared on the helper's own code only: a change to the app's screens isn't a difference.
-                        if let helperBuild, helperBuild != BuildInfo.helperShort {
-                            Text("The installed helper was built from different helper code than this app's. Update the helper above.")
-                                .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                        } else if helperBuild != nil {
-                            Text("The installed helper matches this app's helper code.")
-                                .font(TypeScale.caption).foregroundStyle(Theme.muted)
+                    Text("How each feature works").font(TypeScale.body)
+                    ForEach(mechanisms) { f in
+                        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                            Text(Self.displayName[f.name] ?? f.name).font(TypeScale.caption).frame(width: 190, alignment: .leading)
+                            Text(f.technical ?? "").font(TypeScale.code).foregroundStyle(Theme.muted)
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
-
+            if !helperUnused, model.helper != .notInstalled {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text("The helper's policy").font(TypeScale.body)
+                    Text(model.policyNote).font(TypeScale.code).foregroundStyle(Theme.muted)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Builds").font(TypeScale.body)
+                Text(AboutPlateau.buildsLine(info: Bundle.main.infoDictionary))
+                    .font(TypeScale.caption).foregroundStyle(Theme.muted)
+                buildRow("App build", BuildInfo.short)
+                buildRow("Helper code in this app", BuildInfo.helperShort)
+                if !helperUnused, model.helper == .connected {
+                    let helperBuild = model.link.helperBuild.map { String($0.prefix(12)) }
+                    buildRow("Installed helper", helperBuild ?? "Not reported")
+                    // Compared on the helper's own code only: a change to the app's screens isn't a difference.
+                    if let helperBuild, helperBuild != BuildInfo.helperShort {
+                        Text("The installed helper was built from different helper code than this app's. Update the helper above.")
+                            .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    } else if helperBuild != nil {
+                        Text("The installed helper matches this app's helper code.")
+                            .font(TypeScale.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
             let keys = (model.previewProbe ?? model.probe).keyReport
             if (!model.simulation || asNormal) && !keys.isEmpty {
-                PageSection(title: "Battery keys found (read only)") {
-                    Text("Technical detail: the System Management Controller keys this Mac reported when Plateau looked, without changing any.")
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text("Battery keys found (read only)").font(TypeScale.body)
+                    Text("The System Management Controller keys this Mac reported when Plateau looked, without changing any.")
                         .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     ForEach(keys.keys.sorted(), id: \.self) { k in
                         HStack {
@@ -407,33 +448,26 @@ struct HardwarePage: View {
                 }
             }
         }
-        .onChange(of: DashboardNavigation.shared.highlightedFeature, initial: true) { _, row in
-            if let row { voiceOverRow = row }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The state every row in the group shares, its meaning, and a key line they all have, said once.
+    /// The state every row in the group shares and its meaning, said once.
     private func groupHeader(_ group: FeatureGroup) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                if group.simulated {
-                    Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
-                } else {
-                    Chip(text: group.badge, color: Theme.color(group.state), symbol: Theme.symbol(group.state), dashed: Theme.isDashed(group.state))
-                }
-                Text(group.caption).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            if group.simulated {
+                Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
+            } else if let badge = group.badge {
+                Chip(text: badge, color: Theme.color(group.state), symbol: Theme.symbol(group.state), dashed: Theme.isDashed(group.state))
             }
-            if let tech = group.sharedTechnical {
-                Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            }
+            Text(group.caption).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.bottom, Space.xs)
         .accessibilityElement(children: .combine)
     }
 
     /// Name on the left; on the right, a badge only where the row differs from its group, then its own
-    /// explanation and key line. Two columns, so the explanation gets the width.
+    /// explanation. Two columns, so the explanation gets the width.
     private var groups: [FeatureGroup] {
         FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: Self.displayName)
     }
@@ -451,9 +485,6 @@ struct HardwarePage: View {
                 }
                 if let detail = row.detail {
                     Text(detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                if let tech = row.technical {
-                    Text(tech).font(TypeScale.code).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
