@@ -93,11 +93,7 @@ struct WeakChargerSimulatorTests {
 @MainActor
 struct WeakChargerAppTests {
     func launch(_ mac: FakeMac, port: FakeNotificationPort? = nil) -> AppModel {
-        var hooks = mac.hooks
-        hooks.notifier = port
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        return model
+        return mac.launch { $0.notifier = port }
     }
 
     @Test func warnsAfterAMinuteAndNotifiesOnce() {

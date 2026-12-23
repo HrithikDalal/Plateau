@@ -185,10 +185,7 @@ final class SetupStoryAppTests {
         mac.level.percent = 80
         mac.setupStatus = setup
         macs.append(mac)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = limit.map { l in { l } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = limit.map { l in { l } } }
         mac.run(20, model: model)
         return model
     }
@@ -342,10 +339,7 @@ final class ChargeLimitOffRowTests {
         let mac = FakeMac()
         mac.level.percent = 80
         macs.append(mac)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { SystemChargeLimit(.none) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = { SystemChargeLimit(.none) } }
         mac.run(20, model: model)
         #expect(model.setupWaiting(for: .macOSChargeLimit) == SetupRow.chargeLimitOffWaiting)
         #expect(SetupRow.chargeLimitOffWaiting.contains("System Settings → Battery"))

@@ -9,8 +9,7 @@ struct LinkQuestionTests {
     /// The fake Mac must outlive the model: its hooks hold it unowned.
     func start() -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         return (mac, model)
     }
 
@@ -124,11 +123,7 @@ struct LinkWordingTests {
     @Test func aLinkBelowMacOSsRangeNamesTheLimitThatWillBeSet() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(limit: prefs, running: 10)
         #expect(model.canSetMacOSLimit)
         var asked: String?
         model.confirmLink = { asked = $0; return true }
@@ -139,8 +134,7 @@ struct LinkWordingTests {
 
     @Test func aLinkBelowPlateausRangeNamesTheLimitSet() throws {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.simulation = true
         var asked: String?
         model.confirmLink = { asked = $0; return true }
@@ -152,10 +146,7 @@ struct LinkWordingTests {
     @Test func aBlockedLimitLinkIsntAskedAbout() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         var asked = false
         model.confirmLink = { _ in asked = true; return true }
         model.handle(url: try #require(URL(string: "plateau://limit/90")))
@@ -165,8 +156,7 @@ struct LinkWordingTests {
 
     @Test func aLongUnknownLinkIsShortenedInTheMessage() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         let long = "plateau://" + String(repeating: "x", count: 3000)
         model.handle(url: URL(string: long)!)
         let message = model.lastActionMessage ?? ""

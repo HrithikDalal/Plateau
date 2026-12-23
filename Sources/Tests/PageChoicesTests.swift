@@ -10,10 +10,7 @@ struct PageChoicesTests {
                prefs: FakeMacOSLimit? = FakeMacOSLimit(state: 1, limit: 80)) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         if !helper { mac.installed = false; mac.helperDown = true }
-        var hooks = mac.hooks
-        if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -151,10 +148,7 @@ struct CalibrationNoticeTests {
                prefs: FakeMacOSLimit? = FakeMacOSLimit(state: 1, limit: 80)) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         if !helper { mac.installed = false; mac.helperDown = true }
-        var hooks = mac.hooks
-        if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 

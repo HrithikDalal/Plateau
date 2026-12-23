@@ -14,10 +14,7 @@ struct LinkErrorRetryTests {
     @Test func aDischargeThatWasntRunningDoesntStart() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true))
         mac.level.percent = 95
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { SystemChargeLimit(.none) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = { SystemChargeLimit(.none) } }
         model.settings.automaticDischarge = true
         mac.run(120, model: model)
         #expect(!mac.chargerOff, "connected, macOS has no limit: the limit in force is 100%, nothing to discharge")
@@ -31,8 +28,7 @@ struct LinkErrorRetryTests {
     @Test func aRunningAutomaticDischargeIsntToggled() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.automaticDischarge = true
         mac.run(20, model: model)
         let start = mac.smc.writes.count
@@ -52,8 +48,7 @@ struct LinkErrorRetryTests {
         mac.charging = true
         mac.amperageMA = 3000
         mac.temperatureC = 41
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.heatProtectionEnabled = true
         mac.run(20, model: model)
         #expect(mac.chargerOff, "connected and too warm: the charger is off")
@@ -68,9 +63,7 @@ struct LinkErrorRetryTests {
     @Test func aStopStillGetsThrough() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 60)
         mac.run(20, model: model)
         #expect(mac.chargerOff)
@@ -186,9 +179,7 @@ struct LinkErrorAutomaticDischargeTests {
     @Test func theRetryLetsTheChargerBackOn() {
         let mac = FakeMac()
         mac.level.percent = 95
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(mac.chargerOff)

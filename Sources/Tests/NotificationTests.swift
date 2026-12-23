@@ -225,8 +225,7 @@ struct NotificationAvailabilityTests {
     /// A switch for an event that can't happen here says so (its setting is kept).
     @Test func eventsThatCantHappenHereSaySo() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.notificationUnavailable(.dischargeDone)?.hasPrefix("Can't happen on this Mac") == true)
         #expect(model.notificationUnavailable(.calibrationDone) != nil)
         #expect(model.notificationUnavailable(.limitReached) == nil)
@@ -237,8 +236,7 @@ struct NotificationAvailabilityTests {
 
     @Test func whereDischargeWorksItsNotificationCanHappen() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.notificationUnavailable(.dischargeDone) == nil)
     }
 }

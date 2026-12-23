@@ -5,16 +5,10 @@ import Testing
 @Suite("Presentation: what the chip, gauge and switches show")
 @MainActor
 struct PresentationTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func plateausDischargeShowsAsDischargingWhileMacOSSaysUnplugged() {
         let mac = FakeMac()
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 60)
         mac.run(10, model: model)
         #expect(model.isEnforced)
@@ -24,14 +18,14 @@ struct PresentationTests {
 
     @Test func aSwitchForAFeatureThatCantRunShowsOff() {
         let mac = FakeMac(policy: .disabled)
-        let model = start(mac)
+        let model = mac.launch()
         #expect(!model.shownOn(true, feature: .discharge))
         #expect(!model.shownOn(false, feature: .discharge))
     }
 
     @Test func theSimulatorProperIsNotThePreview() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         #expect(!model.isPureSimulation)
         model.simulation = true
         #expect(model.isPureSimulation)
@@ -42,11 +36,7 @@ struct PresentationTests {
     /// macOS holds 80% and Plateau can't pause charging: the fake Mac as it is on 2026-12-20.
     func underMacOSsLimit(_ mac: FakeMac) -> AppModel {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        return model
+        return mac.launch(limit: prefs)
     }
 
     @Test func notChargingBelowTheLimitIsNotCalledPaused() {
@@ -117,7 +107,7 @@ struct PresentationTests {
         let mac = FakeMac()
         mac.level.percent = 75
         mac.cablePluggedIn = false
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(10, model: model)
         #expect(model.observed == nil, "Plateau's own On battery mode is true here")
         #expect(model.reasonLineUnderGauge == nil, "the readout already says On battery")
@@ -127,7 +117,7 @@ struct PresentationTests {
         let mac = FakeMac(policy: .disabled)
         mac.level.percent = 60
         mac.charging = true
-        let model = start(mac)               // no macOS limit, no way to pause: the battery charges to 100%
+        let model = mac.launch()               // no macOS limit, no way to pause: the battery charges to 100%
         mac.run(10, model: model)
         #expect(!model.canUse(.chargeLimit) && !model.limitHeldByMacOS)
         #expect(model.timeToFullMeaningful)
@@ -142,7 +132,7 @@ struct PresentationTests {
         mac.charging = true
         mac.amperageMA = 3000
         mac.temperatureC = 37
-        let model = start(mac)
+        let model = mac.launch()
         model.settings.heatProtectionEnabled = true
         model.settings.maxTemperatureC = 35
         mac.run(10, model: model)
@@ -159,7 +149,7 @@ struct PresentationTests {
     @Test func plateausOwnModeKeepsItsWords() {
         let mac = FakeMac()
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 60)
         mac.run(10, model: model)
         #expect(model.observed == nil)
@@ -181,11 +171,8 @@ struct PresentationTests {
 
     @Test func anUnreadableBatterySaysSoInsteadOfReadingForever() {
         let mac = FakeMac()
-        var hooks = mac.hooks
-        hooks.readBattery = { _ in nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+        mac.batteryUnreadable = true
+        let model = mac.launch(running: 10)
         #expect(model.snapshot == nil)
         #expect(model.batteryReadFailing && model.readingLost, "the popover shows a solid warning in place of \"Reading the battery…\"")
         #expect(model.warnings.contains("Battery status unreadable."))
@@ -194,10 +181,7 @@ struct PresentationTests {
     @Test func theLimitInputFollowsWhoSetsTheLimit() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         #expect(model.canSetMacOSLimit)
         #expect(model.limitInputRange == LimitInput.range(macOSLimit: true))
         #expect(model.limitInputRange.lowerBound == 50, "under System Settings' 80%")

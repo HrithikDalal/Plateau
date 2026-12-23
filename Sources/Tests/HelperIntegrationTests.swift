@@ -626,6 +626,19 @@ final class FakeMac {
                  now: { [unowned self] in now })
     }
 
+    /// The app on this Mac, started, then `seconds` of ticks. `limit`: what `pmset -g battlimit` reports;
+    /// `change`: anything else a test needs of the hooks.
+    func launch(limit: FakeMacOSLimit? = nil, running seconds: TimeInterval = 0,
+                change: (inout AppHooks) -> Void = { _ in }) -> AppModel {
+        var hooks = hooks
+        if let limit { hooks.readSystemLimit = { limit.limitReading } }
+        change(&hooks)
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        if seconds > 0 { run(seconds, model: model) }
+        return model
+    }
+
     /// Advances the clock, running the daemon's 15 s watchdog on schedule and the app's tick.
     func run(_ seconds: TimeInterval, every step: TimeInterval = 5, model: AppModel, check: (() -> Void)? = nil) {
         let end = now + seconds
@@ -660,19 +673,13 @@ final class PowerBox { var run: ((@escaping (Result<Data, Error>) -> Void) -> Vo
 @Suite("App ↔ helper wiring, end to end")
 @MainActor
 struct AppHelperWiringTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     /// The low-battery rule's battery setting is put back at the next plug-in, through the
     /// helper, battery first, and the charger's own setting is only touched by the charger rule.
     @Test func lowPowerRulesReachTheHelperForTheRightSource() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.cablePluggedIn = false
         mac.level.percent = 25
-        let model = start(mac)
+        let model = mac.launch()
         var r = LowPowerRules(); r.enabled = true; r.onCharger = .leave; r.onBattery = .leave; r.lowPercent = 20
         model.lowPowerRules = r
         mac.run(10, model: model)
@@ -702,7 +709,7 @@ struct AppHelperWiringTests {
 
     @Test func aLowPowerChangeTheHelperCantMakeIsReported() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         model.setLowPowerMode(true)
         #expect(model.lastActionMessage?.hasPrefix("Low Power Mode wasn't changed") == true)
@@ -711,10 +718,9 @@ struct AppHelperWiringTests {
     @Test func macOSsLimitIsReadAtMostOnceAMinuteAndShown() {
         let mac = FakeMac()
         var reads = 0
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { reads += 1; return SystemChargeLimit.parse(battlimitTwoEntries) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch {
+            $0.readSystemLimit = { reads += 1; return SystemChargeLimit.parse(battlimitTwoEntries) }
+        }
         #expect(reads == 1)
         #expect(model.macOSLimit == 80)
         #expect(model.feature(.chargeLimit)?.state == .byMacOS)
@@ -728,7 +734,7 @@ struct AppHelperWiringTests {
 
     @Test func dischargeRunsWhileMacOSSaysUnpluggedThenStopsAtTarget() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.helper == .connected && model.policy.adapterControl)
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
@@ -747,7 +753,7 @@ struct AppHelperWiringTests {
     @Test func heartbeatKeepsTheHelperFromStepping_inAtTheSlowestTickRate() {
         for step in [2.0, 5.0, 20.0] {
             let mac = FakeMac()
-            let model = start(mac)
+            let model = mac.launch()
             model.startDischarge(to: 50)
             mac.run(600, every: step, model: model)
             #expect(mac.watchdogActions.isEmpty, "tick every \(step) s")
@@ -757,7 +763,7 @@ struct AppHelperWiringTests {
 
     @Test func oneDroppedReplyDoesNotCancelTheDischarge() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(25, model: model)
         mac.helperDown = true
@@ -773,7 +779,7 @@ struct AppHelperWiringTests {
 
     @Test func aHelperDownForMinutesIsAskedAtMostEveryFiveSeconds() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         mac.run(5, every: 1, model: model)          // the first failure
         let before = mac.sent.count
@@ -797,7 +803,7 @@ struct AppHelperWiringTests {
     @Test func oneFailureAtATwentySecondIntervalNeverReachesTheWatchdog() {
         for failing in 1...6 {
             let mac = FakeMac()
-            let model = start(mac)
+            let model = mac.launch()
             mac.level.percent = 95
             model.startDischarge(to: 60)
             var tick = 0
@@ -813,7 +819,7 @@ struct AppHelperWiringTests {
 
     @Test func helperSilentPastTheWatchdogEndsInTheChargerOn() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.helperDown = true
         mac.run(120, model: model)
@@ -824,7 +830,7 @@ struct AppHelperWiringTests {
 
     @Test func sleepPausesTheDischargeAndWakeResumesIt() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -844,7 +850,7 @@ struct AppHelperWiringTests {
     /// half-wakes must still ask for the charger on: it hasn't had "did wake" (sent only on full wake).
     @Test func maintenanceWakesKeepTheChargerOnAfterTheHelpersLatchTimesOut() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -898,7 +904,7 @@ struct AppHelperWiringTests {
 
     @Test func quittingSwitchesTheChargerBackOn() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
         model.shutdown()
@@ -908,7 +914,7 @@ struct AppHelperWiringTests {
 
     @Test func switchingToTheSimulatorHandsTheHardwareBack() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
         model.simulation = true
@@ -918,7 +924,7 @@ struct AppHelperWiringTests {
 
     @Test func policyOffMeansNothingIsWrittenAndTheUISaysSo() {
         let mac = FakeMac(policy: .disabled)
-        let model = start(mac)
+        let model = mac.launch()
         // The command itself refuses, so nothing is even asked of the helper.
         #expect(model.startDischarge(to: 77) == "Waiting for the charger switch check on this Mac")
         mac.run(30, model: model)
@@ -930,7 +936,7 @@ struct AppHelperWiringTests {
     @Test func noHelperMeansNoTrafficAndAPlainNotice() {
         let mac = FakeMac()
         mac.installed = false
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.startDischarge(to: 77)?.contains("helper") == true, "the refusal names the helper")
         mac.run(60, model: model)
         #expect(mac.sent.isEmpty && mac.smc.writes.isEmpty)
@@ -939,7 +945,7 @@ struct AppHelperWiringTests {
 
     @Test func aRealUnplugAfterTheConfirmationExpiresEndsTheDischarge() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.helperDown = true
         mac.cablePluggedIn = false

@@ -426,16 +426,9 @@ struct LowPowerRulesModelTests {
 @Suite("Schedule: Low Power waits for the helper")
 @MainActor
 struct ScheduleLowPowerOutcomeTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
-        return model
-    }
-
     @Test func itSaysSentThenDone() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
-        let model = start(mac)
+        let model = mac.launch(running: 10)
         mac.replyDelay = 2
         var final: String?
         #expect(model.perform(.lowPowerMode(true)) { final = $0 } == AppModel.sentToHelperOutcome)
@@ -447,7 +440,7 @@ struct ScheduleLowPowerOutcomeTests {
 
     @Test func aHelperThatDoesntAnswerIsLoggedAsFailed() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
-        let model = start(mac)
+        let model = mac.launch(running: 10)
         mac.replyDelay = 30                                  // past the client's timeout
         var final: String?
         _ = model.perform(.lowPowerMode(true)) { final = $0 }

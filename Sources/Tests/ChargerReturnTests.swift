@@ -10,9 +10,7 @@ struct ChargerReturnTests {
     @Test func aStopDoesntReadAsOnBatteryBeforeTheNextReading() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 50)
         mac.run(5, model: model)
         #expect(model.chargerHeldOff && model.snapshot?.isPluggedIn == false, "this Mac reports the charger off as unplugged")
@@ -28,8 +26,7 @@ struct ChargerReturnTests {
     @Test func anOrdinaryStopDoesntFlashAskedBackOn() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         _ = model.startDischarge(to: 50)
         mac.run(10, model: model)
         mac.replyDelay = 1                         // the reply is a second late
@@ -42,8 +39,7 @@ struct ChargerReturnTests {
     @Test func theStopBridgeDoesntCarryIntoTheSimulator() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         _ = model.startDischarge(to: 50)
         mac.run(5, model: model)
         model.stopDischarge()
@@ -57,8 +53,7 @@ struct ChargerReturnTests {
     @Test func aReturnNotYetConfirmedIsShownAsAsked() {
         let mac = FakeMac()
         mac.level.percent = 95
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(mac.chargerOff && model.chargerHeldOff && !model.chargerReturnAsked)
@@ -77,8 +72,7 @@ struct ChargerReturnTests {
     @Test func aChargingReadingConfirmsTheChargerAskedBack() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         _ = model.startDischarge(to: 50)
         mac.run(10, model: model)
         #expect(model.chargerShownOff)
@@ -102,8 +96,7 @@ struct ChargerReturnTests {
     @Test func aRestingBatteryConfirmsTheChargerAskedBack() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         _ = model.startDischarge(to: 50)
         mac.amperageMA = -900                      // draining while the charger is off
         mac.run(10, model: model)
@@ -130,8 +123,7 @@ struct ChargerReturnTests {
         let mac = FakeMac()
         mac.level.percent = 95
         mac.amperageMA = -900
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(mac.chargerOff && model.chargerShownOff)
@@ -149,9 +141,7 @@ struct ChargerReturnTests {
     @Test func theNoticeWaitsForAnOverdueReply() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         mac.smc.failWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
         _ = model.startDischarge(to: 50)
         #expect(!model.notices.contains { $0.contains("hasn't confirmed") }, "not at once")

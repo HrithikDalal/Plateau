@@ -6,17 +6,11 @@ import Testing
 @Suite("Late helper replies")
 @MainActor
 struct LateReplyTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func aReplyASecondLateStillLeadsToTheSameEnd() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
         mac.replyDelay = 1
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(20, model: model)
         #expect(model.startDischarge(to: 80) == nil)
         mac.run(30, model: model)
@@ -36,7 +30,7 @@ struct LateReplyTests {
     @Test func repliesThatAlwaysTimeOutNeverStrandTheCharger() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(20, model: model)
         #expect(model.startDischarge(to: 80) == nil)
         mac.run(10, model: model)
@@ -68,7 +62,7 @@ struct LateReplyTests {
     func aBlindDischargeEndsFromTheAppSideNotTheHelpersTimeout(every step: TimeInterval) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(20, every: step, model: model)
         #expect(model.startDischarge(to: 50) == nil)
         mac.run(5, model: model)
@@ -88,7 +82,7 @@ struct LateReplyTests {
     @Test func aDischargeNeverConfirmedEndsWithinSeconds() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(20, model: model)
         mac.replyDelay = 5
         #expect(model.startDischarge(to: 80) == nil)
@@ -103,7 +97,7 @@ struct LateReplyTests {
     @Test func afterTimeoutsTheAppCatchesUpWhenRepliesReturn() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(20, model: model)
         mac.replyDelay = 5
         _ = model.startDischarge(to: 80)

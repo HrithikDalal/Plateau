@@ -5,32 +5,20 @@ import Testing
 @Suite("The battery can't be read")
 @MainActor
 struct BatteryUnreadableTests {
-    final class Battery { var readable = true }
-
-    func dropAfterADischarge(_ battery: Battery = Battery()) -> (FakeMac, AppModel) {
+    func dropAfterADischarge() -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.level.percent = 70
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { battery.readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 50)
         mac.run(5, model: model)
         #expect(model.chargerHeldOff)
-        battery.readable = false
+        mac.batteryUnreadable = true
         mac.run(20, model: model)
         return (mac, model)
     }
 
-    func unreadableAfterDischarge(_ mac: FakeMac, readable: @escaping () -> Bool) -> AppModel {
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable() ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+    func dischargingToFifty(_ mac: FakeMac) -> AppModel {
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 50)
         mac.run(5, model: model)
         return model
@@ -39,19 +27,13 @@ struct BatteryUnreadableTests {
     /// An old reading isn't shown as live.
     @Test func aReadingIsDroppedAfterTheGrace() {
         let mac = FakeMac()
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
-        readable = false
+        let model = mac.launch(running: 10)
+        mac.batteryUnreadable = true
         mac.run(5, model: model)
         #expect(model.snapshot != nil, "one failed read: the reading stays")
         mac.run(15, model: model)
         #expect(model.snapshot == nil, "past the grace it's gone")
-        readable = true
+        mac.batteryUnreadable = false
         mac.run(5, model: model)
         #expect(model.snapshot != nil)
     }
@@ -59,15 +41,10 @@ struct BatteryUnreadableTests {
     /// At a 20 s interval one failed read doesn't blank the readout.
     @Test func oneFailedReadAtASlowIntervalKeepsTheReading() {
         let mac = FakeMac()
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch()
         model.updateInterval = 20
         mac.run(40, every: 20, model: model)
-        readable = false
+        mac.batteryUnreadable = true
         mac.run(20, every: 20, model: model)
         #expect(model.snapshot != nil, "one missed read at 20 s")
         mac.run(20, every: 20, model: model)
@@ -76,14 +53,8 @@ struct BatteryUnreadableTests {
 
     @Test func anUnreadableBatteryKeepsItsNoticeWhenAReplyArrives() {
         let mac = FakeMac()
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
-        readable = false
+        let model = mac.launch(running: 10)
+        mac.batteryUnreadable = true
         mac.run(5, model: model)
         model.refreshHelper(force: true)
         #expect(model.batteryReadFailing && model.warnings.contains(AppModel.batteryUnreadableNotice))
@@ -118,13 +89,12 @@ struct BatteryUnreadableTests {
     /// Ten minutes on, after the helper's watchdog has acted, nothing has come back; nor does the old
     /// discharge when the battery reads again.
     @Test func theOldDischargeDoesntComeBackWithTheReading() {
-        let battery = Battery()
-        let (mac, model) = dropAfterADischarge(battery)
+        let (mac, model) = dropAfterADischarge()
         mac.run(600, model: model)
         #expect(model.readingLost && !model.chargerHeldOff)
         #expect(model.displayMode != .discharging)
         #expect(!mac.chargerOff)
-        battery.readable = true
+        mac.batteryUnreadable = false
         mac.run(20, model: model)
         #expect(!model.readingLost)
         #expect(!mac.chargerOff, "nothing switches it off again unasked")
@@ -136,12 +106,11 @@ struct BatteryUnreadableTests {
     @Test func theHandBackIsSentInALinkErrorAndUntilConfirmed() {
         let mac = FakeMac()
         mac.level.percent = 70
-        var readable = true
-        let model = unreadableAfterDischarge(mac) { readable }
+        let model = dischargingToFifty(mac)
         #expect(mac.chargerOff)
         mac.helperDown = true                      // the link goes into error
         mac.run(10, model: model)
-        readable = false
+        mac.batteryUnreadable = true
         mac.run(20, model: model)                  // the reading is dropped while the helper is unreachable
         #expect(model.readingLost && mac.chargerOff, "nothing could reach the helper yet")
         mac.helperDown = false
@@ -156,14 +125,13 @@ struct BatteryUnreadableTests {
     @Test func aFailedHandBackLeavesTheChargerShownOff() {
         let mac = FakeMac()
         mac.level.percent = 70
-        var readable = true
-        let model = unreadableAfterDischarge(mac) { readable }
+        let model = dischargingToFifty(mac)
         #expect(mac.chargerOff)
         mac.helperDown = true
-        readable = false
+        mac.batteryUnreadable = true
         mac.run(20, model: model)                  // reading dropped; the reset fails
         #expect(model.readingLost && mac.chargerOff)
-        readable = true
+        mac.batteryUnreadable = false
         var shownOnWhileOff = 0
         mac.run(40, model: model) {
             if mac.chargerOff && model.snapshot != nil && !model.chargerShownOff { shownOnWhileOff += 1 }
@@ -177,17 +145,10 @@ struct BatteryUnreadableTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
         mac.level.percent = 60
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(limit: prefs, running: 10)
         model.toggleTopUp()
         #expect(prefs.values.limit == 100)
-        readable = false
+        mac.batteryUnreadable = true
         mac.run(120, model: model)
         #expect(model.readingLost && !model.controller.topUpActive)
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil, "put back without a reading")
@@ -200,16 +161,9 @@ struct BatteryUnreadableTests {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
         mac.level.percent = 60
         mac.charging = true
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(limit: prefs, running: 10)
         model.toggleTopUp()
-        readable = false
+        mac.batteryUnreadable = true
         mac.run(300, model: model)
         #expect(model.readingLost && !model.controller.topUpActive)
         #expect(prefs.values.limit == 80, "put back, not left at 100%")
@@ -218,21 +172,16 @@ struct BatteryUnreadableTests {
     /// Leaving the simulator, its reading doesn't stand in for the real battery's.
     @Test func leavingTheSimulatorDropsItsReading() {
         let mac = FakeMac()
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch()
         model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
         model.simulation = true
         mac.run(5, model: model)
         #expect(model.snapshot != nil, "the simulator's reading")
-        readable = false
+        mac.batteryUnreadable = true
         model.simulation = false
         #expect(model.snapshot == nil, "the pretend reading is gone")
         #expect(model.readingLost && model.requested.allowCharging)
-        readable = true
+        mac.batteryUnreadable = false
         mac.run(5, model: model)
         #expect(model.snapshot != nil && !model.readingLost)
     }
@@ -240,11 +189,8 @@ struct BatteryUnreadableTests {
     /// The simulator isn't marked unreadable because the real battery was.
     @Test func theSimulatorIsntMarkedUnreadable() {
         let mac = FakeMac()
-        var hooks = mac.hooks
-        hooks.readBattery = { _ in nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(30, model: model)
+        mac.batteryUnreadable = true
+        let model = mac.launch(running: 30)
         #expect(model.readingLost && model.batteryReadFailing)
         model.simulation = true
         mac.run(600, model: model)

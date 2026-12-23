@@ -118,8 +118,7 @@ struct SleepLatchWiringTests {
     /// can't switch the charger off, even if one is handled after the notification.
     @Test func sleepLatchesAndWakeResumes() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.startDischarge(to: 60) == nil)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -143,8 +142,7 @@ struct SleepLatchWiringTests {
     /// switches the charger off again.
     @Test func anAppThatWakesFirstResumesOnALaterResend() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.startDischarge(to: 60) == nil)
         mac.run(10, model: model)
         #expect(mac.chargerOff)

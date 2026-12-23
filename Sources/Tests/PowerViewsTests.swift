@@ -5,11 +5,7 @@ import Testing
 @Suite("Power views: footnote, breakdown and High Power availability")
 @MainActor
 struct PowerViewsTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
+    func start(_ mac: FakeMac) -> AppModel { mac.launch() }
 
     @Test func theFootnoteSaysWherePowerByComponentStands() {
         let off = FakeMac(policy: WritePolicy(adapterControl: true))

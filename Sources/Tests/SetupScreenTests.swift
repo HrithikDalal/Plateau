@@ -90,11 +90,7 @@ struct SetupRowAppTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true), macOSLimit: prefs)
         mac.level.percent = 90
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(20, model: model)
+        let model = mac.launch(limit: prefs, running: 20)
         #expect(model.startDischarge(to: 60) == nil)
         mac.run(90, model: model)
         #expect(model.chargerHeldOff && model.snapshot?.isPluggedIn == false, "this Mac reads unplugged with the charger held off")

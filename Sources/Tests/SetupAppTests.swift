@@ -73,12 +73,6 @@ final class SetupAppRig {
 @Suite("App: setup checks through the helper")
 @MainActor
 struct SetupAppTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     func passed(_ f: SetupFeature, at: Date) -> SetupFeatureState {
         SetupFeatureState(feature: f, consented: true,
                           record: CheckRecord(feature: f, result: .passed, stamp: "Mac16,7 macOS 26C62", checkVersion: 1,
@@ -95,7 +89,7 @@ struct SetupAppTests {
     @Test func quittingStopsTheCheck() async {
         let mac = FakeMac()
         mac.setupStatus = checking(.adapterControl, mac)
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         #expect(model.setupCheckRunning == .adapterControl)
@@ -134,7 +128,7 @@ struct SetupAppTests {
     @Test func statusArrivesWithThePoll() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus(features: [passed(.adapterControl, at: mac.now)])
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         #expect(mac.setupRequests.contains { $0.command == .checkStatus })
@@ -144,7 +138,7 @@ struct SetupAppTests {
 
     @Test func aHelperWithoutSetupChecksLeavesItEmpty() async {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         #expect(model.setup == nil)
@@ -155,7 +149,7 @@ struct SetupAppTests {
         let mac = FakeMac()
         mac.level.percent = 70
         mac.setupStatus = checking(.adapterControl, mac)
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         #expect(model.setupCheckRunning == .adapterControl)
@@ -172,7 +166,7 @@ struct SetupAppTests {
     @Test func pollsQuicklyWhileChecking() async {
         let mac = FakeMac()
         mac.setupStatus = checking(.macOSChargeLimit, mac)
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         let before = mac.setupRequests.count
@@ -183,7 +177,7 @@ struct SetupAppTests {
     @Test func noLostContactWarningWhileChecking() async {
         let mac = FakeMac()
         mac.setupStatus = checking(.adapterControl, mac)
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(40, model: model)
         await drainMain()
         mac.helperDown = true
@@ -194,7 +188,7 @@ struct SetupAppTests {
     @Test func stopSendsStopCheck() async {
         let mac = FakeMac()
         mac.setupStatus = checking(.adapterControl, mac)
-        let model = start(mac)
+        let model = mac.launch()
         model.stopCheck()
         #expect(mac.lastSetupCommand?.command == .stopCheck)
         #expect(mac.lastSetupCommand?.appQuitting == nil, "the person's Stop")
@@ -203,7 +197,7 @@ struct SetupAppTests {
     @Test func switchOffSendsSwitchOff() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus(features: [passed(.adapterControl, at: mac.now)])
-        let model = start(mac)
+        let model = mac.launch()
         model.switchOff(.adapterControl)
         #expect(mac.lastSetupCommand?.command == .switchOff)
         #expect(mac.lastSetupCommand?.setupFeature == .adapterControl)
@@ -212,7 +206,7 @@ struct SetupAppTests {
     @Test func requestCheckSendsItsRequest() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus()
-        let model = start(mac)
+        let model = mac.launch()
         model.requestCheck(.powerMode)
         #expect(mac.lastSetupCommand?.command == .runCheck && mac.lastSetupCommand?.setupFeature == .powerMode)
     }
@@ -220,7 +214,7 @@ struct SetupAppTests {
     @Test func theAppAsksForTheNextCheckOnItsOwn() async {
         let mac = FakeMac()
         mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(60, model: model)
         await drainMain()
         #expect(!mac.setupRequests.contains { $0.command == .runCheck }, "conditions must hold for two minutes first")
@@ -235,7 +229,7 @@ struct SetupAppTests {
         let mac = FakeMac()
         mac.level.percent = 70
         mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 40)
         mac.run(300, model: model)
         await drainMain()
@@ -257,7 +251,7 @@ struct SetupAppTests {
         let mac = FakeMac(policy: WritePolicy())
         mac.level.percent = 90
         mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { passedHere($0, stamp: "Mac16,7 macOS 26B1") })
-        let model = start(mac)
+        let model = mac.launch()
         model.controller.manualDischargeTarget = 60
         mac.run(300, model: model)
         await drainMain()
@@ -274,10 +268,7 @@ struct SetupAppTests {
         mac.level.percent = 80
         mac.setupStatus = SetupStatus(features: [passedHere(.powerMetrics), passedHere(.powerMode), passedHere(.adapterControl),
                                                  passedHere(.macOSChargeLimit, stamp: "Mac16,7 macOS 26B1")])
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.controller.startCalibration(now: mac.now)
         mac.run(300, model: model)
         await drainMain()
@@ -296,10 +287,7 @@ struct SetupAppTests {
         mac.setupStatus = SetupStatus(features: [passedHere(.powerMetrics), passedHere(.powerMode),
                                                  passedHere(.adapterControl, stamp: "Mac16,7 macOS 26B1"),
                                                  passedHere(.macOSChargeLimit)])
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.controller.startCalibration(now: mac.now)
         model.controller.macOSLimitLiftedFrom = 80
         mac.run(300, model: model)
@@ -389,7 +377,7 @@ struct SetupAppTests {
         let mac = FakeMac()
         mac.level.percent = 95
         mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
-        let model = start(mac)
+        let model = mac.launch()
         model.settings.chargeLimit = 80
         model.settings.automaticDischarge = true
         mac.run(300, model: model)
@@ -400,7 +388,7 @@ struct SetupAppTests {
 
     @Test func aRefusedCheckSaysWhy() async {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.requestCheck(.powerMode)
         #expect(model.lastActionMessage == HelperService.setupUnavailable)
     }

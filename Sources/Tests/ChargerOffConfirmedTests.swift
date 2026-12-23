@@ -9,8 +9,7 @@ struct ChargerOffConfirmedTests {
     @Test func aChargerWriteThatFailsIsntShownAsDischarging() {
         let mac = FakeMac()
         mac.smc.failWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startDischarge(to: 60)
         mac.run(30, model: model)
         #expect(!mac.chargerOff, "the fake charger stayed on")
@@ -24,9 +23,7 @@ struct ChargerOffConfirmedTests {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.service.sleepGuardAvailable = false
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 60)
         mac.run(40, model: model)
         #expect(!mac.chargerOff)
@@ -39,9 +36,7 @@ struct ChargerOffConfirmedTests {
     @Test func aDischargeThatRunsHasNoRefusal() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 60)
         mac.run(40, model: model)
         #expect(mac.chargerOff && model.chargerOffRefusal == nil && model.isEnforced)
@@ -56,9 +51,7 @@ struct ChargerOffConfirmedTests {
     @Test func theHelpersReplyIsShownWithoutWaitingForAReading() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         #expect(model.startDischarge(to: 50) == nil)
         #expect(mac.chargerOff, "the fake helper switched the charger off")
         #expect(model.chargerHeldOff, "shown straight away")
@@ -68,8 +61,7 @@ struct ChargerOffConfirmedTests {
 
     @Test func theSimulatorShowsItAtOnceToo() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.simulation = true
         model.sim.charge = 70
         model.tick(advanceSimulation: false)

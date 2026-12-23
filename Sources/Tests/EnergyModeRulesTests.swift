@@ -207,17 +207,11 @@ struct EnergyModeServiceTests {
 @Suite("Energy Mode rules, through the app")
 @MainActor
 struct EnergyModeModelTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func plugInWithAStrongChargerAndACoolBatterySetsHighPower() async {
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
         mac.cablePluggedIn = false
         mac.temperatureC = 31
-        let model = start(mac)
+        let model = mac.launch()
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 90
         model.energyModeRules = r
         mac.run(10, model: model)
@@ -252,7 +246,7 @@ struct EnergyModeModelTests {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.cablePluggedIn = false
         mac.temperatureC = 31
-        let model = start(mac)
+        let model = mac.launch()
         model.energyModeRules.enabled = true
         mac.run(10, model: model)
         mac.cablePluggedIn = true
@@ -272,7 +266,7 @@ struct EnergyModeModelTests {
         mac.temperatureC = 31
         mac.level.percent = 50
         mac.lowPower[.charger] = true
-        let model = start(mac)
+        let model = mac.launch()
         var lp = LowPowerRules(); lp.enabled = true; lp.onCharger = .turnOff; lp.onBattery = .turnOn
         model.lowPowerRules = lp
         model.energyModeRules.enabled = true
@@ -304,7 +298,7 @@ struct EnergyModeModelTests {
     /// Mode path, and turning it off never touches a source that isn't in Low Power (High Power stays).
     @Test func lowPowerModeGoesThroughEnergyMode() async {
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(10, model: model)
         #expect(model.canSwitchLowPowerMode)
         #expect(mac.energyMode[.charger] == .high)
@@ -323,7 +317,7 @@ struct EnergyModeModelTests {
     /// Without the Energy Mode check passed, Low Power Mode can't be switched and nothing is sent.
     @Test func lowPowerModeWaitsForTheEnergyModeCheck() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(10, model: model)
         #expect(!model.canSwitchLowPowerMode)
         model.setLowPowerMode(true)

@@ -32,8 +32,7 @@ struct HelperProbeTests {
     @Test func aKeyTheHelperCouldntReadAtStartIsStillReachableFromTheApp() {
         let mac = FakeMac(unreadableAtStart: ["CHIE"])
         mac.smc.unreadableKeys = []
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.helper == .connected)
         #expect(mac.service.controller!.probe.adapterControl == nil, "the helper hasn't looked again yet")
         #expect(model.probe.adapterControl == .chie)
@@ -63,10 +62,9 @@ struct HelperProbeTests {
 
     @Test func theModelUsesItWhileConnectedAndItsOwnOtherwise() {
         let mac = FakeMac()
-        var hooks = mac.hooks
-        hooks.probe = appOwn                     // the app's own probe saw no charger key
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch {
+            $0.probe = appOwn                     // the app's own probe saw no charger key
+        }
         #expect(model.helper == .connected)
         #expect(model.probe.adapterControl == .chie, "the helper's probe found it")
         #expect(model.feature(.discharge)?.state == .works)

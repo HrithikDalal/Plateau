@@ -9,10 +9,7 @@ struct QuickActionsTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         mac.level.percent = percent
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -33,8 +30,7 @@ struct QuickActionsTests {
         let mac = FakeMac()
         mac.installed = false
         mac.helperDown = true
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.feature(.discharge)?.state == .needsHelper)
         #expect(model.dischargeBlocker?.short == "Needs helper")
         #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
@@ -194,8 +190,7 @@ struct QuickActionsTests {
     /// No Top up or Discharge alongside a calibration.
     @Test func noTopUpOrDischargeDuringACalibration() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.simulation = true
         model.sim.charge = 70
         model.tick(advanceSimulation: false)
@@ -213,8 +208,7 @@ struct QuickActionsTests {
         let mac = FakeMac()
         mac.installed = false
         mac.level.percent = 95
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(model.requested.adapterEnabled, "nothing asks for the charger off")
@@ -260,8 +254,7 @@ struct OverlappingLimitSendTests {
 struct ActionMessageTests {
     @Test func aMessageClearsAfterFiveMinutesOrWhenDismissed() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startCalibration()
         #expect(model.lastActionMessage?.hasPrefix("Calibration didn't start") == true)
         mac.run(295, model: model)
@@ -276,8 +269,7 @@ struct ActionMessageTests {
     @Test func theSameRefusalTwiceRenewsItsTimeAndCounts() {
         let mac = FakeMac()
         mac.cablePluggedIn = false
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.toggleTopUp()
         let first = model.lastActionMessageAt
         #expect(model.lastActionMessage?.hasPrefix("Top up didn't start") == true)
@@ -289,8 +281,7 @@ struct ActionMessageTests {
 
     @Test func aMessageFromReadingsIsntCountedAsARepeat() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.lastActionMessage = "x"
         model.lastActionMessage = "x"
         #expect(model.actionMessageRepeats == 0)
@@ -305,10 +296,7 @@ struct PauseChargingTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
         mac.level.percent = 70
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.confirmLink = { _ in true }
         let before = model.settings.chargeLimit
         #expect(model.limitHeldByMacOS && !model.canSetMacOSLimit)
@@ -321,10 +309,7 @@ struct PauseChargingTests {
     @Test func aLimitLinkWhereMacOSHoldsTheLimitSaysWhy() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.confirmLink = { _ in true }
         let before = model.settings.chargeLimit
         model.handle(url: try #require(URL(string: "plateau://limit/70")))
@@ -339,11 +324,7 @@ struct PauseChargingTests {
 struct ScheduleHintTests {
     func start(policy: WritePolicy, prefs: FakeMacOSLimit? = FakeMacOSLimit(state: 1, limit: 80)) -> AppModel {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
-        var hooks = mac.hooks
-        if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        return model
+        return mac.launch(limit: prefs)
     }
 
     /// Before a task is added, the form says what it would really do on this Mac.
@@ -377,8 +358,7 @@ struct CalibrationConfirmTests {
     /// The fake Mac must outlive the model: its hooks hold it unowned.
     func start() -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         return (mac, model)
     }
 
@@ -397,8 +377,7 @@ struct CalibrationConfirmTests {
 
     @Test func aBlockedCalibrationDoesntAsk() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         var asked = false
         model.confirmCalibration = { asked = true; return true }
         model.startCalibrationAfterConfirming()

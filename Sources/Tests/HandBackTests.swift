@@ -8,8 +8,7 @@ struct HandBackTests {
     /// A discharge is confirmed, then replies start timing out: the link is in error, not gone.
     func dischargingWithLateReplies() -> (FakeMac, AppModel) {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startDischarge(to: 60)
         #expect(mac.chargerOff)
         mac.replyDelay = 5
@@ -35,8 +34,7 @@ struct HandBackTests {
     @Test func nothingIsSentWhenTheHelperIsntInstalled() {
         let mac = FakeMac()
         mac.installed = false
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         let before = mac.sent.count
         model.shutdown()
         #expect(mac.sent.count == before)
@@ -58,8 +56,7 @@ struct HandBackTests {
     /// The reset to a helper of another version goes as soon as the mismatch shows.
     @Test func aMismatchedHelperIsResetAtOnce() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startDischarge(to: 60)
         #expect(mac.chargerOff, "held for the earlier app")
         mac.helperProtocol = HelperIPC.protocolVersion + 1   // reinstalled from another build

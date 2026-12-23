@@ -974,10 +974,7 @@ struct MacOSLimitVerificationTests {
 struct MacOSLimitAppWiringTests {
     func start(_ prefs: FakeMacOSLimit, policy: WritePolicy = WritePolicy(adapterControl: true, macOSChargeLimit: true)) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -1296,10 +1293,7 @@ struct MacOSLimitAppWiringTests {
 struct MacOSLimitLiftTests {
     func start(_ prefs: FakeMacOSLimit) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -1615,10 +1609,7 @@ struct MacOSLimitOnBatteryTests {
                onCharger: Bool = true) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         mac.cablePluggedIn = onCharger
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -1642,8 +1633,7 @@ struct MacOSLimitOnBatteryTests {
     @Test func nothingToPauseOnBattery() {
         let mac = FakeMac(policy: WritePolicy())      // no macOS limit: Plateau's own 80% applies
         mac.level.percent = 85
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.chargeLimit = 80
         mac.run(10, model: model)
         #expect(model.notices.contains { $0.contains("Nothing pauses charging at 80%") }, "on the charger it's worth saying")
@@ -1762,10 +1752,7 @@ struct ScheduleMacOSLimitOutcomeTests {
     @Test func aRefusedChangeIsLoggedAsFailed() {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let mac = FakeMac(policy: WritePolicy(macOSChargeLimit: true), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         prefs.failWrites = true
         var final: String?
         #expect(model.perform(.setChargeLimit(85)) { final = $0 } == AppModel.sentToHelperOutcome)

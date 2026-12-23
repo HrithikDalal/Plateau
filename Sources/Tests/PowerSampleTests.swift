@@ -263,15 +263,9 @@ struct PowerMetricsPolicyTests {
 @Suite("Power sample: the app asks only when allowed")
 @MainActor
 struct PowerSampleModelTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func nothingIsAskedWithThePolicyOff() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = start(mac)
+        let model = mac.launch()
         model.powerBreakdown.wanted = true
         mac.run(60, model: model)
         #expect(!model.canSamplePower && !model.requestPowerSample())
@@ -282,7 +276,7 @@ struct PowerSampleModelTests {
     @Test func whileWantedItIsAskedEveryTenSecondsAndShown() {
         let mac = FakeMac(policy: WritePolicy(powerMetrics: true))
         mac.powerMetricsOutput = .success(PowerMetricsParseTests.modern)
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.canSamplePower)
         mac.run(30, model: model)
         #expect(!mac.sent.contains(.powerSample), "nothing until something wants it")
@@ -299,7 +293,7 @@ struct PowerSampleModelTests {
 
     @Test func aFailedSampleLeavesTheConnectionAlone() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMetrics: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         #expect(model.requestPowerSample())
         #expect(model.helper == .connected, "a sample is no judge of the link")
@@ -308,7 +302,7 @@ struct PowerSampleModelTests {
 
     @Test func neverInTheSimulator() {
         let mac = FakeMac(policy: WritePolicy(powerMetrics: true))
-        let model = start(mac)
+        let model = mac.launch()
         model.simulation = true
         #expect(!model.canSamplePower && !model.requestPowerSample())
     }
