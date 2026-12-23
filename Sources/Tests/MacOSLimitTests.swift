@@ -1004,6 +1004,25 @@ struct MacOSLimitAppWiringTests {
         #expect(prefs.values.limit == 85)
     }
 
+    /// plateau://pause asks about the limit it will really set, the same one it then sets (final review).
+    @Test func thePauseQuestionNamesTheLimitPauseSets() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 100)
+        let (mac, model) = start(prefs)
+        mac.level.percent = 87
+        mac.run(10, model: model)
+        #expect(model.pauseLimit == 85)
+        mac.level.percent = 72
+        mac.run(10, model: model)
+        #expect(model.pauseLimit == 80, "never under macOS's lowest")
+        mac.level.percent = 87
+        mac.run(10, model: model)
+        #expect(AppModel.linkDescription(["pause"], step: 5, pauseTo: model.pauseLimit)
+                == "Set the charge limit to 85%, the current charge rounded down to a step of 5% (it stays there until changed)")
+        #expect(AppModel.linkDescription(["pause"], pauseTo: 87)
+                == "Set the charge limit to 87%, the current charge (it stays there until changed)")
+        #expect(AppModel.linkDescription(["pause"]) == "Set the charge limit to the current charge (it stays there until changed)")
+    }
+
     /// The link's question names the limit that will really be set.
     @Test func aLinkBetweenStepsSaysWhichLimitItSets() {
         #expect(AppModel.linkDescription(["limit", "83"], limitRange: 80...100, step: 5, byMacOS: true)

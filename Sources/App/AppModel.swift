@@ -481,8 +481,8 @@ final class AppModel {
 
     var features: [FeatureStatus] { withSetupWords(Self.withEnergyFeature(matrixFeatures)) }
 
-    /// Energy use per app is read from `top` (app-side); the matrix in Core predates it and still says
-    /// "not implemented". Corrected here so Core, part of the helper's build ID, stays as installed.
+    /// Energy use per app is read from `top` (app-side); the matrix (AppCore/Capabilities.swift) predates
+    /// it and still says "not implemented". Corrected here; since the Core split it could move into the matrix.
     static func withEnergyFeature(_ list: [FeatureStatus]) -> [FeatureStatus] {
         list.map { f in
             guard f.id == .appEnergy, f.state == .notImplemented else { return f }
@@ -500,7 +500,7 @@ final class AppModel {
         }
         if simulation {
             // The simulator has no Energy Mode of its own, so the High Power rules never act there
-            // (`canSwitchEnergyMode`): not listed as simulated. Changed here, not in Core (the helper's build ID).
+            // (`canSwitchEnergyMode`): not listed as simulated. Changed here; since the Core split it could move into the matrix.
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
                                           policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)).map { f in
                 guard f.id == .highPowerRules else { return f }
@@ -1558,12 +1558,19 @@ final class AppModel {
         return "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery."
     }
 
-    func pauseChargingNow() {
-        guard let p = snapshot?.percent else { return }
-        if let why = limitChangeBlocked { say(why); return }
-        // Under macOS's limit, the step at or below the charge, so charging stops now rather than 2% on.
+    /// What `plateau://pause` sets: the charge now, or the lowest limit if the charge is lower. Under
+    /// macOS's limit, the step at or below the charge, so charging stops now rather than 2% on. The
+    /// link's question names the same value. nil without a reading.
+    var pauseLimit: Int? {
+        guard let p = snapshot?.percent else { return nil }
         let step = LimitInput.step(macOSLimit: canSetMacOSLimit)
-        setLimit(max(ChargeSettings.limitRange.lowerBound, p / step * step))
+        return max(limitInputRange.lowerBound, p / step * step)
+    }
+
+    func pauseChargingNow() {
+        guard let to = pauseLimit else { return }
+        if let why = limitChangeBlocked { say(why); return }
+        setLimit(to)
     }
 
     /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
@@ -1789,7 +1796,7 @@ final class AppModel {
     /// will really be set (UX r3 R3-4, UI r4 m11). `byMacOS`: macOS's Charge Limit takes it.
     /// `calibrating`: a calibration is running, which `stop` would end.
     static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, step: Int = 1, byMacOS: Bool = false,
-                                calibrating: Bool = false) -> String? {
+                                calibrating: Bool = false, pauseTo: Int? = nil) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
         case "limit":
@@ -1804,7 +1811,10 @@ final class AppModel {
         case "discharge": return value.map { "Discharge the battery to \($0)%" }
         case "topup": return "Top up to 100%"
         case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
-        case "pause": return "Set the charge limit to the current charge (it stays there until changed)"
+        case "pause":
+            guard let to = pauseTo else { return "Set the charge limit to the current charge (it stays there until changed)" }
+            let how = step > 1 ? "the current charge rounded down to a step of \(step)%" : "the current charge"
+            return "Set the charge limit to \(to)%, \(how) (it stays there until changed)"
         case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
         // Matched the way `handle` acts on them, so the same link with more after these words asks too.
         case "stop": return calibrating ? "Stop the calibration that is running (it can't be resumed)" : nil
@@ -1880,7 +1890,8 @@ final class AppModel {
         // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
         if let what = Self.linkDescription(parts, limitRange: limitInputRange, step: limitInputStep, byMacOS: canSetMacOSLimit,
-                                           calibrating: controller.calibration != nil), !confirmed(what) {
+                                           calibrating: controller.calibration != nil,
+                                           pauseTo: limitChangeBlocked == nil ? pauseLimit : nil), !confirmed(what) {
             say("Link not followed: \(Self.shortLink(url))")
             return
         }
