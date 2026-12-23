@@ -19,7 +19,7 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (80–100%) |
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
 | Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (check not yet run) |
-| Low Power Mode rules | ❌ | ✅ once `lowPowerMode` is on (unchecked) |
+| Low Power Mode rules | ❌ | ✅ once `lowPowerMode` is on (unchecked). From protocol 6 (2026-12-22): once `powerMode` is on, since Low Power Mode is Energy Mode's Low Power |
 | Sailing, heat protection, stop on sleep, limits below 80% | ❌ | ❌ no verified way on this Mac |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
 
@@ -433,6 +433,10 @@ reinstall from the latest commit.
   back at the next plug-in (or when the charge rises above the level unplugged), so the next unplug at
   90% isn't still in Low Power Mode; a setting you made is never undone. A change the helper couldn't
   make is reported. A hand toggle goes to the source macOS is using.
+  (Since 2026-12-23, `d238fd3`: what the battery had before the rule is saved, so the put-back also
+  happens after a relaunch, whenever the battery is above the low level or on the charger, and only
+  while macOS still shows Low Power on battery. It goes back to the mode the battery had, not always
+  Automatic. A put-back that fails is sent again every 30 s, five tries, then every 5 minutes.)
 - Notifications show while Plateau is the active app (they were dropped then, including "Send a test");
   the notification baseline waits for the helper's first answer (a mismatched helper was "news" at
   every launch); switches for events that can't happen here are off with the reason; when permission
@@ -1073,8 +1077,15 @@ Not verified on hardware: every check run inside the daemon (rather than by hand
    read-only recorder logging `pmset -g battlimit` and the battery current every 10 s. PASS → set
    `SetupFeature.noLimitFormApproved = true` and record the run in SAFETY.md; anything else → leave it
    false and report.
+   Since `1c1da77` (2026-12-23) this build's `--verify-*` also sees the installed older helper (its
+   lock under the old name, `helper-running.lock` beside the record, as in every build before
+   `c9da2e4`) and refuses to run beside it, as SAFETY §4b asks. Stop it first with
+   `sudo launchctl bootout system/com.plateau.helper` (it rolls back as it stops) and start it again
+   afterwards with `sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist`.
 2. **Task 16, live run.** Quit Plateau, `make install`, open it: **Update helper** (one password).
-   Expect the consent file, the kept policy and protocol 5. Watch the app check `powerMetrics`,
+   Expect the consent file, the kept policy and protocol 6 (was 5 before 2026-12-22's `5506309`).
+   Energy Mode stays off until its version 2 check passes, which the app asks for by itself ("Audit
+   fixes" at the end). Watch the app check `powerMetrics`,
    `powerMode`, `adapterControl` and `macOSChargeLimit` and switch each on; stop one midway (restored,
    recorded as stopped); switch one off and back on; remove the helper and install it again (features
    back without a check). Record the results here.
@@ -1093,3 +1104,39 @@ different versions get the usual "reinstall the helper" handling. Files from bef
 with `led` or `ledOriginal` (dropped as it loads, never outstanding, the light never written), saved
 settings with `magsafeIndicatesLimit`, and a leftover `checks/magsafeLED.json` (not read). Updating the
 helper is enough; nothing needs deleting by hand.
+
+### Audit fixes (2026-12-22 and 23, protocol 6; code only, fakes and renders; nothing installed)
+
+Commits `acb0396` to `2102f94` on `helper-next`: the fixes from the code, security, architecture and UX
+audits of 2026-12-22, and from the review of those fixes. SAFETY.md says what each one does. What
+matters for the live steps above:
+
+- **Protocol 6.** Low Power Mode is Energy Mode's Low Power (`pmset powermode 1`), behind the
+  `powerMode` switch. The `setLowPowerMode` command and the `lowPowerMode` policy switch are gone; a
+  policy that still names `lowPowerMode` loads, with that key ignored. The installed helper, from
+  before protocol 6, and this app show the usual "reinstall the helper" until Task 16.
+- **The policy file alone decides.** Each switch needs this Mac's stamp (`verifiedOn`) and, for the
+  four checked features, its check's current version (`checkVersions`; a missing entry counts as 1).
+  Energy Mode's check is now version 2 (it always tries Low Power), so **after the update Energy Mode
+  is off until that check passes again**. The app asks for it by itself once the helper is connected;
+  every switch whose check is still at version 1 keeps working.
+- **Locks** live in `locks/`, a folder only root can enter. The installer removes the old
+  `helper-state.json.lock` and `helper-running.lock`. Until then this build's `--verify-*` and
+  `--reset` treat an older helper holding the old name as running, and never create the old files
+  (Task 15 above).
+- **Minimum macOS 26.4** (`MIN_MACOS` in the Makefile, stamped into the bundle).
+- Also: the helper's log is trimmed in place past 2 MB to its newest 0.5 MB, by one writer; a reply
+  gives up 2 s after it starts, however slowly the caller reads; a failed check whose switch-off can't
+  be saved stays off while the helper runs. Heat protection on the charger switch starts at 25% or
+  more, pauses for 5 minutes, then charges for at least 5, and ends a pause at 23%; automatic
+  discharge waits for it. Quitting puts back a Top up's lift of macOS's limit, from the simulator too.
+  No check is offered while that limit is lifted, and a check cut short by quitting runs again. Low
+  Power rule changes are retried like the High Power rules'; the High Power rules put back only
+  Plateau's own High; the simulator can't change the real Energy Mode. Links that keep the Mac awake
+  until turned off, or stop a calibration, ask first, with Cancel as the default.
+- **Rulings:** switching Energy Mode off doesn't put back Plateau's own High or Low
+  Power (SAFETY §2a, §3); the helper doesn't check the caller's code signature (SAFETY §2.4, accepted:
+  ad hoc signing, a new code hash every build); the admin scripts' trust model is written down instead
+  of building the planned root-step change (SAFETY §5a: a program running as you could replace the
+  whole ad hoc signed app).
+- Results at `2102f94`: 955 tests in 152 suites pass, admin script 32 cases.

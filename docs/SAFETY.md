@@ -29,11 +29,18 @@ and since macOS's limit outlives Plateau, "keep the limit after quitting" is hel
 Stop-charging-on-sleep needs a pause *below* that limit, which Plateau has no verified way to do, so the
 app doesn't list it here. Sailing is held by macOS: its limit lets the battery sit a point or two under
 without charging (seen 2026-12-22 at 78–79% under 80%). Heat protection uses the charger switch instead
-(`CHIE`, §4): above the threshold, and only while the battery is really charging (100 mA or more), the
-charger goes off so the Mac runs from the battery, for at least 5 minutes at a time; never at 20% or
-below, and the usual rules bring the charger back before sleep, when Plateau quits or crashes, and when
-the helper starts. It is allowed by the charger switch's check (`adapterControl`) but **not yet tried on
-this Mac** with a real hot battery. Top up and calibration's charge steps work by
+(`CHIE`, §4), and is off by default. Above the threshold, and only on a real charge (macOS reports the
+battery charging, or 100 mA or more) at 25% or more, the charger goes off so the Mac runs from the
+battery for 5 minutes. Then the charger stays on for at least 5 minutes, warm or not, before another
+pause can start, so the battery gets charge back between pauses; a load heavier than the charger can
+still bring the charge down. A pause ends early at a reading of 23% or below: the gauge refreshes about
+once a minute, and three points above 20% cover a drain of up to 2% a minute, so no reading reaches
+20%. The charging window holds through a moment without the helper (a reply that doesn't come) and
+through a relaunch of Plateau. Automatic discharge waits while a heat pause or its charging window runs,
+so a pause during macOS's charge to full isn't taken for the end of that charge. Top up stays under heat
+protection; calibration overrides it. The usual rules bring the charger back before sleep, when Plateau
+quits or crashes, and when the helper starts. It is allowed by the charger switch's check
+(`adapterControl`) but **not yet tried on this Mac** with a real hot battery. Top up and calibration's charge steps work by
 **lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
 `--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
 because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
@@ -53,7 +60,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   and `mclLimitValue = <percent>` to root's `com.apple.smartcharging.topoffprotection` preferences and
   posting `com.apple.smartcharging.defaultschanged`; values below 80% reportedly register too. The
   domain also holds battery-learning data and must never be deleted wholesale (batt issue #190).
-  `MCLFeatureState = 2` appears after "Charge to Full Once" (macOS 27.2.1 report).
+  `MCLFeatureState = 2` appears after "Charge to Full Once" (macOS 27.2.1 report). Plateau needs
+  macOS 26.4 or later, the first with this limit (`MIN_MACOS` in the Makefile).
 - **The other app.** Its 1.39 changelog says "Completely rebuilt charge control with macOS 27 support" and
   that limits below 80% need a toggle "for the best experience with Apple's new charge control
   systems" (developer statement; that it uses this exact mechanism is an inference).
@@ -70,7 +78,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 ## 2. Write controls (defence in depth)
 
 1. **Whitelist.** The helper can write only `CHTE`, `CH0B`, `CH0C`, `CHIE` and `CH0I`, with
-   fixed values (`Sources/Hardware/SMCKeys.swift`), plus run `pmset -b|-c lowpowermode 0|1` (one power source; a request that names none is refused), plus set
+   fixed values (`Sources/Hardware/SMCKeys.swift`), plus set
    exactly two keys in root's `com.apple.smartcharging.topoffprotection` preferences
    (`MCLFeatureState` = 1, `mclLimitValue` = 80–100) and post `com.apple.smartcharging.defaultschanged`
    (`Sources/Helper/MacOSLimitControl.swift`). It never deletes that domain or touches its other keys.
@@ -78,9 +86,11 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    Protocol 3 (branch `helper-next`) adds two programs, each with fixed arguments and only behind its
    own switch: `/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist` (read-only: one
    sample of about 1 s; 5 s limit, 512 KB output cap, at most once every 10 s, the cached sample
-   otherwise) and `/usr/bin/pmset -b|-c powermode 0|1|2` (Energy Mode for one named source; 1.5 s
-   limit). `powermode` isn't in this Mac's `pmset` manual page, so that write is unverified, like
-   `lowpowermode`. The supervised check `sudo com.plateau.helper --power-sample` runs the same fixed
+   otherwise) and `/usr/bin/pmset -b|-c powermode 0|1|2` (Energy Mode for one named source, never
+   `-a`; a request that names none is refused; 1.5 s limit). `powermode` isn't in this Mac's `pmset`
+   manual page, so that write is unverified. From protocol 6 (this build), Low Power Mode is Energy
+   Mode's Low Power (`powermode 1`), behind the same switch; the separate `pmset lowpowermode` command
+   and its policy switch are gone. The supervised check `sudo com.plateau.helper --power-sample` runs the same fixed
    powermetrics command once, whatever the policy says (it's a check run by hand, like `--verify-*`),
    and prints what the parser understood.
 2. **Probe gate.** A mechanism is usable only if its key exists on this Mac.
@@ -88,19 +98,32 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    `/Library/Application Support/Plateau/helper-policy.json` and accepts it only if it's **owned by
    root and not group- or world-writable**, and so is the folder it's in. It's opened without
    following a symbolic link, and the owner and mode checked are those of the file actually read. A
-   missing, malformed, linked or loosely-permissioned file means no writes. Each mechanism (`adapterControl`, `chargeInhibit`, `lowPowerMode`,
+   missing, malformed, linked or loosely-permissioned file means no writes. Each mechanism (`adapterControl`, `chargeInhibit`,
    `macOSChargeLimit`, and from protocol 3 `powerMetrics` and `powerMode`) is a separate switch.
    `powerMetrics` gates a read-only command too, so a fresh install runs nothing new. The two new
-   switches are written to the file only when on, and need their `verifiedOn` stamp like the others. A policy written before a mechanism existed still loads,
-   with that mechanism off; one that still names `magsafeLED` (the removed MagSafe light) loads with that key ignored (`LightRemovalTests`). This is unit-tested (`policyFileMustBeRootOwnedAndNotWritableByOthers`).
+   switches are written to the file only when on, and need their `verifiedOn` stamp like the others.
+   **The file alone decides what the helper may write.** Each time the helper loads it, a switch
+   counts only if its `verifiedOn` entry is this Mac's stamp (model and macOS build) and, for the four
+   switches the helper checks itself (§2a), its `checkVersions` entry is the current version of that
+   check (a missing entry counts as 1). Any other switch loads as off, and the policy note says why.
+   So after a macOS update, or once a check has changed, the feature is off until its check passes
+   again. A policy written before a mechanism existed still loads,
+   with that mechanism off; one that still names `magsafeLED` (the removed MagSafe light) or
+   `lowPowerMode` (before protocol 6) loads with that key ignored (`LightRemovalTests`,
+   `OlderVersionsTests`). This is unit-tested (`policyFileMustBeRootOwnedAndNotWritableByOthers`).
 4. **Caller check.** The daemon's socket is `root:admin`, mode 0660, so the kernel refuses anyone
    outside the admin group before the daemon sees them; each connection is then checked again
    (`getpeereid` and group lookup). At most 8 connections are served at once; more are closed
-   unanswered, and each request must arrive within 2 s in all. Malformed requests and requests over 64 KB are rejected. What this can't do: any
-   program running as an admin user can talk to the helper without a password (there's no signing
-   identity to tell Plateau's app from another program). The commands are fixed and bounded: the
-   charger off down to the 5% floor, macOS's limit within 80–100%, defaults, status, and from protocol 3
-   (each behind its switch) one power sample and Energy Mode for one source.
+   unanswered. Each request must arrive within 2 s in all, and each reply gives up 2 s after it
+   starts, however slowly the caller reads it, so a slow reader can't keep one of the 8 places.
+   Malformed requests and requests over 64 KB are rejected. **Accepted (security audit M1):** the
+   helper checks the caller's user, not the program. It doesn't check the connecting program's code
+   signature or audit token: Plateau is ad hoc signed and its code hash changes with every build, so
+   there's no stable identity to check. So any program running as an admin user can talk to the helper
+   without a password and send it any of its commands. The commands are fixed and bounded: the
+   charger off down to the 5% floor, macOS's limit within 80–100%, defaults, status, from protocol 3
+   (each behind its switch) one power sample and Energy Mode for one source, and from protocol 4 the
+   setup checks (§2a).
 5. **Battery floor.** The helper refuses to disable the adapter at or below 5% (or when the level is
    unknown), and its 15-second watchdog re-enables the adapter if the battery reaches the floor
    mid-discharge. Separately, the app never targets a discharge below 10% (URL, schedule and UI included).
@@ -120,23 +143,39 @@ these hold:
    script, never taken from the app. Without the file the helper runs no check.
 2. **A pass of that feature's check, run by the helper on this Mac.** For the charger and macOS's
    limit, the same supervised checks as the `--verify-*` commands (§4, §4b), run
-   inside the daemon with the same preconditions, restore and rollback record. Energy Mode is set to
-   another mode on each power source, read back and put back within seconds; that change isn't in the
-   rollback record, so a helper killed in those seconds leaves the other mode set (System Settings →
-   Battery puts it back). Power readings run the read-only `powermetrics` sample. A pass records the
-   Mac's stamp and the check's version; a pass from another Mac, macOS build or check version doesn't
-   count. A check that fails switches its feature off, whatever was on before.
+   inside the daemon with the same preconditions, restore and rollback record. Energy Mode's check
+   (version 2) takes the power sources one at a time, charger first: it sets Low Power on a source
+   that isn't in it, or Automatic on one already in Low Power, and reads it back. Then it puts every
+   source it touched back as it found it. A put-back that fails or doesn't read back is tried once
+   more; if it still doesn't take, the check fails and names the mode to set in System Settings →
+   Battery. A pass needs every change read back and the sources back as they started. The check also
+   notes whether macOS's own Low Power flag (`lowpowermode`) followed, as evidence only, not as a
+   condition for passing. These changes last seconds and aren't in the rollback record, so a helper
+   killed meanwhile leaves the mode it set (System Settings → Battery puts it back). Power readings run
+   the read-only `powermetrics` sample. A pass writes the switch, this Mac's stamp (`verifiedOn`) and
+   the check's version (`checkVersions`) into the policy in one write, and the helper loads a switch
+   only while both are current (§2.3). So after a macOS update, or after a check changes (Energy Mode's
+   is at version 2, so a pass from an earlier helper doesn't count), the feature is off until its check
+   passes again; while Plateau runs, it asks for that check again by itself. A check that fails
+   switches its feature off, whatever was on before. If that switch-off can't be saved (a full disk),
+   the running helper keeps the feature off all the same, shows the failed result, and tries the save
+   again at its next request or 15 s watchdog tick. A restart of the helper before the save succeeds
+   loses that hold: the feature is back on with its earlier pass.
 
 Any program in the admin group can talk to the socket (§2.4), so without a password such a program can:
 
 - **ask for a consented check to run.** Effect: what the check does (the charger off for up to 5
-  minutes; macOS's limit raised for up to 15 minutes), restored at the end. At most one start per
+  minutes; macOS's limit raised for up to 15 minutes; Energy Mode changed on each source for a few
+  seconds), restored at the end. At most one start per
   feature per hour, one check at a time, and none while the change record lists anything outstanding
   (other than Plateau's own held macOS limit). Once `adapterControl` is on, the same program can
   already switch the charger off with `apply`.
 - **switch features off.** That only makes the Mac do less. A feature switched off can be switched
   back on the same way, but only through a new pass (`runCheck`); switching off doesn't withdraw
-  consent.
+  consent. Switching Energy Mode off puts nothing back: while it's off Plateau sends no Energy Mode
+  change, so a power source Plateau set to High Power or Low Power stays so unless you change it in
+  System Settings → Battery (Energy Mode isn't in the rollback record). Once Energy Mode is on again,
+  Plateau's own High, or the low-battery rule's Low Power, can be put back as usual.
 
 It can't switch on a feature that failed or wasn't checked, add a feature to the consent, change the
 policy's stamp, or skip a check's preconditions or restore. This replaces the earlier claim that only
@@ -150,7 +189,21 @@ until macOS reports what the preferences hold, after the app quits too; the app 
 limit back" meanwhile. If the charger is unplugged then, the check counts as not run (macOS takes the
 limit once it's plugged in) and is tried again later. The helper also stops a
 check when the app stops answering for 90 seconds, when the Mac goes to sleep, and when the helper is
-stopped, and doesn't start one while the Mac is going to sleep.
+stopped, and doesn't start one while the Mac is going to sleep. Plateau stops a running check as it
+quits. A check cut short this way (quitting, sleep, the app falling silent, the helper stopping, a
+reset) runs again later by itself; one you stop from Plateau runs again only when you ask.
+
+**When Plateau asks for a check by itself.** These are the app's rules; the helper's own limits are
+the ones above. The app asks for one check at a time (power readings, Energy Mode, charger, macOS's
+limit, in that order) once that check's conditions have held for 2 minutes, and offers the same
+feature again no sooner than an hour and a minute later: the helper allows one start an hour and
+times it from when the request reaches it. It doesn't ask while the charger is held off for any
+reason (a heat pause included), while a discharge, Top up or calibration that can run is running, or
+while macOS's limit is lifted to 100% for a Top up or calibration that can run, or waits to be put
+back: the helper changes nothing else while a check runs, so the limit couldn't be put back until the
+check ended. **Check again** waits in that last case too, and says why. A discharge, Top up or
+calibration that can't run (its feature off after a macOS update, say) doesn't hold the checks back:
+it carries on by itself once its check has passed.
 
 **macOS's limit check has two forms.** With a limit on, it raises the limit 10 points and puts it back
 (the form in §4b). With no limit set, it sets an 80% limit and removes it again. **The no-limit form is
@@ -180,24 +233,26 @@ doesn't ask for it, and the app says it can't check this yet on a Mac with no li
 | One reply from the helper is lost | The app keeps the helper's last "charger off" confirmation until the helper's own 90 s watchdog would have acted, so a running manual discharge isn't cancelled by one dropped reply. After that it assumes the charger is back on. An automatic discharge is different: in a link error it can't be used, so the app wants the charger back at once. It shows "asked back on" only once a request asking for it has actually been sent and not confirmed; a build whose link-error retry is only a status poll (protocol 2, the installed one) has sent nothing new, so it keeps showing "switched off", which is then true, until the helper's watchdog puts the charger back (round 6 review). When replies return, the automatic discharge starts again, so one lost reply can switch the charger on and off once. **Decided (you, 2026-12-21): keep this fail-safe behaviour**: the charger comes back at once rather than an automatic discharge riding out the 90 s confirmation. |
 | Every reply times out (protocol 3 build) | The helper acts on each request, but the app hears only "timed out" and its link stays in error. The app's retry (every 5 s) is then the `apply` it wants, not a bare `status`. A Stop reaches the helper within seconds, and heartbeats keep flowing while a discharge is wanted. A discharge whose start was never confirmed ends at once. One that was confirmed and then went blind ends from the app side about 90 s after the last reply, whatever the update interval (`LateReplyTests`, at 4, 5, 7 and 20 s readings). The retry repeats the last state sent while connected, never one worked out while the policy reads as disabled: it can let the charger back on (and then drops the pause that came with the charger-off state) but never switches it off anew. It never carries "Keep the limit after quitting": the app hasn't quit, so a held pause can't outlast the retries. Past the helper's 90 s watchdog with no reply at all, the retry falls back to status polls, which don't count as contact, so the watchdog restores the defaults instead of the retries holding a pause for good; the one exception is the charger coming back on (a Stop, the end of a discharge), which is sent once even then (`RetryPauseBoundTests`). |
 | The helper doesn't switch the charger off (a refusal, a write that fails, another user in control) | The app counts a wanted charger-off as happening only while the helper confirms it: no "Discharging", a slate gauge, and a notice that it hasn't confirmed (`ReviewRound2AppTests`). |
-| Energy Mode change keeps failing | Retried every 30 s, at most five times; then Plateau says so and stops until you plug in, unplug or the temperature crosses the threshold. A High still waiting when the rules are switched off is dropped. Putting back a mode Plateau set itself (the High Power rules' High on the charger, the low-battery rule's Low Power on battery, both saved across a relaunch) is then tried every 5 minutes instead, and only while macOS still shows that mode: one chosen since is left. |
+| Energy Mode change keeps failing | Retried every 30 s, at most five times; then Plateau says so and stops until you plug in, unplug or the temperature crosses the threshold. A High still waiting when the rules are switched off is dropped. A Low Power rule's change (Low Power Mode is an Energy Mode change) is kept the same way: sent again every 30 s, at most five times, only while the situation it was made for lasts, and dropped if you change that source by hand; after five tries Plateau stops until you plug in, unplug or the battery reaches the low level. While a setup check runs the helper refuses every Energy Mode change, so neither rule set sends anything then and no tries are used up; what's waiting goes once the check ends. Putting back a mode Plateau set itself (the High Power rules' High on the charger, the low-battery rule's Low Power on battery, both saved across a relaunch) is, after five failed tries, tried every 5 minutes instead, and only while macOS still shows that mode: one chosen since is left. |
 | Two users logged in (fast user switching), each running Plateau | One user's app holds control while it holds a non-default state and keeps in contact. The other user's app may read status and reset to defaults, but its changes are refused ("Another user's Plateau is controlling the battery right now"), and its requests don't count as contact. If the holder's app goes quiet past 90 s, what it held is undone first, before any other request is handled. |
 | A caller hangs up at once, or never sends anything | The daemon ignores SIGPIPE and protects each connection before writing; a caller that already hung up gets no reply. Every connection is served on its own with a 2 s read limit, so one silent caller can't hold up the app. |
+| A caller reads its reply slowly | The reply gives up 2 s after it starts, even against a caller that takes it a byte at a time: the socket doesn't block while the reply is written, and each wait for room lasts only as long as is left. So slow readers free their places by that deadline and can't keep the app out (`HelperSocketHardeningTests`). |
+| The helper's log grows | The daemon writes `/var/log/com.plateau.helper.log` through one writer, the lines from the setup checks' controllers included, so no line lands in the middle of a trim. Every 200 lines it looks at the size, and a log over 2 MB is cut in place to its newest 0.5 MB, starting at a whole line. The trim reads only the log's own file, through a reader opened when the daemon starts, so it keeps the newest part even after the log was removed or something else was put at its path; nothing at that path is ever read into the log. Without such a reader nothing of the log is kept, but the cap still holds (`LogCapTests`). |
 | A write fails | The helper rolls back everything it changed. |
 | A charger write doesn't take | Every charger (and charge-inhibit) write is read back. A switch-off that doesn't read back fails the request, which rolls back. A write that reports an error but reads back as wanted counts as done (so a record can clear when the key already reads `00`). A switch-on (rollback, `--reset`, battery floor, sleep, heartbeat) counts only once `CHIE` reads `00`: until then the record keeps it listed, the helper treats the charger as still off, and the next rollback, request, floor check (every 15 s), sleep or `--reset` tries again. The app's reset and `--reset` say "Reset incomplete" instead of reporting success. |
-| Two Plateau processes change the record at once | The daemon, `--verify-*` and `--reset` all change `helper-state.json` through one lock (`helper-state.json.lock`), re-reading the file before every change, so none saves over another's entry. The lock is never held across a hardware write; a restore that can't take the lock still switches the charger on and leaves the record listing it (the safe direction). `--reset` while the service runs asks the service to reset first, and a process that switched the charger off itself switches it back on in its own rollback even if another process cleared the record meanwhile. Quit Plateau before `--reset`, or its next re-send applies its state again. |
-| A supervised check while the helper service runs | Refused: the daemon holds `helper-running.lock` for as long as it runs, and `--verify-*` must take it first (this works even if the daemon has stopped answering). Stop the service first with `sudo launchctl bootout system/com.plateau.helper`. The other way round, a daemon started while a check holds the lock exits without touching anything, and launchd tries again about 10 s later. |
+| Two Plateau processes change the record at once | The daemon, `--verify-*` and `--reset` all change `helper-state.json` through one lock, `locks/helper-state.lock`, re-reading the file before every change, so none saves over another's entry. The lock files live in `locks/`, a folder only root can enter (mode 0700): anyone who can open a lock file can hold it. Helpers from before that folder lock the record with `helper-state.json.lock` beside it. This build never creates that file; while it's there, a record change takes it too, waiting up to 0.5 s, and while an older build holds it a new entry isn't recorded, so that change isn't made; clearing goes ahead. Installing and uninstalling remove the old file. The lock is never held across a hardware write; a restore that can't take the lock still switches the charger on and leaves the record listing it (the safe direction). `--reset` while the service runs asks the service to reset first, and a process that switched the charger off itself switches it back on in its own rollback even if another process cleared the record meanwhile. Quit Plateau before `--reset`, or its next re-send applies its state again. |
+| A supervised check while the helper service runs | Refused: the daemon holds `locks/helper-running.lock` for as long as it runs, and `--verify-*` must take it first (this works even if the daemon has stopped answering). `--verify-*` and `--reset` also count a helper from before the `locks/` folder, which holds `helper-running.lock` beside the record, as running; when that file is there and free they hold it too until they exit, so such a helper can't start midway. They never create it, and the daemon itself looks only at the new name. Stop the service first with `sudo launchctl bootout system/com.plateau.helper`. The other way round, a daemon started while a check holds the lock exits without touching anything, and launchd tries again about 10 s later. |
 | The charger key reads "off" but the record lists nothing | For example a record deleted by hand, or another battery app. Start-up logs a warning, and `--record` and `--reset` print it. Plateau never writes a key its record doesn't list, so it doesn't switch it back on by itself (§5). |
 | Rollback record's folder not root-owned, or writable by others | A new change can't be recorded there, so it isn't made. Clearing the record is always allowed, so `--reset` and uninstall can finish. The record is saved as a new private file renamed into place, never written through a symbolic link. |
 | Another battery app running alongside the helper | Not detected. Two apps changing the charger or macOS's limit would undo each other's changes: run only one. |
-| `pmset` hangs | Low Power Mode's `pmset` call runs off the daemon's queue, with a 1.5 s limit (under the app's 2 s socket timeout), then is stopped. The watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it. Checked by reading; the daemon itself only runs once installed. Energy Mode's `pmset -b|-c powermode` call (protocol 3) is built the same way. |
+| `pmset` hangs | Energy Mode's `pmset -b|-c powermode` call, which Low Power Mode uses too, runs off the daemon's queue, with a 1.5 s limit (under the app's 2 s socket timeout), then is stopped. The watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it. The daemon and the tests take one request route (`HelperService.handle`): it decides the request on the queue, runs `pmset` off it and builds the reply back on it. The tests run that route with a stand-in for `pmset`; the real call and the daemon's queue run only once installed. |
 | `powermetrics` hangs or floods (protocol 3) | It runs off the daemon's queue with a 5 s limit and a 512 KB output cap, then is stopped. Its result is handed back to the daemon's queue. At most one run every 10 s: other requests get the cached sample and its age. A failed run clears the cached sample. A plist that doesn't parse, or values outside 0–10 kW, give "not available", never a guess. Checked by reading, with the parser tested on plausible samples; the real output format has never been seen (it needs root). |
 | App and helper from different builds | Both send their protocol version and check the other's before reading anything else. A mismatch shows in the app as "reinstall the helper", with every write disabled. The helper handles nothing from a mismatched app except a reset, which only moves back to the Mac's defaults: the app sends one as soon as it sees the mismatch, so a pause held for an older app ("Keep limit when app is closed") is released without a reinstall. A helper installed before this change refuses even that, so reinstalling stays the fix there. `--version` prints the helper-code ID it was built from (`Sources/Core`, `Hardware`, `Helper`); the app's Hardware & Safety page compares it with its own copy of that code. |
-| macOS update after a check passed | Each mechanism in the policy file names the Mac model and macOS build it was checked on (`verifiedOn`). One checked on another model or build, or with no stamp, loads as disabled, and the policy note names it, until its check passes again. |
+| macOS update, or a changed check, after a check passed | Each mechanism in the policy file names the Mac model and macOS build it was checked on (`verifiedOn`), and each the helper checks itself also the version of the check that passed (`checkVersions`; a missing entry counts as 1). One checked on another model or build, with no stamp, or by an older version of its check, loads as disabled, and the policy note names it, until its check passes again. While Plateau runs, it asks for that check again by itself (§2a). |
 | Rollback record from another helper version, or damaged | Read field by field, so an older or newer record still loads. Values to write back (macOS's limit) come only from a trusted record of a schema this helper knows. An unreadable record is copied to `helper-state.json.corrupt` before it is replaced, and `--reset` says so: it restores the charger defaults, and you check macOS's Charge Limit in System Settings. `--record` shows the record without root. |
 | Rollback record from a helper that had the MagSafe light | The light's entry (`led`) and its saved byte (`ledOriginal`) are dropped as the record loads: they aren't outstanding, they don't block `--reset` or uninstalling, and the light is never written. Every other entry loads and restores as before (`LightRemovalTests`). |
-| macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone**: it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
-| Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app re-reads macOS and does so only if macOS still shows the 100% Plateau set; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Only the app does this, so if Plateau is quit during Top up and not reopened, macOS stays at 100% until Plateau is reopened, `--reset` is run, or the limit is set in System Settings. |
+| macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone** (quitting does put back a lift to 100% for Top up or calibration: next row): it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
+| Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app reads macOS's limit again, then asks the helper, which writes only if the preferences still hold the 100% Plateau wrote; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Quitting Plateau puts the limit back too, also when you quit from the simulator after a real lift. If that put-back is refused or fails, or Plateau crashes or is killed during Top up, macOS stays at 100% until Plateau, run again on the real battery, puts it back, `--reset` is run, or the limit is set in System Settings. A lift that would come right after macOS's limit check waits for a reading taken after the check ended, so the value put back later is yours, not the check's raised limit. While the limit is lifted for a Top up or calibration that can run, or waits to be put back, Plateau asks for no setup check (§2a). |
 | `--verify-adapter` stopped (Ctrl-C, `kill`, closing the Terminal) | SIGINT/SIGTERM/SIGHUP only set a stop flag (dispatch source, not signal context). The test loop checks it 4 times a second, restores `CHIE` to `00`, reads it back and exits 130. |
 | `--verify-adapter`: Mac told to sleep (lid, Apple menu) | Idle sleep is refused and a no-idle-sleep assertion is held for the test. On forced sleep the test stops, restores and confirms `CHIE`, and only then lets the Mac sleep (waits up to 10 s). |
 | `--verify-adapter`: restore doesn't take | `CHIE` is read back after the restore; if it isn't `00` the restore is retried once. If it still isn't, the test prints **RESTORE FAILED** with the `--reset` command and exits 3, and the record stays on disk. |
@@ -226,16 +281,28 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
 **Residual risks.**
 - `plateau://` links (for Shortcuts) can be opened by any app or web page; browsers ask before opening
   them. They can only do what the buttons do: discharge targets stay at 10% or more, and nothing runs
-  that the policy doesn't allow.
-- Low Power Mode, when the policy allows it, is switched with `pmset -b|-c lowpowermode` for one power
-  source, never `-a`: the other source's Energy Mode is yours. A normal system setting. The `lowpowermode` option isn't in this Mac's `pmset` manual page (macOS 27.3), so, like the
-  SMC writes, it stays off until it's tried here with your go-ahead. It isn't part of the rollback record, so `--reset` and uninstalling don't change it back;
-  you can change it in System Settings → Battery or Control Centre.
+  that the policy doesn't allow. Plateau asks Allow or Cancel before a link that changes charging or
+  Low Power Mode, keeps the Mac awake until turned off, or stops a running calibration. Cancel is the
+  default, so Return never allows a link.
+- Low Power Mode is Energy Mode's Low Power. When the policy allows Energy Mode (`powerMode`), Plateau
+  sets it with `pmset -b|-c powermode 1` for one power source, never `-a`: the other source's Energy
+  Mode is yours. Turning it off sets Automatic, and only over Low Power: a source in High Power stays as
+  it is. The low-battery rule's Low Power is put back to the battery's mode from before the rule,
+  after a relaunch too, once the battery is above the low level or on the charger, and only while
+  macOS still shows Low Power on battery. A normal system setting. It isn't part of the rollback record, so `--reset` and
+  uninstalling don't change it back; you can change it in System Settings → Battery or Control Centre.
 - Energy Mode (protocol 3, `powerMode` switch) is switched with `pmset -b|-c powermode`, another normal
   system setting that isn't in the manual page. It isn't in the rollback record either: set it back in
-  System Settings → Battery. Whether `powermode 1` and `lowpowermode 1` are the same setting is
-  unknown. So while the High Power rules are on and allowed, they own the charger source, and the Low
-  Power rules' charger action is dropped.
+  System Settings → Battery. The High Power rules put back only Plateau's own High: macOS is read again
+  first and a charger it shows in another mode is left as it is; High sent over a charger already in
+  High Power isn't counted as Plateau's, and a Low Power change on the charger ends Plateau's claim.
+  While the High Power rules are on and allowed, they own the charger source, and the Low Power rules'
+  charger action is dropped. **Switching Energy Mode off puts nothing back:** while it's off Plateau
+  sends no Energy Mode change, so a source Plateau set to High Power or Low Power stays so meanwhile.
+  Switching the Low Power rules off doesn't put their Low Power back either: they forget it. Switching the High Power rules off, with Energy Mode still on, does put
+  Plateau's own High back to Automatic. The simulator never changes the real Mac's Energy Mode: its
+  Low Power rules keep their own memory, and a change decided on one side is dropped if Plateau
+  switches sides before it is sent.
 - Keep awake holds a standard idle-sleep (or display-sleep) assertion while it's on. macOS releases it
   when Plateau quits or crashes. It doesn't stop a forced sleep (lid closed, Apple menu → Sleep).
 - SIGKILL, a crash, a kernel panic or power loss during the off phase (usually about 60 s, about 120 s without a charger-input reading, at most 150 s) can't be caught. Without
@@ -327,6 +394,16 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   arguments, one named source, rule transitions and the too-warm latch (`EnergyModeRulesTests`); the new
   wire fields, policy flags and saved field (`EncodingGoldenTests`). Each fix was checked by breaking it
   on purpose, and every breakage made at least one test fail.
+- **Tested (fakes, audit fixes of 2026-12-22 and 23, protocol 6):** the policy's check versions and a
+  failed check whose switch-off can't be saved (`SetupCheckRunnerTests`); files from protocol 5 and
+  before (`OlderVersionsTests`); the reply deadline (`HelperSocketHardeningTests`); the log cap
+  (`LogCapTests`); older helpers' lock names (`OlderHelperLockTests`); whole-or-nothing file writes
+  (`AtomicWriteTests`); the Energy Mode check's put-back (`PowerModeVerificationTests`); the High
+  Power put-back and the Low Power rules' retries and put-back (`EnergyModeRecoveryTests`,
+  `LowPowerRulesModelTests`); the simulator kept off the real Mac (`SimulatorSeparationTests`); heat
+  protection's floor margin and charging window (`HeatTests`, `MacOSLimitAppWiringTests`); the
+  macOS-limit put-back at quit (`MacOSLimitLiftTests`); the app's setup-check rules (`SetupAppTests`);
+  the link questions (`LinkQuestionTests`). None of it has run on this Mac yet.
 - **Not tested by any automated test:** the keep-awake power assertion and the idle-sleep assertion
   (real IOKit calls), the real `NSWorkspace` sleep and wake notifications (the tests call the same
   methods directly), and the real `pmset` call (tests inject a stand-in; they never reach `pmset`).
@@ -392,7 +469,7 @@ Then enable only what passed, with a root-owned file:
 
 ```sh
 sudo tee "/Library/Application Support/Plateau/helper-policy.json" >/dev/null <<'JSON'
-{ "adapterControl": true, "chargeInhibit": false, "lowPowerMode": false,
+{ "adapterControl": true, "chargeInhibit": false,
   "macOSChargeLimit": false,
   "evidence": { "adapterControl": "CHIE verified <date> via --verify-adapter: PASS" },
   "verifiedOn": { "adapterControl": "<the stamp the passing check printed, e.g. Mac16,7 macOS 25D125>" } }
@@ -401,6 +478,10 @@ sudo chown root:wheel "/Library/Application Support/Plateau/helper-policy.json"
 sudo chmod 644 "/Library/Application Support/Plateau/helper-policy.json"
 sudo launchctl kickstart -k system/com.plateau.helper
 ```
+
+A switch written by hand also needs its check's current version in `checkVersions`, unless that
+version is 1, as a missing entry counts as 1 (§2.3). Today only `powerMode`'s check is past 1: it needs
+`"checkVersions": { "powerMode": 2 }`.
 
 ### 4b. Checking that Plateau can set macOS's Charge Limit (`--verify-macos-limit`)
 
@@ -482,10 +563,10 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | See what Plateau has changed | `build/com.plateau.helper --record` (no root, read-only) |
 | Undo any hardware change now | `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`, or after a verification run the same copy that ran it, e.g. `sudo /var/tmp/plateau-verify-4/com.plateau.helper --reset`. Any build from 2026-12-18 on reads older records; the copies in `-2` and `-3` predate the macOS-limit record, so don't use them for that. Exit 0: nothing left. Exit 1 with "Reset incomplete": the charger or charging didn't read back; run it again, then restart the Mac if it still fails. Exit 3: only macOS's Charge Limit couldn't be put back (set the limit in System Settings → Battery). Exit 4: nothing is recorded, but the charger key doesn't read its default (next row), or can't be read (from protocol 3 this includes a guessed entry from an unreadable record, cleared by `--reset` while the key couldn't be read): whether the charger is on can't be told. |
 | The charger key reads "off" and nothing is recorded | `--record` shows a WARNING line. Quit every other battery app (one may have set it) and run `--record` again. If it still says so, restart the Mac; whether a restart resets the key hasn't been checked on this Mac. Plateau has no command that writes a key its record doesn't list; adding one is your decision. |
-| Disable all writes, keep the helper | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper` |
+| Disable all writes, keep the helper | `sudo rm "/Library/Application Support/Plateau/helper-policy.json" && sudo launchctl kickstart -k system/com.plateau.helper`. With the consent file in place, Plateau runs a feature's check again by itself after a macOS update or a changed check (or when you ask), and a pass writes the policy again; to stop that, also remove `/Library/Application Support/Plateau/setup-consent.json` (installing or updating the helper from the app records it again) |
 | Install, update or remove the helper from the app | **Hardware & Safety → Helper**: **Install helper**, **Update helper**, **Start helper**, **Remove helper**. Each asks for an administrator password in macOS's own dialog, then runs `Plateau.app/Contents/Resources/Helper/plateau-admin.sh` as root, which runs the install script below with `--yes --from` that folder, or the uninstall script. The buttons are disabled while a discharge, Top up or calibration runs, because changing the helper stops it. See §5a |
 | Install the helper | `make helper`, then `shasum -a 256 build/com.plateau.helper` as yourself, then `sudo scripts/install-helper.sh <that checksum>`. It refuses on a checksum mismatch. It writes the launchd file from its own copy and refuses if `scripts/com.plateau.helper.plist` differs from it, then checks both installed files against what it checked before starting the service. The checksum guards against installing a different build than the one you checked; it can't guard against someone who can already change files in your project folder, so review `git status` and `git diff` before running the script with `sudo` |
-| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. It exits 3 when only macOS's limit is left, 4 when the charger key reads "off" with nothing recorded, 1 for any other failure; the app reads these and offers **Remove anyway** only for 3. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket and state, keeping the daemon log and the `verify-*.log` evidence. The policy, the consent file and the check results (`checks/`) are kept, so a reinstall brings the same features back without a check (unless the stamp changed); `--forget` deletes them too (the app's **Remove and forget the checks**) |
+| Remove the helper completely | `sudo scripts/uninstall-helper.sh`: stops the daemon (which rolls back) and waits for it, runs `--reset`, and **stops without removing anything if the charger or charging isn't confirmed back**. It exits 3 when only macOS's limit is left, 4 when the charger key reads "off" with nothing recorded, 1 for any other failure; the app reads these and offers **Remove anyway** only for 3. Otherwise it prints `--record` and the charger key as evidence and deletes the binary, plist, socket and state, and the lock files (`locks/`, and the old names beside the record), keeping the daemon log and the `verify-*.log` evidence. The policy, the consent file and the check results (`checks/`) are kept, so a reinstall brings the same features back without a check (unless the stamp or a check's version changed); `--forget` deletes them too (the app's **Remove and forget the checks**) |
 | Remove it although macOS's limit couldn't be put back | `sudo scripts/uninstall-helper.sh --accept-leftovers` (only when `--reset` exits 3; then set the limit in System Settings) |
 | Remove it although the charger key reads "off" with nothing recorded | `sudo scripts/uninstall-helper.sh --accept-charger-warning` (only when `--reset` exits 4, after the row above) |
 | Also remove the logs | `sudo scripts/uninstall-helper.sh --purge-logs` |
@@ -503,9 +584,18 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   dialog reads "Allow administrator access for a script started by …?" and warns that Apple couldn't
   verify the script. Plateau says what it's about to do on the page before the dialog opens. The
   warning appears because Plateau isn't signed with a paid Apple Developer ID.
-- **The scripts run as root from inside the app bundle,** which the logged-in user can change. That's
-  the same trust as running `sudo scripts/…` from the project folder. The SHA-256 check stops a
-  different helper binary being installed; it doesn't stop a changed script.
+- **The scripts run as root from inside the app bundle, which your account can change.** Any program
+  running as you could change those scripts, or replace the whole app (it's ad hoc signed, so there's
+  no developer signature a replacement would have to match), and it would get root the next time you
+  click **Install helper**, **Update helper**, **Start helper** or **Remove helper** and type your
+  password. The SHA-256 check stops a different helper binary being installed; it doesn't stop a
+  changed script, and a replaced app carries its own checksum. Running `sudo scripts/…` from the
+  project folder has the same exposure. Plateau doesn't try to close this: a program running as you
+  could replace the app whatever the app checked. What you can do: keep Plateau.app where the account
+  you work in can't change it. `make install` copies it as you, so that copy is yours; and Plateau's
+  helper talks only to administrator accounts, which can write to /Applications, so putting it there
+  isn't enough on its own. Don't run software you don't trust, and treat the password prompt as the
+  boundary: type your password only after clicking one of those buttons yourself.
 - **A clean environment.** Run this way, the root shell inherits the caller's whole environment: on
   macOS 27.3 that included the user's `PATH`, with folders the user can write to ahead of `/usr/bin`.
   The root `/bin/sh` is bash 3.2, which also acts on variables such as `SHELLOPTS` and `PS4` before
