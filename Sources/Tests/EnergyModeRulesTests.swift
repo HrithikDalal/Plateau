@@ -235,6 +235,19 @@ struct EnergyModeModelTests {
         #expect(mac.energyModeCalls.count == 2, "only on transitions")
     }
 
+    /// The simulator has no Energy Mode of its own (`canSwitchEnergyMode` is false there), so Hardware &
+    /// Safety doesn't list the High Power rules among what it simulates: Settings says they stay off.
+    @Test func theSimulatorDoesntListTheHighPowerRulesAsSimulated() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .simulationOnly, persist: false, hooks: mac.hooks)
+        #expect(model.simulation && !model.canSwitchEnergyMode)
+        let row = model.feature(.highPowerRules)
+        #expect(row?.state == .unsupported && row?.label == "Not in the simulator", "\(String(describing: row))")
+        let groups = FeatureGrouping.groups(model.features, simulated: model.isPureSimulation)
+        #expect(groups.first { $0.title == "Simulated" }?.rows.contains { $0.name == FeatureID.highPowerRules.rawValue } == false)
+        #expect(groups.flatMap(\.rows).contains { $0.name == FeatureID.highPowerRules.rawValue }, "still listed")
+    }
+
     @Test func withThePolicyOffNothingIsSent() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.cablePluggedIn = false

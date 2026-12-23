@@ -496,8 +496,15 @@ final class AppModel {
                                           macOSLimit: previewMacOSLimit)
         }
         if simulation {
+            // The simulator has no Energy Mode of its own, so the High Power rules never act there
+            // (`canSwitchEnergyMode`): not listed as simulated. Changed here, not in Core (the helper's build ID).
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true))
+                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)).map { f in
+                guard f.id == .highPowerRules else { return f }
+                return FeatureStatus(id: f.id, state: .unsupported,
+                                     detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
+                                     technical: f.technical, label: "Not in the simulator")
+            }
         }
         return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
