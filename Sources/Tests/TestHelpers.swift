@@ -26,5 +26,7 @@ final class MemoryStateStore: StateStore {
 }
 
 /// Runs work the model queued on the main queue (rule-driven changes are sent on the next turn).
-/// Suspending lets the main queue run them: a test running on it can't spin the run loop for that.
-@MainActor func drainMain() async { try? await Task.sleep(nanoseconds: 50_000_000) }
+/// Three turns: what a queued piece of work queues in turn runs too.
+@MainActor func drainMain() async {
+    for _ in 0..<3 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+}
