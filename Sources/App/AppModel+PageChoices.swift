@@ -100,17 +100,30 @@ struct ShortcutLink: Equatable {
     /// The feature it needs, or nil when it only stops something or keeps the Mac awake.
     let feature: FeatureID?
 
-    static let all: [ShortcutLink] = [
-        ShortcutLink(link: "plateau://limit/80", summary: "Sets the charge limit to 80%, or to the number you put at the end.", feature: .chargeLimit),
-        ShortcutLink(link: "plateau://discharge/50", summary: "Runs from the battery down to 50%, then goes back to the charger.", feature: .discharge),
-        ShortcutLink(link: "plateau://topup", summary: "Charges to 100% once. It ends when you unplug.", feature: .topUp),
-        ShortcutLink(link: "plateau://calibrate", summary: "Starts a calibration run, which takes several hours.", feature: .calibration),
-        ShortcutLink(link: "plateau://pause", summary: "Sets the charge limit to the charge right now. It stays there until you change it.", feature: .chargeLimit),
-        ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running.", feature: nil),
-        ShortcutLink(link: "plateau://lowpower/1", summary: "Turns Low Power Mode on for the power source in use. Put 0 at the end to turn it off.", feature: .lowPowerMode),
-        ShortcutLink(link: "plateau://awake/60", summary: "Keeps the Mac awake for 60 minutes. Put 30, 180 or on (until you turn it off) at the end instead.", feature: nil),
-        ShortcutLink(link: "plateau://awake/off", summary: "Lets the Mac sleep again.", feature: nil),
-    ]
+    /// Every link, worded for the limits this Mac takes (`limitRange`: 80–100% where macOS's Charge
+    /// Limit is Plateau's to set), so a summary never promises a limit that would be raised.
+    static func all(limitRange: ClosedRange<Int>) -> [ShortcutLink] {
+        let low = limitRange.lowerBound, high = limitRange.upperBound
+        return [
+            ShortcutLink(link: "plateau://limit/80", summary: "Sets the charge limit to 80%. Put another number at the end for another limit, from \(low)% to \(high)%.", feature: .chargeLimit),
+            ShortcutLink(link: "plateau://discharge/50", summary: "Runs from the battery down to 50%, then goes back to the charger.", feature: .discharge),
+            ShortcutLink(link: "plateau://topup", summary: "Charges to 100% once. It ends when you unplug.", feature: .topUp),
+            ShortcutLink(link: "plateau://calibrate", summary: "Starts a calibration run, which takes several hours.", feature: .calibration),
+            ShortcutLink(link: "plateau://pause", summary: "Sets the charge limit to the charge right now, or to \(low)% if the charge is lower. It stays there until you change it.", feature: .chargeLimit),
+            ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running.", feature: nil),
+            ShortcutLink(link: "plateau://lowpower/1", summary: "Turns Low Power Mode on for the power source in use. Put 0 at the end to turn it off.", feature: .lowPowerMode),
+            ShortcutLink(link: "plateau://awake/60", summary: "Keeps the Mac awake for 60 minutes. Put 30, 180 or on (until you turn it off) at the end instead.", feature: nil),
+            ShortcutLink(link: "plateau://awake/off", summary: "Lets the Mac sleep again.", feature: nil),
+        ]
+    }
+}
+
+extension AppModel {
+    /// The Shortcuts page's links, for the limits this Mac takes: macOS's 80–100% wherever macOS holds
+    /// the limit, even before Plateau may set it (the link's badge says what's missing until then).
+    var shortcutLinks: [ShortcutLink] {
+        ShortcutLink.all(limitRange: limitHeldByMacOS ? LimitInput.macOSRange : limitInputRange)
+    }
 }
 
 /// A page's one line on why something can't start, with the way on when there is one.
@@ -135,15 +148,19 @@ extension AppModel {
         if !readingLost && !canUse(.calibration) {
             switch feature(.calibration)?.state {
             case .needsHelper?:
-                let step: String
+                // Installed once, its checks may have passed already: then only the helper is missing.
+                let fresh = "Calibration needs Plateau's helper, then a passing charger check on this Mac."
                 switch helper {
-                case .notInstalled: step = "Install helper…"
-                case .stopped: step = "Start helper…"
-                case .differentCode: step = "Update helper…"
-                case .running, .unused: step = "Show helper"
+                case .notInstalled:
+                    return PageNotice(text: fresh, action: .showHelper, actionTitle: "Install helper…")
+                case .stopped:
+                    return PageNotice(text: "Calibration needs Plateau's helper, which isn't running.", action: .showHelper, actionTitle: "Start helper…")
+                case .differentCode:
+                    return PageNotice(text: "Calibration needs the helper that comes with this version of Plateau.",
+                                      action: .showHelper, actionTitle: "Update helper…")
+                case .running, .unused:
+                    return PageNotice(text: fresh, action: .showHelper, actionTitle: "Show helper")
                 }
-                return PageNotice(text: "Calibration needs Plateau's helper, then a passing charger check on this Mac.",
-                                  action: .showHelper, actionTitle: step)
             case .writeDisabled?:
                 return PageNotice(text: "Calibration needs \(SetupRow.title(.adapterControl)), which isn't on yet.",
                                   action: .showHelper, actionTitle: "Show setup")

@@ -303,8 +303,9 @@ struct ShortcutsPage: View {
             PageSection(title: "Links") {
                 Text("In the Shortcuts app, add the Open URL action and paste one of these links into it.")
                     .font(TypeScale.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                ForEach(ShortcutLink.all, id: \.link) { entry in
-                    if entry.link != ShortcutLink.all.first?.link { Hairline() }
+                let links = model.shortcutLinks
+                ForEach(links, id: \.link) { entry in
+                    if entry.link != links.first?.link { Hairline() }
                     row(entry)
                 }
             }

@@ -102,8 +102,9 @@ struct PageChoicesTests {
         let (mac, model) = start(policy: WritePolicy())
         defer { withExtendedLifetime(mac) {} }
         model.confirmLink = { _ in false }       // nothing listed changes anything here
-        #expect(Set(ShortcutLink.all.map(\.link)).count == ShortcutLink.all.count, "no link twice")
-        for entry in ShortcutLink.all {
+        let links = model.shortcutLinks
+        #expect(Set(links.map(\.link)).count == links.count, "no link twice")
+        for entry in links {
             #expect(entry.link.hasPrefix("plateau://"))
             #expect(!entry.summary.isEmpty && entry.summary.hasSuffix("."), "\(entry.link)")
             #expect(!entry.summary.contains("plateau://"), "\(entry.link): the link itself is shown beside it")
@@ -115,8 +116,26 @@ struct PageChoicesTests {
         model.sleepControl.stop()
     }
 
+    /// Where macOS's Charge Limit is Plateau's to set, it takes 80% to 100%: the limit and pause links
+    /// say so, rather than promise a limit or "the charge right now" below 80%.
+    @Test func limitLinksNameTheLimitsThisMacTakes() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true))
+        defer { withExtendedLifetime(mac) {} }
+        #expect(model.canSetMacOSLimit)
+        let summary = Dictionary(uniqueKeysWithValues: model.shortcutLinks.map { ($0.link, $0.summary) })
+        #expect(summary["plateau://limit/80"]?.hasSuffix("from 80% to 100%.") == true)
+        #expect(summary["plateau://pause"]?.contains("or to 80% if the charge is lower") == true)
+        // Held by macOS, not yet Plateau's to set: still macOS's range, never 20%.
+        let (mac2, held) = start(policy: WritePolicy(), helper: false)
+        defer { withExtendedLifetime(mac2) {} }
+        #expect(held.limitHeldByMacOS && !held.canSetMacOSLimit)
+        #expect(held.shortcutLinks.first { $0.link == "plateau://limit/80" }?.summary.hasSuffix("from 80% to 100%.") == true)
+        let sim = AppModel(launchMode: .simulationOnly, persist: false)
+        #expect(sim.shortcutLinks.first { $0.link == "plateau://limit/80" }?.summary.hasSuffix("from 20% to 100%.") == true)
+    }
+
     @Test func linksNameTheFeatureTheyNeed() {
-        let features = Dictionary(uniqueKeysWithValues: ShortcutLink.all.map { ($0.link, $0.feature) })
+        let features = Dictionary(uniqueKeysWithValues: ShortcutLink.all(limitRange: 80...100).map { ($0.link, $0.feature) })
         #expect(features["plateau://limit/80"] == .chargeLimit)
         #expect(features["plateau://discharge/50"] == .discharge)
         #expect(features["plateau://topup"] == .topUp)
@@ -150,8 +169,11 @@ struct CalibrationNoticeTests {
         let notice = model.calibrationNotice(helper: .notInstalled)
         #expect(notice == PageNotice(text: "Calibration needs Plateau's helper, then a passing charger check on this Mac.",
                                      action: .showHelper, actionTitle: "Install helper…"))
-        #expect(model.calibrationNotice(helper: .stopped)?.actionTitle == "Start helper…")
-        #expect(model.calibrationNotice(helper: .differentCode)?.actionTitle == "Update helper…")
+        // Installed before: its checks may have passed already, so only the helper is named.
+        #expect(model.calibrationNotice(helper: .stopped) == PageNotice(text: "Calibration needs Plateau's helper, which isn't running.",
+                                                                        action: .showHelper, actionTitle: "Start helper…"))
+        #expect(model.calibrationNotice(helper: .differentCode) == PageNotice(text: "Calibration needs the helper that comes with this version of Plateau.",
+                                                                              action: .showHelper, actionTitle: "Update helper…"))
         #expect(model.calibrationNotice(helper: .unused)?.actionTitle == "Show helper")
     }
 
