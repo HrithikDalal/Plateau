@@ -47,11 +47,10 @@ extension AppModel {
         limitWork.outstanding == 0 && link.macOSLimitPrefsCount > limitWork.prefsNeededPast
     }
 
-    /// A heat pause that holds the limit goes on while the helper can't be reached for a moment, and also
-    /// where Plateau may no longer set the limit: it's still there, so the charger isn't switched off too.
+    /// A heat pause goes on as long as its limit is there, as last heard: while the helper can't be reached
+    /// for a moment, and where Plateau may no longer set the limit. The charger isn't switched off too.
     var heatHoldStands: Bool {
-        guard !simulation, let hold = controller.heatHoldAt, controller.macOSLimitLiftedTo == hold else { return false }
-        if case .error = helper { return true }
+        guard !simulation, let hold = controller.heatHoldAt else { return false }
         return controller.holdLanded(at: hold) && link.macOSLimitPrefs?.limitOn == hold
     }
 

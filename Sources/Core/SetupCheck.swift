@@ -7,9 +7,7 @@ public enum SetupFeature: String, Codable, CaseIterable, Sendable {
     case powerMetrics, powerMode, adapterControl, macOSChargeLimit
 
     /// Goes up when a check's pass rule changes: a pass from an older version no longer counts, and the
-    /// feature is checked again by itself (no password).
-    /// Bumped when a check changes what it proves; a pass from an older version doesn't count, and the
-    /// check runs again by itself. Energy Mode is at 2: since Low Power Mode is switched as Energy Mode's
+    /// check runs again by itself (no password). Energy Mode is at 2: since Low Power Mode is switched as Energy Mode's
     /// Low Power, its check always writes Low Power (version 1 did only by circumstance).
     public var checkVersion: Int {
         switch self {

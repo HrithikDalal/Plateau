@@ -327,6 +327,21 @@ struct ChargingPauseAppTests {
         #expect(switchOnly.model.heatDetail.contains("by switching the charger off for 5 minutes at a time"))
     }
 
+    /// While a setup check runs the helper changes nothing. Hot then, the pause starts once it's over, at the
+    /// charge the battery has by that time: one fixed earlier would run the battery down to it.
+    @Test func heatDuringASetupCheckPausesAfterItAtTheChargeThen() {
+        let m = PausingMac(policy: WritePolicy(macOSChargeLimit: true))
+        m.mac.setupStatus = SetupStatus(running: RunningCheck(feature: .powerMode, startedAt: m.mac.now))
+        m.run(40)
+        m.model.settings.heatProtectionEnabled = true; m.model.settings.maxTemperatureC = 35; m.mac.temperatureC = 37
+        m.run(60)
+        #expect(m.model.pauseBlocker?.short == "Checking" && m.model.controller.heatHoldAt == nil)
+        m.reach(64); m.run(60)
+        m.mac.setupStatus?.running = nil
+        m.run(60)
+        #expect(m.model.controller.heatHoldAt == 65 && m.prefs.values.limit == 65)
+    }
+
     @Test func unpluggingEndsItAndPutsTheLimitBack() {
         let m = PausingMac()
         m.model.startPause(); m.reach(61); m.run(10)
