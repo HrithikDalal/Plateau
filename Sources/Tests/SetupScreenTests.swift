@@ -38,6 +38,24 @@ struct SetupScreenTests {
         #expect(w(state(.powerMode, .passed), running: running) == "On, checked 22 Dec")
     }
 
+    /// A pass that no longer counts (macOS updated, or the check changed) runs again by itself, so its row
+    /// says what that check is waiting for, as a refused or stopped row does: "checking again" alone hid
+    /// a condition that could keep it from ever starting (macOS's limit above 90%, say).
+    @Test func aStalePassSaysWhatItsCheckIsWaitingFor() {
+        let limitTooHigh = "Waiting: macOS's limit needs to be 90% or lower"
+        let updated = state(.macOSChargeLimit, .passed, stamp: "Mac16,7 macOS 25A1")
+        #expect(SetupRow.words(updated, running: nil, waiting: limitTooHigh, now: dec22, stamp: stampNow, on: false) == limitTooHigh)
+        #expect(SetupRow.words(updated, running: nil, waiting: nil, now: dec22, stamp: stampNow, on: false)
+                == "macOS was updated: checking again")
+        let olderCheck = SetupFeatureState(feature: .powerMode, consented: true,
+                                           record: CheckRecord(feature: .powerMode, result: .passed, stamp: stampNow, checkVersion: 1,
+                                                               helperSource: "test", finishedAt: dec22))
+        #expect(SetupRow.words(olderCheck, running: nil, waiting: "Waiting: a battery reading", now: dec22, stamp: stampNow, on: false)
+                == "Waiting: a battery reading")
+        #expect(SetupRow.words(olderCheck, running: nil, waiting: nil, now: dec22, stamp: stampNow, on: false)
+                == "Plateau's check changed: checking again")
+    }
+
     @Test func titlesAndNotices() {
         #expect(SetupRow.title(.adapterControl) == "Charger control")
         #expect(SetupNotices.passed(.adapterControl) == "Charger control is on: it passed its check on this Mac")

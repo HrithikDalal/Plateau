@@ -46,7 +46,8 @@ enum SetupRow {
             if r.stillCounts(stamp: stamp) {
                 return on ? "On, checked \(shortDate(r.finishedAt))" : "Off: check it again to switch it on"
             }
-            return r.stamp != stamp ? "macOS was updated: checking again" : "Plateau's check changed: checking again"
+            // It runs again by itself: say what it waits for, as a refused or stopped row does.
+            return waiting ?? (r.stamp != stamp ? "macOS was updated: checking again" : "Plateau's check changed: checking again")
         case .failed:
             return "Didn't pass: \(r.detail ?? "no reason was given")"
         case .refused:
