@@ -29,9 +29,9 @@ enum HelperError: Error, CustomStringConvertible, Equatable {
 enum HelperExit {
     /// `--reset`:
     /// - 0: nothing outstanding;
-    /// - 1: the charger or charging is still recorded as changed (uninstall must stop);
-    /// - 3: only macOS's Charge Limit couldn't be put back; the charger and
-    ///   charging are at their defaults (uninstall may go on with `--accept-leftovers`);
+    /// - 1: the charger is still recorded as changed (uninstall must stop);
+    /// - 3: only macOS's Charge Limit couldn't be put back; the charger is at its default (uninstall
+    ///   may go on with `--accept-leftovers`);
     /// - 4: nothing is recorded, but the charger key doesn't read its default (another app, or a record
     ///   removed by hand): uninstall stops until that's understood.
     static func reset(outstanding: [String], unrecorded: Bool = false) -> Int32 {

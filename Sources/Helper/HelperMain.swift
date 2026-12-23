@@ -156,7 +156,7 @@ struct HelperMain {
             return
         }
         let r = store.read()
-        if r.unreadable { print("UNREADABLE: treated as \"charger and charging may be changed\"; --reset restores those") }
+        if r.unreadable { print("UNREADABLE: treated as \"the charger may be changed\"; --reset restores it") }
         print("outstanding changes: \(r.state.dirty.isEmpty ? "none" : r.state.dirty.sorted().joined(separator: ", "))")
         if !r.state.assumed.isEmpty {
             print("listed only because an earlier record was unreadable (not known to be changed): \(r.state.assumed.sorted().joined(separator: ", "))")

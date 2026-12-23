@@ -186,7 +186,7 @@ final class HelperSetupTests {
         }
     }
 
-    /// uninstall-helper.sh exit 1 after --reset: the charger or charging wasn't confirmed back. Its last
+    /// uninstall-helper.sh exit 1 after --reset: the charger wasn't confirmed back. Its last
     /// line is only "how to start the service again", so the cause gets its own words (review).
     @Test func refusedRemovalForTheChargerSaysSo() {
         let runner = FakeAdminRunner()

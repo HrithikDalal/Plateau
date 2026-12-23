@@ -62,11 +62,9 @@ follows the other app. Hard requirements from the owner:
 
 ## Left open
 
-- `CHIE` (the charger switch) passed its owner-run check on 2026-12-17; `ACLC` (the MagSafe light) is
-  still unverified (`--verify-led` not run). Both stay off in the helper policy until the owner adds them
-  (SAFETY §4).
-- This Mac has no SMC key that pauses charging. Its 80% limit is macOS's own Charge Limit (`pmset -g
-  battlimit`, read-only); public sources say the other app 1.39+ uses that same limit, so the other app most likely set
-  it (SAFETY §1, §1a). Plateau can set that limit only through the helper, and only once
-  `--verify-macos-limit` passes. Quit the other app before any check: the helper refuses while its app runs.
-- Launch at login (needs `SMAppService`, a system setting; not added).
+- Not yet run on this Mac: heat protection, calibration and keep awake, and protocol 6 (its Energy Mode
+  version 2 check and the no-limit form of the macOS Charge Limit check). SAFETY §6 lists what has run.
+- This Mac has no SMC key that pauses charging. Its limit is macOS's own Charge Limit, which Plateau sets
+  through the helper within 80–100% once the macOS Charge Limit check passes (SAFETY §1, §1a). `CHIE`
+  (the charger switch) is the only SMC key Plateau writes. The MagSafe light (`ACLC`) failed its check on
+  2026-12-22 and was removed.

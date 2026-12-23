@@ -19,7 +19,7 @@
 # (--accept-charger-warning goes on); 1 any other failure. The app's Hardware & Safety page reads these.
 #
 # The rollback also puts macOS's own Charge Limit back as it was, if Plateau changed it.
-# If the charger or charging can't be confirmed back at its defaults, nothing is removed: the helper
+# If the charger can't be confirmed back at its default, nothing is removed: the helper
 # binary and its rollback record are what can still restore it (see docs/SAFETY.md §4).
 set -uo pipefail
 # Root runs only what's in the system folders, whatever PATH sudo passed on (SAFETY §5a).
@@ -58,14 +58,14 @@ fi
 
 # 2. Explicit rollback from the on-disk record (covers crashes and --verify runs, and restores macOS's
 #    Charge Limit, which stopping the daemon deliberately leaves alone). Stop on failure.
-#    --reset exits 0 when nothing is left, 1 when the charger or charging is, 3 when only macOS's Charge
+#    --reset exits 0 when nothing is left, 1 when the charger is, 3 when only macOS's Charge
 #    Limit is, 4 when the charger key reads "off" with nothing recorded.
 STOPPED_NOTE="The helper service is stopped. To start it again: sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist"
 if [[ -x $HELPER ]]; then
   "$HELPER" --reset
   RESET=$?
   if (( RESET == 3 && LEFTOVERS )); then
-    echo "macOS's Charge Limit couldn't be put back. The charger and charging are at their defaults."
+    echo "macOS's Charge Limit couldn't be put back. The charger is at its default."
     echo "Set the limit you want in System Settings → Battery → Charging."
   elif (( RESET == 4 && CHARGER_WARNING )); then
     echo "Going on although the charger key reads \"off\" with nothing recorded (see the WARNING above)."
