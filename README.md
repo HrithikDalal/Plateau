@@ -200,8 +200,8 @@ anywhere in the app, opens this page at the helper or at that check.
 
 <p align="center"><img src="docs/screenshots/setup-one-failed.png" width="640" alt="Setting up on this Mac: Power by component and Energy Mode on, Charger switch didn't pass with a Check again button, macOS's Charge Limit not checked yet"></p>
 
-- **Stop** ends a check and puts back what it changed. A check you stop isn't started again until you
-  ask.
+- **Stop** ends a check and puts back what it changed. Plateau doesn't start a check you stopped again
+  by itself: its row says **Stopped: you stopped it**, and **Check again** runs it when you're ready.
 - **Switch off** turns a feature off and undoes its change to the charger or macOS's limit. Energy
   Mode stays as Plateau left it: set it in System Settings → Battery. **Check and switch on** checks
   the feature again and turns it back on if it passes.
