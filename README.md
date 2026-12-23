@@ -435,10 +435,10 @@ repository's social preview (on GitHub: **Settings → General → Social previe
 
 <a href="https://hrithikdalal.com/kiln/"><img src="docs/brand/kiln-badge.svg" height="56" alt="Kiln"></a>
 
-Plateau is made by [Kiln](https://hrithikdalal.com/kiln/), which also makes plugins for WordPress.
-Plateau keeps its own icon and colours: inside the app, each colour stands for a battery state. Kiln's
-logo files are in [docs/brand](docs/brand), and Plateau has a page on Kiln's site:
-[hrithikdalal.com/kiln/plateau](https://hrithikdalal.com/kiln/plateau/).
+Plateau is made by [Kiln](https://hrithikdalal.com/kiln/), Hrithik's personal brand for things made
+with AI in spare time. Each Kiln tool is small and started with something that was annoying enough to
+fix. They're all free, and the code is on GitHub. Plateau also has a page on
+[Kiln's site](https://hrithikdalal.com/kiln/plateau/).
 
 ## Licence
 

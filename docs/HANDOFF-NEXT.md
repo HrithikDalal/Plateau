@@ -819,8 +819,9 @@ means heat.
   by Kiln." Info.plist has the same copyright line, which Finder's Get Info shows. Bundle IDs stay
   `com.plateau.*`.
 - **README:** a banner (`docs/brand/plateau-banner.png`, drawn from `plateau-banner.html`) with the
-  kiln mark as a badge, a "Made by Kiln" byline, and a "Made by Kiln" section with the wordmark.
-  Kiln's logo files are in `docs/brand`.
+  kiln mark as a badge, a "Made by Kiln" byline linking to Kiln's site, and a "Made by Kiln" section
+  with `docs/brand/kiln-badge.svg` (the white wordmark on a Charcoal tile, so it shows on light and dark
+  pages). The kit's other logo files aren't in the repo (2026-12-23): the kit is their source.
 - **Still to do (you):**
   - Upload `docs/brand/plateau-banner.png` as the repository's social preview (GitHub's Settings,
     General, Social preview). GitHub has no API for it.
@@ -829,8 +830,7 @@ means heat.
     kit's rule is that your name never appears in the brand. A licence holder has legal
     meaning, so this is yours to choose.
 - **2026-12-22:** the About credits no longer repeat "made by Kiln" (the copyright line says it). The
-  kiln mark in `docs/brand` and the banner's badge follow the kit's updated mark; the kit's wordmark
-  didn't change.
+  banner's badge follows the kit's updated mark; the kit's wordmark didn't change.
 
 **First-launch helper offer (2026-12-22, app only; design in
 `docs/superpowers/specs/2026-12-22-first-launch-helper-prompt-design.md`).** The first time Plateau
