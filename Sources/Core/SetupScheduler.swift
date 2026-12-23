@@ -13,7 +13,10 @@ import Foundation
 public struct SetupScheduler: Sendable {
     public static let order: [SetupFeature] = [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit]
     public static let settleSeconds: TimeInterval = 120
-    public static let offerGap: TimeInterval = 3600
+    /// A minute over the helper's hour (`SetupCheckRunner.startGap`). The helper times its hour from when
+    /// a request reaches it, a moment after the tick that made the offer; ticks divide the hour, so an
+    /// offer at exactly the hour could arrive a millisecond early, be refused, and wait another hour.
+    public static let offerGap: TimeInterval = 3600 + 60
     /// The charger check's floor (`AdapterVerification.minimumPercent` in the helper).
     public static let chargerCheckMinimumPercent = 30
     /// The limit-on form raises macOS's limit by this much and needs the battery at most `underLimit`

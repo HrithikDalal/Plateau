@@ -140,6 +140,32 @@ struct SetupSchedulerTests {
         #expect(sched.next(status: status(), battery: battery(), macOSLimit: limit(80), busy: false, stamp: stamp, now: at(3800)) == .powerMetrics)
     }
 
+    /// The helper times its hour from when a request reaches it, a moment after the app's tick. Ticks
+    /// divide the hour, so an offer made exactly an hour after the last could arrive a millisecond early:
+    /// refused, and the check waited a second hour.
+    @Test func theNextOfferReachesTheHelperAfterItsHour() {
+        let rig = SetupRig(consent: [.adapterControl])
+        var outcome = SetupCheckOutcome.unplugged          // unplugged midway: tried again later
+        rig.checks[.adapterControl] = { _, _ in outcome }
+        let others = [record(.powerMetrics, .passed), record(.powerMode, .passed), record(.macOSChargeLimit, .passed)]
+        var sched = SetupScheduler()
+        var starts: [Date] = [], refusals: [String] = []
+        var latency = 0.004
+        for tick in 0...(2 * 3600 / 5) {
+            let t = at(Double(tick) * 5)
+            let records = others + [rig.store.record(.adapterControl)].compactMap { $0 }
+            guard let f = sched.next(status: status(records), battery: battery(), macOSLimit: limit(80), busy: false,
+                                     stamp: stamp, now: t) else { continue }
+            rig.now = t.addingTimeInterval(latency)
+            if let why = rig.runner.run(f) { refusals.append(why) } else { starts.append(rig.now) }
+            latency = 0.001
+            outcome = .passed(evidence: "checked")
+        }
+        #expect(refusals.isEmpty, "\(refusals)")
+        #expect(starts.count == 2)
+        if starts.count == 2 { #expect(starts[1].timeIntervalSince(starts[0]) < 3600 + 2 * 60, "about an hour apart, not two") }
+    }
+
     /// Review Focus 5: after a macOS update every pass is stale, and Plateau's own held limit doesn't
     /// stop the re-checks.
     @Test func macOSUpdateRechecksWithPlateausLimitHeld() {
