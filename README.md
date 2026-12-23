@@ -243,7 +243,8 @@ proven. Plateau shows the limit as **Off**, with a **Battery Settings…** butto
 - **Built yourself:** run `git pull` and `make test`, quit Plateau, then run `make install`.
 - **Helper:** if the new Plateau carries a different helper, **Hardware & Safety** says **Installed, from a
   different version of Plateau**. Click **Update helper…** and enter your password. You're asked only when the
-  helper's own code has changed: an update that changes only the app keeps the helper you have. Features
+  helper's own code has changed: an update that changes only the app keeps the helper you have. When the two
+  no longer fit together, Plateau only reads the battery until you update the helper. Features
   that passed their checks stay on. If the new helper checks one of them differently, Plateau checks
   that one again by itself.
 
