@@ -105,10 +105,10 @@ struct AdapterVerification {
 
     func run() -> Report {
         let ctl = env.controller
-        guard let method = ctl.probe.adapterControl else { return Report(outcome: .refused("No charger-control key on this Mac.")) }
-        let key = method == .chie ? SMCKeys.chie : SMCKeys.ch0i
-        let onBytes = SMCKeys.adapterBytes(enabled: true, method: method)
-        let offBytes = SMCKeys.adapterBytes(enabled: false, method: method)
+        guard ctl.probe.adapterControl != nil else { return Report(outcome: .refused("No charger-control key on this Mac.")) }
+        let key = SMCKeys.chie
+        let onBytes = SMCKeys.adapterBytes(enabled: true)
+        let offBytes = SMCKeys.adapterBytes(enabled: false)
 
         // 1. Preconditions. Nothing has been written if any of these fail.
         if !ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty {

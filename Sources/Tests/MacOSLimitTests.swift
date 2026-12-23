@@ -1449,7 +1449,9 @@ struct MacOSLimitLiftTests {
         mac.run(10, model: model)
         mac.helperDown = true
         model.toggleTopUp()
-        mac.run(15, model: model)
+        // The charger request doesn't change (there's no pause to send any more), so it's the next status
+        // poll, at most 30 s on, that finds the helper gone.
+        mac.run(35, model: model)
         #expect(model.helper != .connected)
         #expect(model.macOSLimitPutBackWaiting == 80)
         #expect(model.limitInForce == 100, "what macOS really holds, not the 80% waiting to go back")

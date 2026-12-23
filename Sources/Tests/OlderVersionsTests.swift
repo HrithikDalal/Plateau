@@ -44,7 +44,7 @@ struct OlderVersionsTests {
         """#
         let id = MachineIdentity(model: "Mac16,7", osBuild: "26C62")
         let (p, note) = WritePolicy.load(data: Data(json.utf8), ownerUID: 0, mode: 0o644, identity: id)
-        #expect(p.adapterControl && p.macOSChargeLimit && !p.chargeInhibit)
+        #expect(p.adapterControl && p.macOSChargeLimit)
         // Energy Mode's check is at version 2 (it always tries Low Power now), and this file's pass is
         // from version 1: off until the new check passes, which the app asks for by itself.
         #expect(!p.powerMode && note.contains("powerMode"))

@@ -49,7 +49,7 @@ struct LightRemovalTests {
     @Test func aStateThatStillNamesALightDecodes() throws {
         let json = #"{"allowCharging":false,"adapterEnabled":true,"led":"green","holdOnDisconnect":true}"#
         let s = try JSONDecoder().decode(AppliedState.self, from: Data(json.utf8))
-        #expect(!s.allowCharging && s.adapterEnabled && s.holdOnDisconnect)
+        #expect(s.adapterEnabled)
     }
 
     // 2. The consent written at install named the light.
@@ -92,7 +92,7 @@ struct LightRemovalTests {
         """#
         let (p, note) = WritePolicy.load(data: Data(json.utf8), ownerUID: 0, mode: 0o644,
                                          identity: MachineIdentity(model: "Mac16,7", osBuild: "26C62"))
-        #expect(p.adapterControl && p.macOSChargeLimit && p.powerMetrics && !p.chargeInhibit)
+        #expect(p.adapterControl && p.macOSChargeLimit && p.powerMetrics)
         // Energy Mode's check has changed since this file's pass (it is at version 2), so that one waits.
         #expect(!p.powerMode)
         #expect(note == "Policy loaded. Its check has changed since it passed, so disabled until the new check passes: powerMode.")

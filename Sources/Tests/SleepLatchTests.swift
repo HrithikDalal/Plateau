@@ -8,7 +8,7 @@ import Testing
 struct SleepLatchTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-sleep-\(UUID().uuidString)").path
-    let discharge = AppliedState(allowCharging: true, adapterEnabled: false)
+    let discharge = AppliedState(adapterEnabled: false)
 
     func make(_ smc: FakeSMC, policy: WritePolicy = WritePolicy(adapterControl: true)) -> HelperService {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",

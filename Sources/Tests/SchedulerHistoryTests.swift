@@ -101,7 +101,7 @@ struct HistoryTests {
 
 @Suite("Feature matrix and write policy")
 struct FeatureMatrixTests {
-    let thisMac = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie,
+    let thisMac = HardwareProbe(smcAvailable: true, adapterControl: .chie,
                                 temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
 
     private func state(_ m: [FeatureStatus], _ name: String) -> FeatureState? { m.first { $0.name == name }?.state }
@@ -144,9 +144,6 @@ struct FeatureMatrixTests {
         // No limit from macOS either: sailing has nothing to stand on.
         let none = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false)
         #expect(none.first { $0.name == "Sailing mode" }?.hidden == true)
-        var probe = thisMac
-        probe.chargeInhibit = .chte
-        #expect(FeatureMatrix.evaluate(probe: probe, helperConnected: true).filter(\.hidden).isEmpty)
     }
 
     @Test func badgesSayNotPossibleAndNotNeededWhereTheGeneralWordsWouldMislead() {
@@ -154,17 +151,6 @@ struct FeatureMatrixTests {
         func title(_ n: String) -> String? { m.first { $0.name == n }?.title }
         #expect(title("Sailing mode") == "Held by macOS")
         #expect(title("Top Up") == "No verified way here", "other unsupported rows keep the general words")
-        var probe = thisMac
-        probe.chargeInhibit = .chte
-        let held = FeatureMatrix.evaluate(probe: probe, helperConnected: true)
-        #expect(held.first { $0.name == "Prevent sleep until limit" }?.title == "Works")
-    }
-
-    @Test func anInhibitKeyStillTakesPrecedenceOverMacOSsLimit() {
-        var probe = thisMac
-        probe.chargeInhibit = .chte
-        let m = FeatureMatrix.evaluate(probe: probe, helperConnected: true, macOSLimit: 80)
-        #expect(state(m, "Charge limit") == .writeDisabled)
     }
 
     @Test func defaultPolicyDisablesEveryWrite() {
@@ -183,7 +169,7 @@ struct FeatureMatrixTests {
     }
 
     @Test func missingKeysAreUnsupportedRegardlessOfPolicy() {
-        let all = WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)
+        let all = WritePolicy(adapterControl: true, powerMode: true)
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true, policy: all)
         #expect(state(m, "Charge limit") == .unsupported)
         #expect(state(m, "Heat protection") == .unsupported)
@@ -191,13 +177,13 @@ struct FeatureMatrixTests {
     }
 
     @Test func policyPermitFallsBackToDefaults() {
-        let req = AppliedState(allowCharging: false, adapterEnabled: false)
+        let req = AppliedState(adapterEnabled: false)
         let (s, refused) = WritePolicy.disabled.permit(req)
         #expect(s == .safeDefault)
-        #expect(refused.count == 2)
+        #expect(refused.count == 1)
         let (s2, refused2) = WritePolicy(adapterControl: true).permit(req)
-        #expect(!s2.adapterEnabled && s2.allowCharging)
-        #expect(refused2.count == 1)
+        #expect(!s2.adapterEnabled)
+        #expect(refused2.isEmpty)
     }
 
     @Test func policyFileMustBeRootOwnedAndNotWritableByOthers() {
@@ -221,13 +207,5 @@ struct FeatureMatrixTests {
         let unstamped = Data(#"{"adapterControl": true}"#.utf8)
         #expect(!WritePolicy.load(data: unstamped, ownerUID: 0, mode: 0o644, identity: MachineIdentity(model: "Mac16,7", osBuild: "25D125")).0.adapterControl,
                 "no stamp, no write")
-    }
-
-    @Test func disconnectAlwaysRestoresAdapter() {
-        let s = AppliedState(allowCharging: false, adapterEnabled: false, holdOnDisconnect: true)
-        #expect(s.afterDisconnect.adapterEnabled)
-        #expect(!s.afterDisconnect.allowCharging, "hold requested: keep charging paused")
-        let noHold = AppliedState(allowCharging: false, adapterEnabled: false, holdOnDisconnect: false)
-        #expect(noHold.afterDisconnect.allowCharging)
     }
 }

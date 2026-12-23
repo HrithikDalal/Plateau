@@ -31,7 +31,6 @@ struct RollbackRecordGoldenTests {
         let cases: [(HelperState, String)] = [
             (HelperState(), #"{"dirty":[],"schema":1}"#),
             (HelperState(dirty: ["adapter"]), #"{"dirty":["adapter"],"schema":1}"#),
-            (HelperState(dirty: ["inhibit"]), #"{"dirty":["inhibit"],"schema":1}"#),
             (HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
                          macOSLimitWritten: MCLValues(featureState: 1, limit: 100)),
              #"{"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100},"schema":1}"#),
@@ -49,17 +48,17 @@ struct RollbackRecordGoldenTests {
     }
 
     @Test func twoMechanismsAreBothListed() throws {
-        #expect(try bytes(HelperState(dirty: ["inhibit", "adapter"])) == #"{"dirty":["adapter","inhibit"],"schema":1}"#)
+        #expect(try bytes(HelperState(dirty: ["macoslimit", "adapter"])) == #"{"dirty":["adapter","macoslimit"],"schema":1}"#)
     }
 
     /// Architect 13: the names are an enum in the code, spelled exactly as before on disk.
     @Test func mechanismNamesAreSpelledAsOnDisk() throws {
-        #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "inhibit", "macoslimit"])
-        #expect(Mechanism.allCases.map(\.description) == ["adapter", "inhibit", "macoslimit"], "log lines unchanged")
+        #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "macoslimit"])
+        #expect(Mechanism.allCases.map(\.description) == ["adapter", "macoslimit"], "log lines unchanged")
         var s = HelperState()
         for m in Mechanism.allCases { s.dirty.insert(m) }
-        #expect(try bytes(s) == #"{"dirty":["adapter","inhibit","macoslimit"],"schema":1}"#)
-        #expect(HelperState.assumedFromUnreadable.dirty == ["adapter", "inhibit"])
+        #expect(try bytes(s) == #"{"dirty":["adapter","macoslimit"],"schema":1}"#)
+        #expect(HelperState.assumedFromUnreadable.dirty == ["adapter"])
     }
 
     /// A name this helper doesn't know (from a newer one) still loads, survives a rewrite, and keeps
@@ -77,12 +76,19 @@ struct RollbackRecordGoldenTests {
     }
 
     /// Records written before this test existed (by hand, from the code at 88ad051) still load the same,
-    /// less the MagSafe light, which was removed: its name and byte are dropped.
+    /// less the MagSafe light, which was removed: its name and byte are dropped. So is the pause key's
+    /// name (`inhibit`, frozen here until b66e8e4), with its guess.
     @Test func earlierRecordsDecodeTheSame() throws {
         let earlier = #"{"schema":1,"dirty":["led","adapter"],"ledOriginal":2,"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitWritten":{"featureState":1,"limit":100}}"#
         let s = try JSONDecoder().decode(HelperState.self, from: Data(earlier.utf8))
         #expect(s == HelperState(dirty: ["adapter"],
                                  macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
                                  macOSLimitWritten: MCLValues(featureState: 1, limit: 100)))
+        for (old, now) in [(#"{"dirty":["inhibit"],"schema":1}"#, HelperState()),
+                           (#"{"dirty":["adapter","inhibit"],"schema":1}"#, HelperState(dirty: ["adapter"])),
+                           (#"{"assumed":["adapter","inhibit"],"dirty":["adapter","inhibit"],"schema":1}"#,
+                            HelperState(dirty: ["adapter"], assumed: ["adapter"]))] {
+            #expect(try JSONDecoder().decode(HelperState.self, from: Data(old.utf8)) == now, "\(old)")
+        }
     }
 }

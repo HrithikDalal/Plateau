@@ -1,23 +1,14 @@
 import Foundation
 
-/// Which SMC mechanism (if any) this Mac exposes for pausing charging.
-/// Key names differ between Apple-silicon firmware generations, so they are probed, never assumed.
-public enum ChargeInhibitMethod: String, Codable, Sendable {
-    case chte = "CHTE"          // newer firmware: ui32, 1 = inhibit
-    case ch0bc = "CH0B+CH0C"    // older firmware: ui8 pair, 2 = inhibit
-}
-
-/// Which SMC mechanism (if any) lets the Mac run from battery while plugged in.
+/// Which SMC mechanism (if any) lets the Mac run from battery while plugged in. Probed, never assumed.
 public enum AdapterControlMethod: String, Codable, Sendable {
-    case chie = "CHIE"          // newer firmware: 0x08 = adapter off
-    case ch0i = "CH0I"          // older firmware: 0x01 = adapter off
+    case chie = "CHIE"          // 0x08 = adapter off
 }
 
 /// Result of a read-only hardware probe (no root needed). Pure data so it can be
 /// produced by the app, the helper, or a test fixture.
 public struct HardwareProbe: Codable, Equatable, Sendable {
     public var smcAvailable: Bool
-    public var chargeInhibit: ChargeInhibitMethod?
     public var adapterControl: AdapterControlMethod?
     public var temperatureKeys: [String]
     public var systemPowerKey: String?
@@ -25,12 +16,11 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
     /// key -> "type/size" or "absent", for the Hardware page.
     public var keyReport: [String: String]
 
-    public init(smcAvailable: Bool = false, chargeInhibit: ChargeInhibitMethod? = nil,
+    public init(smcAvailable: Bool = false,
                 adapterControl: AdapterControlMethod? = nil,
                 temperatureKeys: [String] = [], systemPowerKey: String? = nil,
                 adapterPowerKey: String? = nil, keyReport: [String: String] = [:]) {
         self.smcAvailable = smcAvailable
-        self.chargeInhibit = chargeInhibit
         self.adapterControl = adapterControl
         self.temperatureKeys = temperatureKeys
         self.systemPowerKey = systemPowerKey
@@ -41,7 +31,7 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
     public static let none = HardwareProbe()
 
     /// Architect 8: the probe the app goes by while the helper is connected. The helper runs as root and
-    /// is what writes, so what it found for the mechanisms it controls (charge inhibit, charger) wins: it can read keys the app can't. The readings the app takes itself (temperature,
+    /// is what writes, so what it found for the mechanism it controls (the charger) wins: it can read keys the app can't. The readings the app takes itself (temperature,
     /// power) stay this probe's: a key root can read may not be readable by the app. The key report adds
     /// the helper's entries.
     ///
@@ -53,7 +43,6 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
         guard let helper, helper.smcAvailable else { return self }
         var p = self
         p.smcAvailable = true
-        p.chargeInhibit = helper.chargeInhibit ?? chargeInhibit
         p.adapterControl = helper.adapterControl ?? adapterControl
         p.keyReport.merge(helper.keyReport) { mine, theirs in theirs == "absent" ? mine : theirs }
         return p
@@ -132,7 +121,6 @@ public enum FeatureMatrix {
     /// `macOSLimit`: the charge limit macOS itself is enforcing (System Settings → Battery), if any.
     public static func evaluate(probe: HardwareProbe, helperConnected: Bool, policy: WritePolicy = .disabled,
                                 macOSLimit: Int? = nil) -> [FeatureStatus] {
-        let inhibit = probe.chargeInhibit != nil
         let adapter = probe.adapterControl != nil
         let temp = !probe.temperatureKeys.isEmpty
 
@@ -155,7 +143,7 @@ public enum FeatureMatrix {
             return FeatureStatus(id: id, state: .works, detail: detail, technical: technical)
         }
         let noInhibit = "This Mac has no documented way for Plateau to pause charging. Other battery apps may use an undocumented method Plateau hasn't verified. Use macOS's own Charge Limit in System Settings → Battery."
-        let noInhibitKey = "No charge-inhibit key (CHTE, CH0B+CH0C) on this firmware."
+        let noInhibitKey = "No documented key to pause charging on this firmware."
         let needsPause = "Needs a way to pause charging, which this Mac doesn't have."
         var list: [FeatureStatus] = []
 
@@ -165,82 +153,63 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .batteryTemperature, state: temp ? .works : .unsupported,
                                   detail: temp ? "Read from the battery's own temperature sensors." : "No battery temperature sensor found on this Mac.",
                                   technical: temp ? "Read-only SMC keys \(probe.temperatureKeys.joined(separator: ", "))" : "No TB*T key; IOKit doesn't report it on this macOS"))
-        if !inhibit, policy.macOSChargeLimit {
+        if policy.macOSChargeLimit {
             list.append(FeatureStatus(id: .chargeLimit, state: helperConnected ? .works : .needsHelper,
                                       detail: helperConnected
                                         ? "Sets macOS's own Charge Limit (80% to 100%) through the helper. macOS enforces it, also when Plateau is closed."
                                         : "Enabled in policy (sets macOS's own Charge Limit); the root helper is not running."))
-        } else if !inhibit, let macOSLimit {
+        } else if let macOSLimit {
             list.append(FeatureStatus(id: .chargeLimit, state: .byMacOS,
                                       detail: "macOS's own Charge Limit is holding \(macOSLimit)%. macOS enforces it, not Plateau, so it doesn't depend on Plateau running. System Settings → Battery offers 80% to 100%. Plateau reads it; it has no verified way to set it yet."))
         } else {
-            list.append(control(.chargeLimit, present: inhibit, allowed: policy.chargeInhibit, missing: noInhibit, missingTechnical: noInhibitKey,
-                                detail: "Holds the limit while Plateau runs and the Mac is awake.",
-                                technical: "SMC key \(probe.chargeInhibit?.rawValue ?? "-")"))
+            list.append(FeatureStatus(id: .chargeLimit, state: .unsupported, detail: noInhibit, technical: noInhibitKey))
         }
         // Without a pause switch, macOS's own limit already sails: on Mac16,7 (2026-12-22) it held the
         // battery a point or two under an 80% limit without charging.
         let macOSLimitInUse = macOSLimit != nil || policy.macOSChargeLimit
-        if !inhibit, macOSLimitInUse {
+        if macOSLimitInUse {
             list.append(FeatureStatus(id: .sailing, state: .byMacOS,
                                       detail: "macOS's own Charge Limit already does this: it lets the battery sit a little under the limit without charging again straight away."))
-        } else if !inhibit {
-            list.append(FeatureStatus(id: .sailing, state: .unsupported, detail: needsPause, technical: noInhibitKey, hidden: true))
         } else {
-            list.append(control(.sailing, present: inhibit, allowed: policy.chargeInhibit, missing: needsPause, missingTechnical: noInhibitKey,
-                                detail: "Waits for a small drop below the limit before charging again.",
-                                technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
+            list.append(FeatureStatus(id: .sailing, state: .unsupported, detail: needsPause, technical: noInhibitKey, hidden: true))
         }
-        if !inhibit, policy.macOSChargeLimit {
+        if policy.macOSChargeLimit {
             list.append(FeatureStatus(id: .topUp, state: helperConnected ? .works : .needsHelper,
                                       detail: "Lifts macOS's Charge Limit to 100% until you unplug or end it, then puts your limit back."))
         } else {
-            list.append(control(.topUp, present: inhibit, allowed: policy.chargeInhibit,
-                                missing: "Needs a way to pause charging, so there's no Plateau limit to lift.", missingTechnical: noInhibitKey,
-                                detail: "Lets the battery charge to 100% until unplugged.",
-                                technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
+            list.append(FeatureStatus(id: .topUp, state: .unsupported,
+                                      detail: "Needs a way to pause charging, so there's no Plateau limit to lift.", technical: noInhibitKey))
         }
-        if inhibit || !adapter {
-            list.append(control(.heatProtection, present: inhibit && temp, allowed: policy.chargeInhibit,
-                                missing: temp ? "The temperature is readable, but stopping the charge needs a way to pause charging or switch the charger off." : "Needs a temperature sensor and a way to pause charging.",
-                                missingTechnical: noInhibitKey,
-                                detail: "Stops charging above the threshold, for at least 5 minutes at a time.",
-                                technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
+        if !adapter {
+            list.append(FeatureStatus(id: .heatProtection, state: .unsupported,
+                                      detail: temp ? "The temperature is readable, but stopping the charge needs a way to pause charging or switch the charger off." : "Needs a temperature sensor and a way to pause charging.",
+                                      technical: noInhibitKey))
         } else {
-            // No pause switch: the charger switch stops the charge instead (ChargeController, `heatByCharger`).
+            // The charger switch stops the charge (ChargeController, `heatByCharger`).
             list.append(control(.heatProtection, present: temp, allowed: policy.adapterControl,
                                 missing: "Needs a battery temperature sensor, which this Mac doesn't have.",
                                 detail: "Above the threshold while charging, switches the charger off for 5 minutes, so the Mac runs from the battery and the charge stops; then the charger stays on for at least 5 minutes, so the battery gets charge back between pauses. A load heavier than the charger can still bring the charge down. Starts only at \(ChargeController.heatChargerStart)% or more and never takes the battery to \(ChargeController.heatChargerFloor)% or below; the charger comes back on before sleep and when Plateau quits. Built on the charger switch that was checked on this Mac; heat protection itself hasn't had a live trial yet.",
                                 technical: probe.adapterControl.map { "SMC key \($0.rawValue) (the charger switch)" }))
         }
-        if inhibit {
-            list.append(control(.stopChargingWhenSleeping, present: inhibit, allowed: policy.chargeInhibit, missing: needsPause, missingTechnical: noInhibitKey,
-                                detail: "Stops charging just before sleep. Brief wake-ups during sleep aren't covered.",
-                                technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
-        } else {
-            // The charger must be on before sleep, and macOS's limit (80% at the lowest) works asleep.
-            list.append(FeatureStatus(id: .stopChargingWhenSleeping, state: .unsupported, detail: needsPause,
-                                      technical: noInhibitKey, hidden: true))
-        }
-        if !inhibit, macOSLimit != nil || policy.macOSChargeLimit {
+        // The charger must be on before sleep, and macOS's limit (80% at the lowest) works asleep.
+        list.append(FeatureStatus(id: .stopChargingWhenSleeping, state: .unsupported, detail: needsPause,
+                                  technical: noInhibitKey, hidden: true))
+        if macOSLimit != nil || policy.macOSChargeLimit {
             list.append(FeatureStatus(id: .keepLimitWhenClosed, state: .byMacOS,
                                       detail: "macOS's own Charge Limit keeps working after Plateau quits, with nothing to switch on."))
         } else {
-            list.append(control(.keepLimitWhenClosed, present: inhibit, allowed: policy.chargeInhibit, missing: needsPause, missingTechnical: noInhibitKey,
-                                detail: "The helper keeps charging paused after Plateau quits, until the Mac restarts.",
-                                technical: probe.chargeInhibit.map { "SMC key \($0.rawValue)" }))
+            list.append(FeatureStatus(id: .keepLimitWhenClosed, state: .unsupported, detail: needsPause, technical: noInhibitKey))
         }
         list.append(control(.discharge, present: adapter, allowed: policy.adapterControl,
                             missing: "This Mac has no known switch for the charger, so it can't run from the battery while plugged in.",
-                            missingTechnical: "No adapter-control key (CHIE, CH0I).",
+                            missingTechnical: "No adapter-control key (CHIE).",
                             detail: "Runs from the battery while plugged in. The charger always comes back on when Plateau quits, crashes or stops answering, and when the helper starts.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         let calibrationSteps = "Charges to 100%, runs down to 10%, charges to 100% again, then returns to the limit."
         list.append(control(.calibration, present: adapter, allowed: policy.adapterControl,
                             missing: "Needs the charger switch for its two discharge steps, which this Mac doesn't have.",
-                            missingTechnical: "No adapter-control key (CHIE, CH0I).",
-                            detail: inhibit ? calibrationSteps
-                                : policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
+                            missingTechnical: "No adapter-control key (CHIE).",
+                            detail: policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
                                 : calibrationSteps + " The charge steps need macOS to charge to 100%: turn off macOS's own Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         list.append(FeatureStatus(id: .lowPowerMode,
@@ -260,11 +229,9 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .hardwarePercentage, state: .works,
                                   detail: "The battery's own reading of its charge, before macOS rounds and smooths it.",
                                   technical: "Raw remaining ÷ raw full capacity"))
-        list.append(FeatureStatus(id: .preventSleepUntilLimit, state: inhibit ? .works : .unsupported,
-                                  detail: inhibit ? "Keeps the Mac from idling to sleep, with no special permission. Closing the lid on battery still sleeps."
-                                                  : "Only useful with a limit Plateau can hold itself.",
-                                  technical: inhibit ? "IOPM power assertion" : nil,
-                                  label: inhibit ? nil : "Not needed here", hidden: !inhibit))
+        list.append(FeatureStatus(id: .preventSleepUntilLimit, state: .unsupported,
+                                  detail: "Only useful with a limit Plateau can hold itself.",
+                                  label: "Not needed here", hidden: true))
         list.append(FeatureStatus(id: .powerBreakdown,
                                   state: !helperConnected ? .needsHelper : (policy.powerMetrics ? .approximate : .writeDisabled),
                                   detail: "CPU, GPU and Neural Engine power, sampled by the helper about every 10 seconds while Overview shows it. Off until one supervised run has checked powermetrics' output on this Mac. Display and USB aren't covered.",
@@ -275,7 +242,7 @@ public enum FeatureMatrix {
                                   technical: "No App Intents; Open URL"))
         list.append(FeatureStatus(id: .asleepControl, state: .unsupported,
                                   detail: "On Apple silicon nothing runs while the Mac is asleep or off.",
-                                  label: "Not possible", hidden: !inhibit))
+                                  label: "Not possible", hidden: true))
         return list
     }
 }

@@ -10,7 +10,7 @@ import Testing
 //    CHIE holds the charger off, as macOS did during the owner's verification runs.
 
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-private let dischargeState = AppliedState(allowCharging: true, adapterEnabled: false)
+private let dischargeState = AppliedState(adapterEnabled: false)
 
 private func reply(adapterEnabled: Bool, policy: WritePolicy = WritePolicy(adapterControl: true)) -> HelperResponse {
     HelperResponse(ok: true, applied: AppliedState(adapterEnabled: adapterEnabled), policy: policy, policyNote: "test")
@@ -193,10 +193,6 @@ struct HelperServiceTests {
         let smc = FakeSMC.thisMac()
         let level = BatteryLevel()
         let s = make(smc, level: level)
-        // A standing request that would survive the app going away ("keep limit when app is closed").
-        let held = AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true)
-        #expect(s.process(HelperRequest(command: .apply, state: held), now: t0).ok)
-        #expect(s.requested == held)
         level.percent = 4
         let r = s.process(HelperRequest(command: .apply, state: dischargeState), now: t0)
         #expect(!r.ok)
@@ -239,12 +235,11 @@ struct HelperServiceTests {
         #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 30).ok)
     }
 
-    /// Security audit L4: "keep the limit after quitting" with nothing held on the hardware isn't
-    /// holding anything, so it doesn't lock the other user out.
+    /// Security audit L4: a request that holds nothing on the hardware doesn't lock the other user out.
     @Test func anInstructionForLaterAloneHoldsNothing() {
         let smc = FakeSMC.thisMac()
         let s = make(smc)
-        #expect(s.process(HelperRequest(command: .apply, state: AppliedState(holdOnDisconnect: true)), from: 501, now: t0).ok)
+        #expect(s.process(HelperRequest(command: .apply, state: .safeDefault), from: 501, now: t0).ok)
         #expect(s.holder == nil)
         #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 502, now: t0 + 1).ok)
     }

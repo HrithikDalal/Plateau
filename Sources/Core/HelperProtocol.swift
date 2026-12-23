@@ -16,37 +16,23 @@ public enum HelperIPC {
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
     /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
-    /// (`AppliedState.led`, `confirmLED`).
+    /// (`AppliedState.led`, `confirmLED`). 6 (not shipped yet): Low Power Mode through Energy Mode, and
+    /// the pause key went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`).
     public static let protocolVersion = 6
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
 
+/// What the app asks the hardware to hold: only the charger switch. When the app disappears the helper
+/// goes back to `safeDefault` (never leave a Mac draining on its charger).
 public struct AppliedState: Codable, Equatable, Sendable {
-    public var allowCharging: Bool
     public var adapterEnabled: Bool
-    public var holdOnDisconnect: Bool
 
-    public init(allowCharging: Bool = true, adapterEnabled: Bool = true, holdOnDisconnect: Bool = false) {
-        self.allowCharging = allowCharging
+    public init(adapterEnabled: Bool = true) {
         self.adapterEnabled = adapterEnabled
-        self.holdOnDisconnect = holdOnDisconnect
     }
 
     public static let safeDefault = AppliedState()
-
-    /// The same on the hardware: `holdOnDisconnect` is an instruction for later, not a hardware state.
-    public func sameHardware(as other: AppliedState) -> Bool {
-        allowCharging == other.allowCharging && adapterEnabled == other.adapterEnabled
-    }
-
-    /// What the helper falls back to when the app disappears: the adapter is always re-enabled
-    /// (never leave a Mac draining on its charger), and charging stays paused only if the user asked
-    /// for "keep limit when app is closed".
-    public var afterDisconnect: AppliedState {
-        AppliedState(allowCharging: holdOnDisconnect ? allowCharging : true, adapterEnabled: true,
-                     holdOnDisconnect: holdOnDisconnect)
-    }
 }
 
 /// Which power source an Energy Mode change is for. macOS keeps Energy Mode per source (on this Mac
@@ -188,8 +174,8 @@ public struct HelperResponse: Codable, Equatable, Sendable {
 public enum IncomingRequest: Equatable, Sendable {
     case request(HelperRequest)
     /// A `reset` from another protocol version (architect r1 minor 3). Honoured: it only moves back to
-    /// the Mac's defaults, and without it an app that no longer matches couldn't release a pause the
-    /// helper holds for it ("Keep limit when app is closed") until the helper was reinstalled.
+    /// the Mac's defaults, so an app that no longer matches can still switch the charger back on at once
+    /// instead of waiting for the helper's watchdog.
     case resetFromOtherVersion(app: Int?)
     case otherVersion(app: Int?)
     case malformed

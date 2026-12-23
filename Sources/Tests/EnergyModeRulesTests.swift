@@ -200,7 +200,7 @@ struct EnergyModeServiceTests {
         #expect(!WritePolicy.load(data: Data(#"{"powerMode":true}"#.utf8), ownerUID: 0, mode: 0o644, identity: id).0.powerMode)
         // Off, the new switches aren't written: a fresh policy encodes as before protocol 3.
         #expect(EncodingGoldenTests.canon(WritePolicy())
-                == #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}}"#)
+                == #"{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}}"#)
     }
 }
 

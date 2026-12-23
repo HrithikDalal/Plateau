@@ -145,9 +145,9 @@ final class AppModel {
         if previewProbe != nil { return previewMacOSLimit }
         return simulation ? nil : systemLimit?.effectiveLimit
     }
-    /// macOS's own Charge Limit is the limit on this Mac: Plateau has no charge-inhibit key of its own
-    /// and macOS reports a limit. Plateau then plans around macOS's number; it doesn't change it.
-    var limitHeldByMacOS: Bool { realCapabilities && (previewProbe ?? probe).chargeInhibit == nil && macOSLimit != nil }
+    /// macOS's own Charge Limit is the limit on this Mac: macOS reports a limit. Plateau then plans around
+    /// macOS's number; it doesn't change it.
+    var limitHeldByMacOS: Bool { realCapabilities && macOSLimit != nil }
     /// The limit actually in force: macOS's when it holds one, otherwise Plateau's setting.
     /// Plateau's own saved setting is left untouched either way.
     var limitInForce: Int {
@@ -165,11 +165,11 @@ final class AppModel {
         }
         return settings.chargeLimit
     }
-    /// Plateau can change macOS's Charge Limit: no inhibit key of its own, the policy allows it, and the
-    /// helper is connected. Never in the simulator.
+    /// Plateau can change macOS's Charge Limit: the policy allows it and the helper is connected. Never
+    /// in the simulator.
     var canSetMacOSLimit: Bool {
         if previewProbe != nil { return previewMacOSLimitWritable }
-        return !simulation && probe.chargeInhibit == nil && policy.macOSChargeLimit && helper == .connected
+        return !simulation && policy.macOSChargeLimit && helper == .connected
     }
     /// Plateau lifted macOS's limit for Top up or calibration and can't put it back right now.
     var macOSLimitPutBackWaiting: Int? {
@@ -472,9 +472,9 @@ final class AppModel {
     }
 
     /// What the simulation pretends this Mac has, so every screen can be exercised safely.
-    static let demoProbe = HardwareProbe(smcAvailable: true, chargeInhibit: .chte, adapterControl: .chie,
+    static let demoProbe = HardwareProbe(smcAvailable: true, adapterControl: .chie,
                                          temperatureKeys: ["TB0T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR",
-                                         keyReport: ["CHTE": "simulated", "CHIE": "simulated"])
+                                         keyReport: ["CHIE": "simulated"])
 
     /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
     var previewProbe: HardwareProbe?
@@ -502,7 +502,7 @@ final class AppModel {
             // The simulator has no Energy Mode of its own, so the High Power rules never act there
             // (`canSwitchEnergyMode`): not listed as simulated. Changed here, not in Core (the helper's build ID).
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)).map { f in
+                                          policy: WritePolicy(adapterControl: true, powerMode: true)).map { f in
                 guard f.id == .highPowerRules else { return f }
                 return FeatureStatus(id: f.id, state: .unsupported,
                                      detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
@@ -529,13 +529,10 @@ final class AppModel {
         return state == .works || state == .approximate
     }
 
-    /// Whether what Plateau wants (`requested`) is actually being carried out by the hardware.
-    /// Plateau itself can pause charging: an inhibit key it may write (or the simulator). Setting
-    /// macOS's limit doesn't count: that only moves where macOS stops, it can't pause below it.
-    var canPauseCharging: Bool {
-        guard realCapabilities else { return true }
-        return (previewProbe ?? probe).chargeInhibit != nil && canUse(.chargeLimit)
-    }
+    /// Plateau itself can't pause charging on these Macs (there's no pause key): only the simulator holds
+    /// its pretend battery at the limit. Setting macOS's limit doesn't count: that only moves where macOS
+    /// stops, it can't pause below it.
+    var canPauseCharging: Bool { !realCapabilities }
 
     var isEnforced: Bool {
         let chargerOffWorks = canUse(.discharge)
@@ -590,13 +587,8 @@ final class AppModel {
         guard launchMode == .normal else { return }
         guard helperMayBeListening else { return }
         putBackMacOSLimitOnQuit()
-        // Keep charging paused after quit only if asked to (and only if the policy allows it); the adapter always comes back.
-        // Without a current reading there's no limit to keep: charging comes back (code r4 MAJOR (b)).
-        // Nor from the simulator: its pause was taken from a pretend battery (code r5 MAJOR 1).
-        let keep = settings.keepLimitWhenAppClosed && !simulation && snapshot != nil
-        let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
-                                 adapterEnabled: true, holdOnDisconnect: keep)
-        let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
+        // The charger always comes back on.
+        let request = HelperRequest(command: .reset)
         // A check running now would otherwise go on unseen until the helper misses the app's polls. Not
         // the person's Stop: it runs again the next time Plateau runs.
         let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck, appQuitting: true) : nil
@@ -764,7 +756,7 @@ final class AppModel {
         macOSFullCharge.update(macOSLimit: limitHeldByMacOS ? macOSLimit : nil, percent: s.percent,
                                pluggedIn: s.isPluggedIn, charging: charging, plateauExplains: plateauExplains, now: now)
         // No pause switch: heat protection stops the charge with the charger switch (the simulator can pause).
-        let heatByCharger = !simulation && probe.chargeInhibit == nil && inForce.heatProtectionEnabled
+        let heatByCharger = !simulation && inForce.heatProtectionEnabled
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff,
                                   macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging,
                                   heatByCharger: heatByCharger)
@@ -973,14 +965,10 @@ final class AppModel {
         }
         // On battery nothing is charging, so there's nothing to pause; nor with the charger asked off.
         if !out.allowCharging && out.adapterEnabled && !macOSPauses && effectivelyPluggedIn {
-            if probe.chargeInhibit == nil && limitHeldByMacOS {
+            if limitHeldByMacOS {
                 n.append("Plateau wants to pause charging below macOS's \(limitInForce)% Charge Limit, but only macOS can pause charging on this Mac.")
-            } else if probe.chargeInhibit == nil {
+            } else {
                 n.append("Plateau wants to pause charging but this Mac has no documented way to do that. Use macOS's Charge Limit in System Settings → Battery.")
-            } else if helper != .connected {
-                n.append("Charging can't be paused: the helper isn't running.")
-            } else if !policy.chargeInhibit {
-                n.append("Pausing charging is disabled until it's verified on this Mac.")
             }
         }
         if !out.adapterEnabled {
@@ -1010,12 +998,7 @@ final class AppModel {
     }
 
     private func sendToHelper(_ out: ControlOutput, now: Date) {
-        let state = AppliedState(allowCharging: out.allowCharging, adapterEnabled: out.adapterEnabled,
-                                 // Never while running (code r4 MAJOR): "after quitting" means after quitting. A
-                                 // running app that falls silent (a long sleep, an unreadable battery, lost
-                                 // replies) leaves the helper's watchdog free to restore the defaults. Only
-                                 // `shutdown()` asks for the hold; a crash doesn't keep the limit, which fails safe.
-                                 holdOnDisconnect: false)
+        let state = AppliedState(adapterEnabled: out.adapterEnabled)
         // While the link is in error, the retry carries this state (HelperLink.pollRequest).
         refreshHelper(force: false, wanted: state)
         // While a setup check runs the helper refuses every change; the checkStatus polls are the heartbeat.

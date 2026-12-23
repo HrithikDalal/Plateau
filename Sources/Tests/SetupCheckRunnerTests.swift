@@ -189,7 +189,7 @@ struct SetupCheckRunnerTests {
         rig.store.writeFile = { _, path, _ in throw FileWriteError(path: path, step: .write, errno: ENOSPC) }
         #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
         #expect(rig.policyOnDisk?.adapterControl == true, "nothing could be saved")
-        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)),
                             now: setupT0.addingTimeInterval(5))
         #expect(r.policy?.adapterControl == false && r.applied?.adapterEnabled == true, "the charger isn't switched off")
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
@@ -200,7 +200,7 @@ struct SetupCheckRunnerTests {
         _ = svc.process(HelperRequest(command: .status), now: setupT0.addingTimeInterval(10))
         #expect(rig.policyOnDisk?.adapterControl == false)
         #expect(rig.store.record(.adapterControl)?.result == .failed)
-        let later = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+        let later = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)),
                                 now: setupT0.addingTimeInterval(15))
         #expect(later.policy?.adapterControl == false && rig.smc.keys["CHIE"]!.bytes == [0x00])
     }
@@ -218,7 +218,7 @@ struct SetupCheckRunnerTests {
         rig.store.writeFile = { _, path, _ in throw FileWriteError(path: path, step: .write, errno: ENOSPC) }
         #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x08])
-        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)),
                             now: setupT0.addingTimeInterval(5))
         #expect(r.policy?.adapterControl == false && r.applied?.adapterEnabled == true)
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00], "switched back on")
@@ -455,7 +455,7 @@ struct SetupCheckSafetyTests {
         try rig.store.enable(.adapterControl, evidence: "checked", stamp: setupIdentity.stamp)
         let svc = rig.service()
         rig.controller?.reloadPolicy()
-        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)), now: setupT0)
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)), now: setupT0)
         #expect(r.ok && r.applied?.adapterEnabled == false)
         _ = svc.process(HelperRequest(command: .checkStatus), now: setupT0.addingTimeInterval(60))
         #expect(svc.watchdogTick(now: setupT0.addingTimeInterval(95)).contains(.heartbeatLost))
@@ -475,7 +475,7 @@ struct SetupCheckSafetyTests {
         #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
         rig.pending.removeFirst()()                     // the check runs and fails on its own thread
         #expect(rig.policyOnDisk?.adapterControl == false)
-        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(allowCharging: true, adapterEnabled: false)),
+        let r = svc.process(HelperRequest(command: .apply, state: AppliedState(adapterEnabled: false)),
                             now: setupT0.addingTimeInterval(5))
         #expect(r.applied?.adapterEnabled == true, "the charger stays on")
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])

@@ -126,7 +126,7 @@ struct ChargeControlPage: View {
 
             PageSection(title: "Heat") {
                 SettingRow(title: "Heat protection",
-                           detail: (model.realCapabilities && (model.previewProbe ?? model.probe).chargeInhibit == nil
+                           detail: (model.realCapabilities
                                ? "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(ChargeController.heatChargerFloor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
                                : "Stop charging when the battery is warmer than the threshold. It stays stopped for at least 5 minutes, then charges for at least 5 minutes once it cools.")
                                + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),

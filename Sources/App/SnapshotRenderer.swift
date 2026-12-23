@@ -130,7 +130,7 @@ enum SnapshotRenderer {
 
         // The honest matrix for the Mac Plateau was developed on, from its recorded read-only probe
         // (fixture; no hardware is read here). Default policy, helper not installed.
-        model.previewProbe = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie,
+        model.previewProbe = HardwareProbe(smcAvailable: true, adapterControl: .chie,
                                            temperatureKeys: ["TB0T", "TB1T", "TB2T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR")
         render(DashboardPageSnapshot(page: .hardware), model: model, width: 868, name: "page-hardware-this-mac", to: url)
         // The Helper section's states, from fixtures: no helper and no password prompt are involved.

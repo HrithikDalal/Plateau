@@ -213,46 +213,21 @@ struct ReviewRound4CodeTests {
         return model
     }
 
-    /// MAJOR: while Plateau runs, the helper is never asked to hold; only the quit request asks.
-    @Test func theHoldIsAskedForOnlyWhenQuitting() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
-        var states: [AppliedState] = []
+    /// MAJOR: quitting always asks for a reset, so the charger comes back on whatever was running.
+    @Test func quittingAsksForTheChargerBack() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        var commands: [HelperRequest.Command] = []
         var hooks = mac.hooks
         let send = hooks.sendToHelper
-        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
+        hooks.sendToHelper = { r, done in commands.append(r.command); send(r, done) }
         let model = start(mac, hooks)
-        model.settings.keepLimitWhenAppClosed = true
         mac.level.percent = 70
         _ = model.startDischarge(to: 50)
         mac.run(30, model: model)
-        #expect(!states.isEmpty && !states.contains { $0.holdOnDisconnect }, "running: never a hold")
+        #expect(mac.chargerOff, "discharging: the charger is off")
         model.shutdown()
-        // (This Mac's fake helper drops the hold: it has no key to pause charging. What counts is the ask.)
-        #expect(states.last?.holdOnDisconnect == true, "quitting: the hold is asked for")
-        #expect(states.last?.adapterEnabled == true, "and the charger always comes back")
-    }
-
-    /// MAJOR (b): quitting without a current reading keeps nothing paused.
-    @Test func quittingWithoutAReadingReleasesCharging() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
-        mac.level.percent = 85                      // above the 80% limit: Plateau wants charging paused
-        var readable = true
-        var states: [AppliedState] = []
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let send = hooks.sendToHelper
-        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
-        let model = start(mac, hooks)
-        model.settings.keepLimitWhenAppClosed = true
-        mac.run(10, model: model)
-        #expect(!model.requested.allowCharging, "a pause is wanted")
-        readable = false
-        mac.run(20, model: model)
-        #expect(model.snapshot == nil)
-        model.shutdown()
-        #expect(states.last?.allowCharging == true, "nothing kept paused without a reading")
-        #expect(states.last?.holdOnDisconnect != true)
+        #expect(commands.last == .reset, "quitting: the charger is asked back")
+        #expect(!mac.chargerOff, "and it comes back")
     }
 
     /// MINOR 1: in a link error an automatic discharge doesn't keep the charger off. On main (protocol 2,
@@ -416,26 +391,25 @@ struct Round5UIMinorTests {
 @Suite("Review round 5: code")
 @MainActor
 struct ReviewRound5CodeTests {
-    /// MAJOR 1: quitting while simulating keeps nothing paused, even with "Keep the limit after quitting".
-    @Test func quittingWhileSimulatingKeepsNoPause() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, chargeInhibit: true))
-        mac.level.percent = 40                      // the real battery wants charging
-        var states: [AppliedState] = []
+    /// MAJOR 1: quitting while simulating sends the helper nothing from the simulator: only a reset.
+    @Test func quittingWhileSimulatingKeepsNothing() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 40
+        var requests: [HelperRequest] = []
         var hooks = mac.hooks
         let send = hooks.sendToHelper
-        hooks.sendToHelper = { r, done in if let st = r.state { states.append(st) }; send(r, done) }
+        hooks.sendToHelper = { r, done in requests.append(r); send(r, done) }
         let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
-        model.settings.keepLimitWhenAppClosed = true
         mac.run(10, model: model)
         model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
         model.simulation = true
         mac.run(10, model: model)
-        #expect(!model.requested.allowCharging, "the simulator wants a pause")
-        states.removeAll()
+        #expect(!model.requested.allowCharging, "the simulator holds its limit")
+        requests.removeAll()
         model.shutdown()
-        #expect(states.last?.allowCharging == true, "nothing from the simulator is kept")
-        #expect(states.last?.holdOnDisconnect != true)
+        #expect(requests.last?.command == .reset, "nothing from the simulator is kept")
+        #expect(!requests.contains { $0.state?.adapterEnabled == false })
     }
 
     /// MAJOR 1: leaving the simulator, its reading doesn't stand in for the real battery's.

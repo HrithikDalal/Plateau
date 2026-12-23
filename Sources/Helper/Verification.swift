@@ -137,7 +137,7 @@ enum Verification {
         switch report.outcome {
         case .pass:
             env.log("Result: PASS. With the charger off the battery drained, and it stopped draining once restored.")
-            env.log("This proves only the charger on/off control. It says nothing about pausing charging (limit, sailing).")
+            env.log("This proves only the charger on/off control. It says nothing about pausing charging.")
             env.log("To enable discharge features, add to \(WritePolicy.path) (root-owned, mode 644):")
             env.log("  \"adapterControl\": true,")
             env.log("  \"evidence\": {\"adapterControl\": \"CHIE verified \(ISO8601DateFormatter().string(from: Date()))\"},")

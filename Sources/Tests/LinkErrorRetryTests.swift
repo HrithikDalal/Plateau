@@ -4,7 +4,7 @@ import Testing
 /// Engineer round 1, MAJOR: while the link is in error the app's policy reads as disabled, so its rules
 /// compute a state as if nothing were allowed. The retry must not carry that state: it repeats the last
 /// state sent while connected, and the only change it takes is the charger coming back on.
-@Suite("Link error: the retry never switches the charger off anew or releases a pause")
+@Suite("Link error: the retry never switches the charger off anew")
 @MainActor
 struct LinkErrorRetryTests {
     func chieWrites(_ mac: FakeMac, from start: Int) -> [String] {
@@ -43,21 +43,26 @@ struct LinkErrorRetryTests {
         #expect(writes.count <= 1, "at most the charger coming back on: \(writes)")
     }
 
-    @Test func aHeatPauseHoldsThroughABlip() {
-        let mac = FakeMac(policy: WritePolicy(chargeInhibit: true))
-        mac.smc.keys["CHTE"] = ("ui32", [0, 0, 0, 0])
+    /// Heat protection's pause is the charger switched off. While replies time out, the app can't act on
+    /// heat (it reads as not allowed), so the pause ends the safe way: the charger comes back on, and the
+    /// rules never switch it off anew until the helper answers again.
+    @Test func aHeatPauseOnTheChargerEndsSafelyInABlip() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 60
+        mac.charging = true
+        mac.amperageMA = 3000
         mac.temperatureC = 41
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
         model.start()
         model.settings.heatProtectionEnabled = true
         mac.run(20, model: model)
-        let paused = mac.smc.keys["CHTE"]!.bytes
-        #expect(paused != [0, 0, 0, 0], "connected and too warm: charging paused")
+        #expect(mac.chargerOff, "connected and too warm: the charger is off")
+        let start = mac.smc.writes.count
         mac.replyDelay = 5
-        var released = false
-        mac.run(50, model: model) { if mac.smc.keys["CHTE"]!.bytes == [0, 0, 0, 0] { released = true } }
-        #expect(!released, "the pause was released while replies timed out")
+        mac.run(50, model: model)
+        let writes = chieWrites(mac, from: start)
+        #expect(!writes.contains("off"), "\(writes)")
+        #expect(!mac.chargerOff, "replies time out: the charger comes back on")
     }
 
     @Test func aStopStillGetsThrough() {
@@ -80,16 +85,14 @@ struct LinkErrorRetryTests {
     @Test func theRetryRepeatsTheConnectedStateAndOnlyLetsTheChargerBackOn() throws {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
-        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true, chargeInhibit: true)), now: t0)
-        let held = AppliedState(allowCharging: false, adapterEnabled: false, holdOnDisconnect: false)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
+        let held = AppliedState(adapterEnabled: false)
         _ = link.stateToSend(held, now: t0)
         link.absorbFailure("timed out", notInstalled: false)
-        // The degraded state wants charging allowed and the charger on, and a different hold.
-        let degraded = AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: true)
-        let r1 = link.pollRequest(wanted: degraded, now: t0.addingTimeInterval(5))
+        // The degraded state wants the charger on.
+        let r1 = link.pollRequest(wanted: .safeDefault, now: t0.addingTimeInterval(5))
         #expect(r1.command == .apply)
-        // The charger comes back on, and the pause that came with it goes too (engineer r2 MAJOR).
-        #expect(r1.state == AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: false))
+        #expect(r1.state == .safeDefault, "the charger comes back on")
         // Wanting the charger off again doesn't switch it off anew.
         let r2 = link.pollRequest(wanted: held, now: t0.addingTimeInterval(10))
         #expect(r2.state?.adapterEnabled == true)
@@ -124,55 +127,43 @@ struct LinkClockSetBackTests {
     }
 }
 
-/// Engineer r2 MAJOR: a pause carried from a discharge isn't held by the retry for good.
-@Suite("Link error: the retry can't hold charging paused past the watchdog")
+/// Engineer r2 MAJOR: a charger held off by a discharge isn't held by the retry for good.
+@Suite("Link error: the retry can't hold the charger off past the watchdog")
 @MainActor
 struct RetryPauseBoundTests {
-    @Test func aPauseHeldInStateIsntKeptAliveByTheRetry() {
+    @Test func aChargerOffHeldInStateIsntKeptAliveByTheRetry() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
-        link.absorb(HelperResponse(ok: true, policy: WritePolicy(chargeInhibit: true)), now: t0)
-        let paused = AppliedState(allowCharging: false, adapterEnabled: true)   // sailing, say
-        _ = link.stateToSend(paused, now: t0)
+        link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
+        let off = AppliedState(adapterEnabled: false)   // a discharge
+        _ = link.stateToSend(off, now: t0)
         link.absorbFailure("timed out", notInstalled: false)
-        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 30).state == paused, "within the watchdog's time: unchanged")
-        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 120).command == .status, "past it: nothing held by retries")
+        #expect(link.pollRequest(wanted: off, now: t0 + 30).state == off, "within the watchdog's time: unchanged")
+        #expect(link.pollRequest(wanted: off, now: t0 + 120).command == .status, "past it: nothing held by retries")
         link.absorb(HelperResponse(ok: true), now: t0 + 130)
         link.absorbFailure("timed out", notInstalled: false)
-        #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 135).command == .apply, "a new reply starts the window again")
+        #expect(link.pollRequest(wanted: off, now: t0 + 135).command == .apply, "a new reply starts the window again")
     }
 
     @Test func aStopLateInAnOutageIsSentAtOnceAndOnlyOnce() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
         link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
-        _ = link.stateToSend(AppliedState(allowCharging: false, adapterEnabled: false), now: t0)   // a discharge
+        _ = link.stateToSend(AppliedState(adapterEnabled: false), now: t0)   // a discharge
         link.absorbFailure("timed out", notInstalled: false)
-        let stillDischarging = AppliedState(allowCharging: false, adapterEnabled: false)
+        let stillDischarging = AppliedState(adapterEnabled: false)
         #expect(link.pollRequest(wanted: stillDischarging, now: t0 + 105).command == .status, "past the bound: nothing held")
         let release = link.pollRequest(wanted: AppliedState(), now: t0 + 105)
         #expect(release.command == .apply, "the Stop goes at once, not with the watchdog")
-        #expect(release.state?.adapterEnabled == true && release.state?.allowCharging == true)
+        #expect(release.state == .safeDefault)
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 110).command == .status, "once: it can't keep the watchdog away")
-    }
-
-    @Test func aRetryNeverAsksTheHelperToHoldAfterTheAppGoes() {
-        var link = HelperLink()
-        let t0 = Date(timeIntervalSinceReferenceDate: 0)
-        link.absorb(HelperResponse(ok: true, policy: WritePolicy(chargeInhibit: true)), now: t0)
-        let kept = AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true)
-        _ = link.stateToSend(kept, now: t0)
-        link.absorbFailure("timed out", notInstalled: false)
-        let retry = link.pollRequest(wanted: kept, now: t0 + 10)
-        #expect(retry.command == .apply && retry.state?.allowCharging == false, "the pause is repeated")
-        #expect(retry.state?.holdOnDisconnect == false, "but not kept past the watchdog")
     }
 
     @Test func handingBackForgetsTheConnectedState() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 0)
         link.absorb(HelperResponse(ok: true, policy: WritePolicy(adapterControl: true)), now: t0)
-        _ = link.stateToSend(AppliedState(allowCharging: false, adapterEnabled: false), now: t0)
+        _ = link.stateToSend(AppliedState(adapterEnabled: false), now: t0)
         link.handBack()
         link.absorbFailure("timed out", notInstalled: false)
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 5).command == .status, "nothing to repeat after a hand-back")
@@ -181,7 +172,7 @@ struct RetryPauseBoundTests {
     @Test func aClockSetBackDoesntStretchAConfirmedOff() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
-        link.absorb(HelperResponse(ok: true, applied: AppliedState(allowCharging: false, adapterEnabled: false)), now: t0)
+        link.absorb(HelperResponse(ok: true, applied: AppliedState(adapterEnabled: false)), now: t0)
         #expect(link.chargerHeldOff(now: t0 + 1))
         #expect(!link.chargerHeldOff(now: t0 - 3600))
     }

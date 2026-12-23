@@ -138,14 +138,16 @@ enum PolicyLoader {
 /// What the rollback record lists as changed (architect 13: no bare strings in root code). The raw values
 /// are the record's spelling on disk, frozen by `RollbackRecordGoldenTests`: never rename one.
 enum Mechanism: String, CaseIterable, Sendable, CustomStringConvertible {
-    case adapter, inhibit
+    case adapter
     case macOSLimit = "macoslimit"
 
     var description: String { rawValue }
 
     /// Names a Plateau from before wrote that no longer mean anything: the MagSafe light (`led`, removed
-    /// 2026-12-22). Dropped when a record is read, so they never count as outstanding. Never reuse one.
-    static let retired: Set<String> = ["led"]
+    /// 2026-12-22) and the pause key (`inhibit`, removed 2026-12-23: absent on every Mac Plateau is for,
+    /// so never written there). Dropped when a record is read, so they never count as outstanding, and
+    /// the next save leaves them out. Never reuse one.
+    static let retired: Set<String> = ["led", "inhibit"]
 }
 
 /// The record keeps its names as strings, so a name from a newer helper survives a round trip through an
@@ -219,7 +221,7 @@ struct HelperState: Codable, Equatable {
     /// What an unreadable record is taken to mean: anything that only ever needs a default written back
     /// may be changed. Values to write back (macOS's limit) are unknown, so those are left.
     /// Marked as assumed: nothing says Plateau changed them.
-    static let assumedFromUnreadable = HelperState(dirty: Set<String>([.adapter, .inhibit]), assumed: Set<String>([.adapter, .inhibit]))
+    static let assumedFromUnreadable = HelperState(dirty: Set<String>([.adapter]), assumed: Set<String>([.adapter]))
 }
 
 /// Where the state lives. Injectable so tests can use a temp directory.
@@ -477,7 +479,7 @@ enum MacOSLimitRestore: Equatable {
 
 /// Applies an `AppliedState` to the SMC, restricted by the probe, the write policy and the battery floor.
 ///
-/// Every charger and charge-inhibit write is read back before it counts, and a mechanism leaves the
+/// Every charger write is read back before it counts, and a mechanism leaves the
 /// rollback record only once its key reads back at the default. `current` always follows the record:
 /// whatever is still listed there is taken to be still changed, so the battery floor, the heartbeat
 /// fallback and the app's next request keep retrying it.
@@ -517,7 +519,7 @@ final class SMCController {
         let loaded = store.read()
         state = loaded.state
         recordWasUnreadable = loaded.unreadable
-        current = Self.derive(from: state, previous: .safeDefault)
+        current = Self.derive(from: state)
     }
 
     /// Production wiring: real SMC, root-owned policy and state, IOKit battery level.
@@ -533,11 +535,9 @@ final class SMCController {
     }
 
     /// What the hardware is taken to hold, given the record: anything still listed is still changed.
-    private static func derive(from s: HelperState, previous: AppliedState) -> AppliedState {
+    private static func derive(from s: HelperState) -> AppliedState {
         var c = AppliedState.safeDefault
-        c.holdOnDisconnect = previous.holdOnDisconnect
         if s.dirty.contains(.adapter) { c.adapterEnabled = false }
-        if s.dirty.contains(.inhibit) { c.allowCharging = false }
         return c
     }
 
@@ -591,12 +591,10 @@ final class SMCController {
         let fresh = HardwareProber.examine(smc: smc).probe
         var p = probe
         if p.adapterControl == nil { p.adapterControl = fresh.adapterControl }
-        if p.chargeInhibit == nil { p.chargeInhibit = fresh.chargeInhibit }
         for (key, entry) in fresh.keyReport where entry != "absent" { p.keyReport[key] = entry }
         if p != probe {
             var found: [String] = []
             if probe.adapterControl == nil, let m = p.adapterControl { found.append("adapter=\(m.rawValue)") }
-            if probe.chargeInhibit == nil, let m = p.chargeInhibit { found.append("inhibit=\(m.rawValue)") }
             if !found.isEmpty { log("probe refreshed (\(why)): found \(found.joined(separator: " "))") }
             probe = p
         }
@@ -605,42 +603,21 @@ final class SMCController {
 
     private var adapterMethod: AdapterControlMethod? {
         if let m = probe.adapterControl { return m }
-        guard !definitelyAbsent([SMCKeys.chie, SMCKeys.ch0i]) else { return nil }
+        guard !definitelyAbsent([SMCKeys.chie]) else { return nil }
         return refreshProbe(why: "charger key needed").adapterControl
-    }
-
-    private var inhibitMethod: ChargeInhibitMethod? {
-        if let m = probe.chargeInhibit { return m }
-        guard !definitelyAbsent([SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c]) else { return nil }
-        return refreshProbe(why: "charge-inhibit key needed").chargeInhibit
     }
 
     /// `using` names a key found by a fresh probe; only a rollback passes one, and only to switch on.
     private func writeAdapter(enabled: Bool, using method: AdapterControlMethod? = nil) throws {
-        guard let m = method ?? adapterMethod else { throw HelperError.unsupported("No adapter-control key on this Mac") }
+        guard (method ?? adapterMethod) != nil else { throw HelperError.unsupported("No adapter-control key on this Mac") }
         if !enabled {
             let p = batteryPercent()
             guard let p, p > HelperIPC.adapterOffFloorPercent else { throw HelperError.belowFloor(p) }
             try record(.adapter, dirty: true)              // persisted BEFORE the write
         }
-        try writeConfirmed(m == .chie ? SMCKeys.chie : SMCKeys.ch0i, SMCKeys.adapterBytes(enabled: enabled, method: m))
+        try writeConfirmed(SMCKeys.chie, SMCKeys.adapterBytes(enabled: enabled))
         // Read back at "on": the record can go. If saving that fails, it stays listed and is retried.
         if enabled { try? record(.adapter, dirty: false) }
-    }
-
-    private func writeInhibit(_ inhibit: Bool, using method: ChargeInhibitMethod? = nil) throws {
-        guard let m = method ?? inhibitMethod else { throw HelperError.unsupported("No charge-inhibit key on this Mac") }
-        if inhibit { try record(.inhibit, dirty: true) }
-        switch m {
-        case .chte:
-            let size = try smc.keyInfo(SMCKeys.chte).size
-            try writeConfirmed(SMCKeys.chte, SMCKeys.inhibitBytes(inhibit, method: .chte, size: size))
-        case .ch0bc:
-            let b = SMCKeys.inhibitBytes(inhibit, method: .ch0bc, size: 1)
-            try writeConfirmed(SMCKeys.ch0b, b)
-            try writeConfirmed(SMCKeys.ch0c, b)
-        }
-        if !inhibit { try? record(.inhibit, dirty: false) }
     }
 
     // MARK: macOS's Charge Limit
@@ -782,7 +759,7 @@ final class SMCController {
     /// Reads the rollback record again after another controller (a setup check's) may have changed it.
     func refreshFromRecord() {
         reload()
-        current = Self.derive(from: state, previous: current)
+        current = Self.derive(from: state)
     }
 
     /// What an open macOS-limit check found and must leave behind (call 3); nil when none is open.
@@ -881,11 +858,6 @@ final class SMCController {
             try writeAdapter(enabled: s.adapterEnabled)
             current.adapterEnabled = s.adapterEnabled
         }
-        if s.allowCharging != current.allowCharging {
-            try writeInhibit(!s.allowCharging)
-            current.allowCharging = s.allowCharging
-        }
-        current.holdOnDisconnect = s.holdOnDisconnect
         return refused
     }
 
@@ -929,11 +901,11 @@ final class SMCController {
         return true
     }
 
-    /// True when the record lists no change to the charger or to charging (macOS's
-    /// limit aside): what SIGTERM and sleep must reach before giving up.
+    /// True when the record lists no change to the charger (macOS's limit aside): what SIGTERM and
+    /// sleep must reach before giving up.
     var chargingAtDefaults: Bool {
         let dirty = store.read().state.dirty
-        return !dirty.contains(.adapter) && !dirty.contains(.inhibit) && current.adapterEnabled && current.allowCharging
+        return !dirty.contains(.adapter) && current.adapterEnabled
     }
 
     /// Keys that read as changed although the record lists nothing for them: for example a record
@@ -944,15 +916,15 @@ final class SMCController {
         // A charger key the start-up probe couldn't read looks like "this Mac has none": say so, or
         // --reset reports success while the charger could still be off.
         if probe.adapterControl == nil {
-            for key in [SMCKeys.chie, SMCKeys.ch0i] {
+            for key in [SMCKeys.chie] {
                 if let why = probeUnreadable[key] {
                     found.append("\(key) couldn't be read when the helper started (\(why)), so Plateau treats this Mac as having no charger control and can't tell whether the charger is on. Check it with --status, and see docs/SAFETY.md §5.")
                 }
             }
         }
-        if let m = probe.adapterControl, !dirty.contains(.adapter) {
-            let key = m == .chie ? SMCKeys.chie : SMCKeys.ch0i
-            let on = SMCKeys.adapterBytes(enabled: true, method: m)
+        if probe.adapterControl != nil, !dirty.contains(.adapter) {
+            let key = SMCKeys.chie
+            let on = SMCKeys.adapterBytes(enabled: true)
             let got: [UInt8]
             do { got = try smc.read(key).bytes }
             catch {
@@ -984,18 +956,16 @@ final class SMCController {
         var restored: [String] = []
         // What this process itself switched, whatever the record says now: another process (--reset)
         // may have cleared the record between this one's recording a change and making it.
-        let heldOff = (adapter: !current.adapterEnabled, inhibit: !current.allowCharging)
+        let heldOff = !current.adapterEnabled
         reload()   // another process (e.g. --verify-*) may have recorded changes
         let recordWasCorrupt = recordWasUnreadable
         var dirty = state.dirty
-        if heldOff.adapter && probe.adapterControl != nil { dirty.insert(.adapter) }
-        if heldOff.inhibit && probe.chargeInhibit != nil { dirty.insert(.inhibit) }
+        if heldOff && probe.adapterControl != nil { dirty.insert(.adapter) }
         // A mechanism listed for a key this Mac doesn't have can't have been written (e.g. a corrupt
         // record, which is read as "everything may be dirty"). Clear it, or --reset could never succeed.
         // Only when the SMC itself says every candidate key is missing: a passing error during the probe
         // must not erase a real record.
-        let checks: [(Mechanism, Bool, [String])] = [(.adapter, probe.adapterControl != nil, [SMCKeys.chie, SMCKeys.ch0i]),
-                                                     (.inhibit, probe.chargeInhibit != nil, [SMCKeys.chte, SMCKeys.ch0b, SMCKeys.ch0c])]
+        let checks: [(Mechanism, Bool, [String])] = [(.adapter, probe.adapterControl != nil, [SMCKeys.chie])]
         for (m, present, keys) in checks where dirty.contains(m) && !present {
             guard definitelyAbsent(keys) else {
                 dirty.remove(m)
@@ -1006,9 +976,6 @@ final class SMCController {
                 do {
                     if m == .adapter, let fm = fresh.adapterControl {
                         try writeAdapter(enabled: true, using: fm); restored.append("adapter re-enabled (key found on a fresh probe)"); continue
-                    }
-                    if m == .inhibit, let fm = fresh.chargeInhibit {
-                        try writeInhibit(false, using: fm); restored.append("charging allowed (key found on a fresh probe)"); continue
                     }
                 } catch {
                     log("\(m) found on a fresh probe but NOT restored: \(error). Left on record for the next try")
@@ -1037,14 +1004,10 @@ final class SMCController {
                 log("\(m): no such key on this Mac, but the record couldn't be saved: still listed")
             }
         }
-        var stillOff = (adapter: false, inhibit: false)
+        var stillOff = false
         if dirty.contains(.adapter) {
             do { try writeAdapter(enabled: true); restored.append("adapter re-enabled") }
-            catch { log("adapter NOT re-enabled: \(error)"); stillOff.adapter = true }
-        }
-        if dirty.contains(.inhibit) {
-            do { try writeInhibit(false); restored.append("charging allowed") }
-            catch { log("charging NOT allowed again: \(error)"); stillOff.inhibit = true }
+            catch { log("adapter NOT re-enabled: \(error)"); stillOff = true }
         }
         if why == "startup", let line = reapplyCheckRestore() { restored.append(line) }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
@@ -1057,11 +1020,10 @@ final class SMCController {
                 ? "a copy is kept at \(store.corruptCopyPath)" : "no copy of it could be kept"
             restored.append("rollback record unreadable (\(copy)): charger defaults restored; if Plateau had changed macOS's Charge Limit, check it in System Settings")
         }
-        current = Self.derive(from: state, previous: current)
+        current = Self.derive(from: state)
         // A restore that failed keeps counting as "off" here even if the record no longer lists it
         // (cleared by another process), so every later rollback, floor check and sleep tries again.
-        if stillOff.adapter { current.adapterEnabled = false }
-        if stillOff.inhibit { current.allowCharging = false }
+        if stillOff { current.adapterEnabled = false }
         if !restored.isEmpty { log("rollback (\(why)): \(restored.joined(separator: ", "))") }
         if !state.dirty.isEmpty { log("rollback (\(why)) incomplete: still recorded as changed: \(state.dirty.sorted().joined(separator: ", "))") }
         return restored
@@ -1091,7 +1053,7 @@ final class SMCController {
     @discardableResult
     func confirmRestored(_ m: Mechanism) -> Bool {
         let saved = (try? record(m, dirty: false)) != nil
-        current = Self.derive(from: state, previous: current)
+        current = Self.derive(from: state)
         return saved
     }
 

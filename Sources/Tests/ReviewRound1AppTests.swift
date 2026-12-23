@@ -15,19 +15,6 @@ struct ReviewRound1AppTests {
         return (mac, model)
     }
 
-    /// A Mac with a charge-inhibit key whose writes aren't allowed yet: "Off until checked", not "no
-    /// verified way" (that one is for a Mac with no way at all, below).
-    @Test func topUpOffUntilCheckedSaysSo() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        mac.smc.keys["CHTE"] = ("ui32", [0, 0, 0, 0])
-        mac.level.percent = 60
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
-        #expect(model.feature(.topUp)?.state == .writeDisabled)
-        #expect(model.topUpBlocker?.full == "Off until lifting the limit has been checked on this Mac")
-    }
-
     @Test func topUpWithNoWayToPauseSaysSo() {
         let (_, model) = start(policy: WritePolicy(adapterControl: true))
         #expect(model.feature(.topUp)?.state == .unsupported)

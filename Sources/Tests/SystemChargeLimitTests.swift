@@ -109,7 +109,6 @@ struct MacOSLimitAppTests {
         let mac = FakeMac()
         mac.level.percent = 70
         let model = start(mac)
-        #expect(model.probe.chargeInhibit == nil)
         #expect(model.limitHeldByMacOS && model.limitInForce == 80)
         #expect(model.requested.allowCharging, "70% is below macOS's 80%; Plateau's 60% must not ask for a pause")
         #expect(model.notices.isEmpty)

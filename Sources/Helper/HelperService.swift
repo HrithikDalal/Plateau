@@ -4,7 +4,7 @@ import Foundation
 /// can drive every path against a fake SMC. Not thread-safe: the daemon calls it from one serial queue.
 final class HelperService {
     let controller: SMCController?
-    /// What the app last asked for (before the policy). The watchdog falls back from this.
+    /// What the app last asked for (before the policy).
     private(set) var requested = AppliedState.safeDefault
     /// The last successful `apply` from the app in control (or from any app while none is). Only that
     /// feeds the watchdog: a status poll, a refused request or another command (from a script, or a
@@ -72,16 +72,12 @@ final class HelperService {
         guard let controller else { log("SMC unavailable"); return }
         controller.rollBack(why: "startup")
         for line in controller.unrecordedChanges() { log("WARNING: \(line)") }
-        log("started; \(controller.policyNote) probe: inhibit=\(controller.probe.chargeInhibit?.rawValue ?? "none") adapter=\(controller.probe.adapterControl?.rawValue ?? "none")")
+        log("started; \(controller.policyNote) probe: adapter=\(controller.probe.adapterControl?.rawValue ?? "none")")
     }
 
-    private func restore(_ state: AppliedState, why: String) {
-        guard let controller else { return }
-        if state == .safeDefault { controller.rollBack(why: why); return }
-        do { try controller.apply(state); log("fallback applied (\(why))") } catch {
-            log("fallback failed (\(why)): \(error); rolling back")
-            controller.rollBack(why: why)
-        }
+    /// Every fallback is the Mac's defaults: whatever the record lists goes back.
+    private func restore(why: String) {
+        controller?.rollBack(why: why)
     }
 
     // MARK: Requests
@@ -160,7 +156,7 @@ final class HelperService {
             setup?.stop(why: "Plateau was reset")
             requested = .safeDefault
             holder = nil
-            restore(.safeDefault, why: "requested")
+            restore(why: "requested")
             // The app's reset leaves macOS's Charge Limit alone by design (only --reset restores it).
             let still = controller.outstandingChanges.filter { $0 != Mechanism.macOSLimit.rawValue }
             return still.isEmpty ? reply() : reply(ok: false, error: Self.resetIncomplete(still))
@@ -180,8 +176,7 @@ final class HelperService {
             do {
                 let refused = try controller.apply(state)
                 requested = state
-                // Holding means something on the hardware: "keep the limit after quitting" alone isn't.
-                holder = controller.current.sameHardware(as: .safeDefault) ? nil : uid
+                holder = controller.current == .safeDefault ? nil : uid
                 lastContact = now
                 // A request that was waiting behind the sleep notification: make sure again, whatever it
                 // asked for, that the charger is on before the Mac sleeps.
@@ -437,19 +432,14 @@ final class HelperService {
         return acted
     }
 
-    /// The app in control went quiet: fall back to what it asked for on disconnect. Returns true if
-    /// that changed anything.
+    /// The app in control went quiet: back to the defaults (the charger on). Returns true if that
+    /// changed anything.
     @discardableResult
     private func heartbeatLost() -> Bool {
         holder = nil
-        guard let controller else { return false }
-        let fallback = requested.afterDisconnect
-        // Hardware only: `holdOnDisconnect` is an instruction, and comparing it made a no-op rollback
-        // run every tick.
-        guard !controller.current.sameHardware(as: fallback),
-              !controller.current.sameHardware(as: controller.policy.permit(fallback).0) else { return false }
-        requested = fallback
-        restore(fallback, why: "app heartbeat lost")
+        guard let controller, controller.current != .safeDefault else { return false }
+        requested = .safeDefault
+        restore(why: "app heartbeat lost")
         return true
     }
 
@@ -516,7 +506,7 @@ final class HelperService {
         holder = nil
         guard let controller else { return true }
         for attempt in 1...Self.terminateRetries {
-            restore(.safeDefault, why: attempt == 1 ? why : "\(why), try \(attempt)")
+            restore(why: attempt == 1 ? why : "\(why), try \(attempt)")
             if controller.chargingAtDefaults { return true }
             if attempt < Self.terminateRetries { pause(Self.terminateRetryDelay) }
         }

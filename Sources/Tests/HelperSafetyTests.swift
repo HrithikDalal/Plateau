@@ -57,11 +57,11 @@ struct HelperSafetyTests {
                       store: store ?? self.store, batteryPercent: { battery })
     }
 
-    private let dischargeRequest = AppliedState(allowCharging: false, adapterEnabled: false)
+    private let dischargeRequest = AppliedState(adapterEnabled: false)
 
     @Test func probeMatchesThisMac() {
         let p = HardwareProber.probe(smc: FakeSMC.thisMac())
-        #expect(p.adapterControl == .chie && p.chargeInhibit == nil)
+        #expect(p.adapterControl == .chie)
         #expect(p.temperatureKeys == ["TB0T"])
     }
 
@@ -70,7 +70,7 @@ struct HelperSafetyTests {
         let ctl = make(smc, policy: .disabled)
         let refused = try ctl.apply(dischargeRequest)
         #expect(smc.writes.isEmpty)
-        #expect(refused.count == 2)
+        #expect(refused.count == 1)
         #expect(ctl.current == .safeDefault)
     }
 
@@ -135,14 +135,13 @@ struct HelperSafetyTests {
         #expect(second.rollBack(why: "again").isEmpty, "nothing left to roll back")
     }
 
-    /// The charger key is written first; the charge-inhibit write after it fails. The record still
-    /// lists the charger, and rollback switches it back on.
+    /// The charger is recorded before it is written; the write fails. The record still lists the
+    /// charger, and rollback confirms it on and clears it.
     @Test func failedWriteLeavesRollbackRecord() throws {
-        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])])
-        let ctl = make(smc, policy: WritePolicy(adapterControl: true, chargeInhibit: true))
-        smc.failingKeys = ["CHTE"]
-        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false)) }
-        #expect(smc.keys["CHIE"]!.bytes == [0x08], "the charger write happened before the inhibit failure")
+        let smc = FakeSMC.thisMac()
+        let ctl = make(smc, policy: WritePolicy(adapterControl: true))
+        smc.failingKeys = ["CHIE"]
+        #expect(throws: (any Error).self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
         #expect(ctl.hasOutstandingChanges)
         smc.failingKeys = []
         ctl.rollBack(why: "apply failed")
@@ -188,8 +187,8 @@ struct HelperSafetyTests {
         _ = ctl.rollBack(why: "startup")
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
         #expect(!smc.writes.contains { $0.key == "ACLC" })
-        // This Mac has no charge-inhibit key, so "inhibit" can't have been written: the record clears
-        // and --reset (and with it the uninstaller) can succeed.
+        // An unreadable record is read as "the charger may be changed": it's switched on, the record
+        // clears, and --reset (and with it the uninstaller) can succeed.
         #expect(!ctl.hasOutstandingChanges)
         #expect(!smc.writes.contains { $0.key.hasPrefix("CH") && $0.key != "CHIE" })
     }
@@ -197,12 +196,15 @@ struct HelperSafetyTests {
     @Test func onlyWhitelistedKeysAreEverWritten() throws {
         let smc = FakeSMC.thisMac()
         smc.keys["CHLT"] = ("hex_", [0, 0, 0])   // undocumented key present on this Mac
-        let all = WritePolicy(adapterControl: true, chargeInhibit: true, powerMode: true)
+        // The pause keys and the older charger key, as an older Mac has them: never touched.
+        for key in ["CHTE", "CH0B", "CH0C", "CH0I"] { smc.keys[key] = ("ui8 ", [0x00]) }
+        let all = WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)
         let ctl = make(smc, policy: all)
-        _ = try? ctl.apply(AppliedState(allowCharging: false, adapterEnabled: false))
+        _ = try? ctl.apply(AppliedState(adapterEnabled: false))
         ctl.rollBack(why: "test")
         #expect(Set(smc.writes.map(\.key)).isSubset(of: ["CHIE"]))
         #expect(smc.keys["CHLT"]!.bytes == [0, 0, 0])
+        #expect(!smc.reads.contains { ["CHTE", "CH0B", "CH0C", "CH0I"].contains($0) })
     }
 }
 
@@ -211,9 +213,9 @@ struct HelperSafetyTests {
 @Suite("SMC write allowlist")
 struct SMCWriteAllowlistTests {
     @Test func onlyTheChargeKeysAreWritable() throws {
-        #expect(SMCKeys.writable == ["CHTE", "CH0B", "CH0C", "CHIE", "CH0I"])
+        #expect(SMCKeys.writable == ["CHIE"])
         for key in SMCKeys.writable { try SMCKeys.checkWritable(key) }
-        for key in ["ACLC", "TB0T", "PSTR", "CHLT", "BCLM"] {
+        for key in ["ACLC", "TB0T", "PSTR", "CHLT", "BCLM", "CHTE", "CH0B", "CH0C", "CH0I"] {
             #expect(throws: SMC.SMCError.self) { try SMCKeys.checkWritable(key) }
         }
     }

@@ -6,7 +6,7 @@ import Testing
 // Everything runs on a fake SMC in a temporary folder.
 
 private let h0 = Date(timeIntervalSince1970: 1_800_000_000)
-private let offState = AppliedState(allowCharging: true, adapterEnabled: false)
+private let offState = AppliedState(adapterEnabled: false)
 
 private func hardeningDir() -> String {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-hard-\(UUID().uuidString)").path

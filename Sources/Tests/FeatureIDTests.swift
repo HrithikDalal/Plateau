@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("Feature identity")
 struct FeatureIDTests {
-    static let thisMac = HardwareProbe(smcAvailable: true, chargeInhibit: nil, adapterControl: .chie,
+    static let thisMac = HardwareProbe(smcAvailable: true, adapterControl: .chie,
                                        temperatureKeys: ["TB0T"], systemPowerKey: "PSTR", adapterPowerKey: "PDTR", keyReport: [:])
 
     @Test func theMatrixHasEachFeatureExactlyOnce() {

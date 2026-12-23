@@ -40,7 +40,7 @@ struct EncodingGoldenTests {
             ("MenuBarStyle", canon(MenuBarStyle.allCases)),
             ("BatteryHistory", canon(history)),
             ("WritePolicy", canon(WritePolicy(adapterControl: true, evidence: ["adapterControl": "checked"], verifiedOn: ["adapterControl": "Mac16,7"]))),
-            ("AppliedState", canon(AppliedState(allowCharging: false, adapterEnabled: true, holdOnDisconnect: true))),
+            ("AppliedState", canon(AppliedState(adapterEnabled: false))),
             ("HelperRequest.apply", canon(HelperRequest(command: .apply, state: AppliedState()))),
             ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, onlyIfUnchanged: true))),
             ("HelperResponse", canon(HelperResponse(ok: true, applied: AppliedState(), policy: WritePolicy(), policyNote: "off",
@@ -69,21 +69,22 @@ struct EncodingGoldenTests {
         "NotificationPlanner": #"{"lastPosted":{}}"#,
         "MenuBarStyle": #"["iconAndPercent","percentOnly","iconOnly","iconAndTime","iconAndPower"]"#,
         "BatteryHistory": #"{"interval":60,"retention":604800,"samples":[{"batteryPowerW":0,"percent":80,"pluggedIn":true,"timestamp":788000000}]}"#,
-        "WritePolicy": #"{"adapterControl":true,"chargeInhibit":false,"evidence":{"adapterControl":"checked"},"macOSChargeLimit":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
-        "AppliedState": #"{"adapterEnabled":true,"allowCharging":false,"holdOnDisconnect":true}"#,
-        "HelperRequest.apply": #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false}}"#,
+        // Protocol 6: the pause key went (`chargeInhibit`, `allowCharging`, `holdOnDisconnect`; PauseKeyRemovalTests).
+        "WritePolicy": #"{"adapterControl":true,"evidence":{"adapterControl":"checked"},"macOSChargeLimit":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
+        "AppliedState": #"{"adapterEnabled":false}"#,
+        "HelperRequest.apply": #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":true}}"#,
         "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":6}"#,
-        "HelperResponse": #"{"applied":{"adapterEnabled":true,"allowCharging":true,"holdOnDisconnect":false},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":6,"refused":["adapterControl"]}"#,
+        "HelperResponse": #"{"applied":{"adapterEnabled":true},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":6,"refused":["adapterControl"]}"#,
         // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
         "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":6}"#,
         "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":6}"#,
         "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":6}"#,
         // Saved only once changed from these defaults (AppModel.Stored.energyModeRules, optional).
         "EnergyModeRules": #"{"enabled":false,"maxBatteryTemperatureC":40,"minimumChargerWatts":90}"#,
-        "WritePolicy.powerMode": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
-        "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
+        "WritePolicy.powerMode": #"{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
+        "WritePolicy.powerMetrics": #"{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
         // The version of the check that passed, written only for switches a check turned on.
-        "WritePolicy.checkVersions": #"{"adapterControl":false,"chargeInhibit":false,"checkVersions":{"powerMode":2},"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
+        "WritePolicy.checkVersions": #"{"adapterControl":false,"checkVersions":{"powerMode":2},"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
         // The stop Plateau sends as it quits (optional, same protocol: a helper without the field takes it
         // as the person's Stop, and the person's Stop is sent without it).
         "HelperRequest.stopCheckAtQuit": #"{"appQuitting":true,"command":"stopCheck","protocolVersion":6}"#,

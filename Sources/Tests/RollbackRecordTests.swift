@@ -113,12 +113,12 @@ struct RollbackReadBackTests {
 @Suite("Rollback record: shared between processes")
 struct RollbackRecordSharingTests {
     @Test func twoProcessesKeepEachOthersEntries() throws {
-        let smc = FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "CHTE": ("ui32", [0, 0, 0, 0])]); let store = tempStore()
-        let daemon = controller(smc, store, policy: WritePolicy(chargeInhibit: true))
+        let smc = FakeSMC.thisMac(); let store = tempStore()
+        let daemon = controller(smc, store)
         let verify = controller(smc, store)
-        try verify.recordForVerification(.adapter)              // --verify-adapter, about to switch off
-        try daemon.apply(AppliedState(allowCharging: false))    // the daemon, from its own copy
-        #expect(store.load().0.dirty == ["adapter", "inhibit"], "the verify run's entry survives the daemon's save")
+        try verify.recordForVerification(.macOSLimit)           // --verify-macos-limit, about to write
+        try daemon.apply(AppliedState(adapterEnabled: false))   // the daemon, from its own copy
+        #expect(store.load().0.dirty == ["adapter", "macoslimit"], "the verify run's entry survives the daemon's save")
     }
 
     @Test func aLockHeldElsewhereBlocksTheWriteNotTheRestore() throws {

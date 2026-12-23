@@ -133,17 +133,17 @@ struct RecordSavedTests {
     }
 
     @Test func aMissingKeysRecordIsSaidClearedOnlyOnceSaved() throws {
-        let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
-        try store.save(HelperState(dirty: ["inhibit"]))   // this Mac has no charge-inhibit key
+        let smc = FakeSMC(keys: ["TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])]); let store = batchStore(); let logs = LogBox()
+        try store.save(HelperState(dirty: ["adapter"]))   // this Mac has no charger key
         let c = ctl(smc, store, logs: logs)
         let dir = folder(of: store)
         chmod(dir, 0o555)
         defer { chmod(dir, 0o755) }
-        #expect(!c.rollBack(why: "test").contains("inhibit: no such key on this Mac, record cleared"))
-        #expect(logs.lines.contains { $0.contains("inhibit: no such key on this Mac, but the record couldn't be saved") })
-        #expect(c.outstandingChanges == ["inhibit"])
+        #expect(!c.rollBack(why: "test").contains("adapter: no such key on this Mac, record cleared"))
+        #expect(logs.lines.contains { $0.contains("adapter: no such key on this Mac, but the record couldn't be saved") })
+        #expect(c.outstandingChanges == ["adapter"])
         chmod(dir, 0o755)
-        #expect(c.rollBack(why: "test").contains("inhibit: no such key on this Mac, record cleared"))
+        #expect(c.rollBack(why: "test").contains("adapter: no such key on this Mac, record cleared"))
         #expect(c.outstandingChanges.isEmpty)
     }
 
@@ -195,14 +195,6 @@ struct RepeatLimiterTests {
         smc.failingKeys = []
         _ = c.rollBack(why: "tick")
         #expect(c.current.adapterEnabled)
-    }
-
-    /// `holdOnDisconnect` is an instruction: a state that differs only there is already in place.
-    @Test func holdOnDisconnectIsNotAHardwareDifference() {
-        let a = AppliedState(allowCharging: true, adapterEnabled: true, holdOnDisconnect: true)
-        #expect(a != .safeDefault && a.sameHardware(as: .safeDefault))
-        #expect(!AppliedState(adapterEnabled: false).sameHardware(as: .safeDefault))
-        #expect(!AppliedState(allowCharging: false).sameHardware(as: .safeDefault))
     }
 }
 

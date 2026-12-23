@@ -79,14 +79,14 @@ public struct HelperLink: Equatable, Sendable {
     /// until a reply says the link is back.
     ///
     /// What it carries is NOT the app's state of the moment: a failed reply disables the policy, and the
-    /// rules then compute a state as if nothing were allowed (a different limit, no heat or sailing
-    /// pause), which could switch the charger off unasked or release a pause. The retry repeats the last
-    /// state sent while connected, and the only change it takes from `wanted` is the charger coming back
-    /// on (a Stop, the end of a discharge): never switched off anew, never a pause released, nothing else.
+    /// rules then compute a state as if nothing were allowed (a different limit, no heat pause), which
+    /// could switch the charger off unasked or end a heat pause early. The retry repeats the last state
+    /// sent while connected, and the only change it takes from `wanted` is the charger coming back on (a
+    /// Stop, the end of a discharge): never switched off anew, nothing else.
     /// With nothing sent while connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
         // Another protocol version: one reset, the only request a helper of another version honours, so
-        // a pause it holds for an app that no longer matches is released (architect r1 minor 3).
+        // a charger it holds off for an app that no longer matches comes back on (architect r1 minor 3).
         if case .incompatible = connection, !resetSentWhileIncompatible {
             resetSentWhileIncompatible = true
             return HelperRequest(command: .reset)
@@ -103,15 +103,8 @@ public struct HelperLink: Equatable, Sendable {
         guard withinBound || releasing else { return HelperRequest(command: .status) }
         if releasing {
             base.adapterEnabled = true
-            // The pause came with the charger-off state (a discharge): it goes with it, or charging would
-            // stay paused below the limit for as long as the retries last.
-            base.allowCharging = true
             connectedState = base
         }
-        // Engineer r3 MAJOR: a retry never asks the helper to keep the state after the app goes. The app
-        // hasn't quit, it can't be heard; with "Keep the limit after quitting" on, a held pause would
-        // otherwise outlast the retries, below the limit, for as long as the outage lasts.
-        base.holdOnDisconnect = false
         lastSent = base
         lastSentAt = now
         return HelperRequest(command: .apply, state: base)
