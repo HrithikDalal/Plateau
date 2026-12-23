@@ -50,29 +50,6 @@ struct ChargeControlPage: View {
                         }
                     }
                 }
-                Hairline()
-                if f(.sailing)?.state == .byMacOS {
-                    // Seen on this Mac 2026-12-22: 78–79% under an 80% limit, not charging.
-                    SettingRow(title: "Sailing", detail: "Always on here: macOS's own Charge Limit lets the battery sit a little under the limit without charging again straight away. macOS decides how far.",
-                               feature: f(.sailing)) { EmptyView() }
-                } else if f(.sailing)?.hidden != true {
-                    SettingRow(title: "Sailing", detail: model.limitHeldByMacOS
-                               ? "macOS decides when charging resumes below its own limit. Reports say it waits for about a 5% drop; that hasn't been checked on this Mac."
-                               : model.settings.sailingEnabled
-                               ? "After reaching the limit, wait until the battery drops below \(model.settings.sailingFloor)% before charging again."
-                               : "After reaching the limit, wait for a small drop before charging again, instead of topping up constantly.",
-                               feature: f(.sailing)) {
-                        HStack(spacing: Space.s) {
-                            let sailingOn = model.shownOn(model.settings.sailingEnabled, feature: .sailing)
-                            Text("\(model.settings.sailingRange)% band").font(TypeScale.smallValue)
-                                .foregroundStyle(sailingOn ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.muted))
-                            Stepper("Sailing band", value: $model.settings.sailingRange, in: ChargeSettings.sailingRangeBounds).labelsHidden()
-                                .disabled(!sailingOn)
-                            Toggle("Sailing", isOn: Binding(get: { sailingOn }, set: { model.settings.sailingEnabled = $0 }))
-                                .labelsHidden().toggleStyle(.switch)
-                        }
-                    }
-                }
             }
 
             PageSection(title: "Discharge") {
@@ -126,9 +103,7 @@ struct ChargeControlPage: View {
 
             PageSection(title: "Heat") {
                 SettingRow(title: "Heat protection",
-                           detail: (model.realCapabilities
-                               ? "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(ChargeController.heatChargerFloor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
-                               : "Stop charging when the battery is warmer than the threshold. It stays stopped for at least 5 minutes, then charges for at least 5 minutes once it cools.")
+                           detail: "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(ChargeController.heatChargerFloor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
                                + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),
                            feature: f(.heatProtection)) {
                     HStack(spacing: Space.s) {
@@ -138,29 +113,6 @@ struct ChargeControlPage: View {
                         Stepper("Heat threshold", value: $model.settings.maxTemperatureC, in: ChargeSettings.temperatureBounds, step: 1).labelsHidden()
                             .disabled(!heatOn)
                         Toggle("Heat protection", isOn: Binding(get: { heatOn }, set: { model.settings.heatProtectionEnabled = $0 }))
-                            .labelsHidden().toggleStyle(.switch)
-                    }
-                }
-            }
-
-            PageSection(title: "Sleep and quitting") {
-                if f(.stopChargingWhenSleeping)?.hidden != true {
-                    SettingRow(title: "Stop charging when sleeping", detail: "Stop charging just before the Mac sleeps, so it doesn't charge to 100% overnight.",
-                               feature: f(.stopChargingWhenSleeping)) {
-                        Toggle("Stop charging when sleeping", isOn: Binding(get: { model.shownOn(model.settings.stopChargingWhenSleeping, feature: .stopChargingWhenSleeping) },
-                                                                            set: { model.settings.stopChargingWhenSleeping = $0 }))
-                            .labelsHidden().toggleStyle(.switch)
-                    }
-                    Hairline()
-                }
-                if f(.keepLimitWhenClosed)?.state == .byMacOS {
-                    SettingRow(title: "Keep the limit after quitting", detail: "Always on here: macOS's own Charge Limit keeps working after Plateau quits.",
-                               feature: f(.keepLimitWhenClosed)) { EmptyView() }
-                } else {
-                    SettingRow(title: "Keep the limit after quitting", detail: "Charging stays paused after Plateau quits, until the Mac restarts. If Plateau had the charger switched off, it's switched back on.",
-                               feature: f(.keepLimitWhenClosed)) {
-                        Toggle("Keep the limit after quitting", isOn: Binding(get: { model.shownOn(model.settings.keepLimitWhenAppClosed, feature: .keepLimitWhenClosed) },
-                                                                              set: { model.settings.keepLimitWhenAppClosed = $0 }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                 }
@@ -221,7 +173,7 @@ struct CalibrationPage: View {
 
             PageSection(title: "While calibrating") {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    bullet("Heat protection and sailing pause until it finishes.")
+                    bullet("Heat protection pauses until it finishes.")
                     bullet("The two discharge steps run from the battery while still plugged in.")
                     bullet("A charge step ends only when the battery reports full and stops taking current, not just when it shows 100%.")
                     bullet("The low point is \(model.settings.calibrationLowPercent)%. If the Mac sleeps, discharging pauses and continues on wake.")

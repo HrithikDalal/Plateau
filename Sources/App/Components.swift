@@ -5,12 +5,10 @@ import SwiftUI
 /// Battery level as a bar with a labelled target tick at the charge limit. When Plateau's intent isn't
 /// enforced, the tick is dashed (the notice says why; the gauge doesn't repeat it). Drag along the bar to
 /// move the limit; a plain click does nothing. Drag and VoiceOver offer only `range`, the limits that can
-/// actually be set in this state, in steps of `step`. Sailing is stated in words (the reason line), not
-/// drawn, to keep the bar to one mark.
+/// actually be set in this state, in steps of `step`.
 struct PlateauGauge: View {
     let percent: Int
     let limit: Int
-    let sailingFloor: Int?
     let color: Color
     var enforced = true
     var editable = true

@@ -95,7 +95,7 @@ struct SystemChargeLimitTests {
 @Suite("The app with macOS's Charge Limit in force")
 @MainActor
 struct MacOSLimitAppTests {
-    /// A Mac with no charge-inhibit key whose macOS holds 80%, and Plateau's own setting at 60%.
+    /// A Mac whose macOS holds 80%, and Plateau's own setting at 60%.
     func start(_ mac: FakeMac, reading: @escaping () -> SystemChargeLimit = { SystemChargeLimit.parse(battlimitTwoEntries) }) -> AppModel {
         var hooks = mac.hooks
         hooks.readSystemLimit = reading
@@ -129,13 +129,12 @@ struct MacOSLimitAppTests {
         #expect(model.notices.isEmpty)
     }
 
-    /// Sailing would hold 75–80%, a pause below macOS's limit that only macOS could make; it can't run
-    /// here, so its saved setting and heat protection's don't steer the rules (both switches show off).
-    @Test func savedSailingAndHeatProtectionDoNothingWhereOnlyMacOSPauses() {
+    /// Back under macOS's limit after reaching it, Plateau asks for no pause (only macOS could make one),
+    /// and a saved heat protection that can't run here doesn't steer the rules (its switch shows off).
+    @Test func underMacOSsLimitAgainNothingAsksForAPause() {
         let mac = FakeMac()
         mac.level.percent = 76
         let model = start(mac)
-        model.settings.sailingEnabled = true
         model.settings.heatProtectionEnabled = true
         model.controller = ChargeController()
         mac.level.percent = 80
@@ -147,16 +146,14 @@ struct MacOSLimitAppTests {
         #expect(!model.notices.contains { $0.contains("pause charging") })
     }
 
-    /// The two sleep settings can't run here either (no pause, so no limit Plateau holds itself).
-    @Test func savedSleepSettingsDoNothingWhereOnlyMacOSPauses() {
+    /// Charging toward the limit keeps nothing awake, and sleep asks for no pause (only macOS could make one).
+    @Test func sleepAsksForNoPauseWhereOnlyMacOSPauses() {
         let mac = FakeMac()
         mac.level.percent = 60
         let model = start(mac)
-        model.settings.stopChargingWhenSleeping = true
-        model.settings.preventSleepUntilLimit = true
         model.controller = ChargeController()
         model.tick()
-        #expect(!model.requested.preventSleep, "no power assertion for a feature that shows off")
+        #expect(!model.requested.preventSleep, "no power assertion while charging toward the limit")
         model.systemWillSleep()
         #expect(model.requested.allowCharging, "no pause before sleep that only macOS could make")
         #expect(!model.notices.contains { $0.contains("pause charging") })

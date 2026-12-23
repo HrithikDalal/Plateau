@@ -40,8 +40,8 @@ public enum StatusLine {
         case .discharging, .calibrating, .full: return true
         case .onBattery: return !p.pluggedIn
         case .charging, .topUp: return p.pluggedIn && p.charging
-        case .holding, .sailing: return p.pluggedIn && !p.charging && !p.drawingOnBattery && p.percent <= limit
-        case .heatPaused, .sleepPaused, .pausedByUser: return p.pluggedIn && !p.charging && !p.drawingOnBattery
+        case .holding: return p.pluggedIn && !p.charging && !p.drawingOnBattery && p.percent <= limit
+        case .heatPaused, .pausedByUser: return p.pluggedIn && !p.charging && !p.drawingOnBattery
         }
     }
 

@@ -25,8 +25,8 @@ struct PresentationTests {
     @Test func aSwitchForAFeatureThatCantRunShowsOff() {
         let mac = FakeMac(policy: .disabled)
         let model = start(mac)
-        #expect(!model.shownOn(true, feature: .sailing))
-        #expect(!model.shownOn(false, feature: .sailing))
+        #expect(!model.shownOn(true, feature: .discharge))
+        #expect(!model.shownOn(false, feature: .discharge))
     }
 
     @Test func theSimulatorProperIsNotThePreview() {

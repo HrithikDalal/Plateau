@@ -96,15 +96,15 @@ struct MacOSFullChargeControllerTests {
             BatterySnapshot(timestamp: fcT0, percent: 89, isPluggedIn: !off, isCharging: charging && !off,
                             amperageMA: off ? -2000 : (charging ? 3000 : 0), temperatureC: 37)
         }
-        let paused = c.step(reading(), settings: s, now: fcT0, macOSChargingToFull: true, heatByCharger: true)
+        let paused = c.step(reading(), settings: s, now: fcT0, macOSChargingToFull: true)
         #expect(!paused.adapterEnabled && paused.mode == .heatPaused)
         var wrong: [String] = []
         for t in stride(from: 5.0, to: 300, by: 5) {
-            let out = c.step(reading(off: true), settings: s, now: fcT0 + t, chargerHeldOff: true, heatByCharger: true)
+            let out = c.step(reading(off: true), settings: s, now: fcT0 + t, chargerHeldOff: true)
             if out.mode != .heatPaused { wrong.append("\(Int(t)) s, in the pause: \(out.reason)") }
         }
         for t in stride(from: 300.0, to: 600, by: 5) {
-            let out = c.step(reading(charging: false), settings: s, now: fcT0 + t, heatByCharger: true)
+            let out = c.step(reading(charging: false), settings: s, now: fcT0 + t)
             if !out.adapterEnabled { wrong.append("\(Int(t)) s, the charger back: \(out.reason)") }
         }
         #expect(wrong.isEmpty, "\(wrong.count) readings, the first at \(wrong.first ?? "")")

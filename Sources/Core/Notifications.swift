@@ -162,7 +162,7 @@ public struct NotificationPlanner: Codable, Equatable, Sendable {
     }
 
     /// Modes a discharge can end in without having reached its target.
-    private static let interruptsDischarge: Set<ControlMode> = [.discharging, .onBattery, .heatPaused, .sleepPaused, .pausedByUser, .calibrating]
+    private static let interruptsDischarge: Set<ControlMode> = [.discharging, .onBattery, .heatPaused, .pausedByUser, .calibrating]
 
     static func transition(_ kind: NotificationKind, from old: NotificationState, to new: NotificationState) -> PlateauNotification? {
         func note(_ body: String) -> PlateauNotification { PlateauNotification(kind: kind, title: kind.title, body: body) }

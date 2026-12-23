@@ -82,16 +82,6 @@ struct SettingsPage: View {
                                              set: { model.sleepControl.keepDisplayOn = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
-                if model.feature(.preventSleepUntilLimit)?.hidden != true {
-                    Hairline()
-                    // Lives here with Keep awake: the same kind of power assertion, held only while charging.
-                    SettingRow(title: "Stay awake until the limit", detail: "Keep the Mac from idling to sleep while it charges toward the limit. Closing the lid still sleeps.",
-                               feature: model.feature(.preventSleepUntilLimit)) {
-                        Toggle("Stay awake until the limit", isOn: Binding(get: { model.shownOn(model.settings.preventSleepUntilLimit, feature: .preventSleepUntilLimit) },
-                                                                           set: { model.settings.preventSleepUntilLimit = $0 }))
-                            .labelsHidden().toggleStyle(.switch)
-                    }
-                }
             }
 
             PageSection(title: "Low Power Mode") {

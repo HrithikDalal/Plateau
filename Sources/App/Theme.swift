@@ -10,7 +10,7 @@ import SwiftUI
 
 enum Theme {
     // MARK: Palette (semantic). The numbers live in `Palette` (Core), where ContrastTests checks them.
-    /// Brand; holding at the limit; sailing; control tint.               #1F8A84
+    /// Brand; holding at the limit; control tint.                        #1F8A84
     static let plateau = color(Palette.plateau)
     /// Charging.                                                          #4E9F5A
     static let meadow = color(Palette.meadow)
@@ -82,7 +82,7 @@ enum Theme {
 
     static func color(_ mode: ControlMode) -> Color {
         switch mode {
-        case .holding, .sailing, .full, .sleepPaused, .pausedByUser: return plateau
+        case .holding, .full, .pausedByUser: return plateau
         case .charging, .topUp: return meadow
         case .discharging: return ochre
         case .heatPaused: return ember
@@ -95,12 +95,11 @@ enum Theme {
         switch mode {
         // Not battery glyphs: those draw a fill level, which would disagree with the percentage beside them.
         case .holding, .full: return "equal.circle"
-        case .sailing: return "sailboat"
         case .charging, .topUp: return "bolt.fill"
         case .discharging: return "arrow.down.right.circle"
         case .heatPaused: return "thermometer.high"
         case .calibrating: return "dial.medium"
-        case .sleepPaused, .pausedByUser: return "pause.circle"
+        case .pausedByUser: return "pause.circle"
         case .onBattery: return "bolt.slash"
         }
     }

@@ -32,33 +32,6 @@ struct ScenarioTests {
         #expect(b.charge >= 78)
     }
 
-    @Test func sailingKeepsChargeInBandWithFewChargeCycles() {
-        var b = SimulatedBattery(charge: 80, pluggedIn: true)
-        b.systemLoadW = 9
-        var c = ChargeController(); var s = ChargeSettings()
-        s.chargeLimit = 80; s.sailingEnabled = true; s.sailingRange = 5
-        var transitions = 0; var last: Bool?; var minSeen = 100
-        // Alternate 1 h unplugged / 1 h plugged to create small drains.
-        var now = start
-        for hour in 0..<12 {
-            b.pluggedIn = hour % 2 == 1
-            for _ in 0..<120 {
-                let snap = b.snapshot(at: now)
-                let out = c.step(snap, settings: s, now: now, chargerHeldOff: b.chargerHeldOff)
-                b.apply(out)
-                if snap.isPluggedIn {
-                    if let l = last, l != out.allowCharging { transitions += 1 }
-                    last = out.allowCharging
-                    minSeen = min(minSeen, snap.percent)
-                }
-                b.advance(seconds: 30)
-                now += 30
-            }
-        }
-        #expect(b.charge <= 81)
-        #expect(transitions < 20, "no micro-charging flapping")
-    }
-
     @Test func heatProtectionKeepsTemperatureBounded() {
         var b = SimulatedBattery(charge: 20, pluggedIn: true, temperatureC: 30)
         b.ambientC = 30; b.chargeRateW = 60      // hot room + fast charger

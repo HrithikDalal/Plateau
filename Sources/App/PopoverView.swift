@@ -271,7 +271,6 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Space.m) {
             limitRow
             PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                         sailingFloor: model.settings.sailingEnabled && model.canUse(.sailing) && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                          color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                          range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                 .frame(height: 52)

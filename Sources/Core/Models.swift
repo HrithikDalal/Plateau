@@ -110,12 +110,10 @@ public enum ControlMode: String, Codable, Sendable {
     case onBattery = "On battery"
     case charging = "Charging"
     case holding = "Holding at limit"
-    case sailing = "Sailing"
     case discharging = "Discharging"
     case topUp = "Topping up"
     case heatPaused = "Paused: too warm"
     case calibrating = "Calibrating"
-    case sleepPaused = "Paused for sleep"
     case pausedByUser = "Charging paused"
     case full = "Full"
 
@@ -146,18 +144,12 @@ public struct ControlOutput: Codable, Equatable, Sendable {
 
 public struct ChargeSettings: Codable, Equatable, Sendable {
     public static let limitRange = 20...100
-    public static let sailingRangeBounds = 1...20
     public static let temperatureBounds = 25.0...50.0
 
     public var chargeLimit: Int = 80 { didSet { chargeLimit = chargeLimit.clamped(to: Self.limitRange) } }
-    public var sailingEnabled = false
-    public var sailingRange: Int = 5 { didSet { sailingRange = sailingRange.clamped(to: Self.sailingRangeBounds) } }
     public var automaticDischarge = false
     public var heatProtectionEnabled = false
     public var maxTemperatureC: Double = 35 { didSet { maxTemperatureC = min(max(maxTemperatureC, Self.temperatureBounds.lowerBound), Self.temperatureBounds.upperBound) } }
-    public var stopChargingWhenSleeping = false
-    public var keepLimitWhenAppClosed = false
-    public var preventSleepUntilLimit = false
     /// Calibration discharge target.
     public var calibrationLowPercent: Int = 10
 
@@ -165,27 +157,21 @@ public struct ChargeSettings: Codable, Equatable, Sendable {
 
     /// Tolerant decoding: a field missing from older saved settings takes its default instead of failing
     /// the whole decode (which would silently reset every setting), and values are clamped to their
-    /// ranges (property observers don't run while decoding).
+    /// ranges (property observers don't run while decoding). Switches from before the pause key went
+    /// (`sailingEnabled`, `sailingRange`, `stopChargingWhenSleeping`, `keepLimitWhenAppClosed`,
+    /// `preventSleepUntilLimit`) are ignored.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = ChargeSettings.defaults
         chargeLimit = ((try? c.decodeIfPresent(Int.self, forKey: .chargeLimit)) ?? d.chargeLimit).clamped(to: Self.limitRange)
-        sailingEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sailingEnabled)) ?? d.sailingEnabled
-        sailingRange = ((try? c.decodeIfPresent(Int.self, forKey: .sailingRange)) ?? d.sailingRange).clamped(to: Self.sailingRangeBounds)
         automaticDischarge = (try? c.decodeIfPresent(Bool.self, forKey: .automaticDischarge)) ?? d.automaticDischarge
         heatProtectionEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .heatProtectionEnabled)) ?? d.heatProtectionEnabled
         maxTemperatureC = ((try? c.decodeIfPresent(Double.self, forKey: .maxTemperatureC)) ?? d.maxTemperatureC).clamped(to: Self.temperatureBounds)
-        stopChargingWhenSleeping = (try? c.decodeIfPresent(Bool.self, forKey: .stopChargingWhenSleeping)) ?? d.stopChargingWhenSleeping
-        keepLimitWhenAppClosed = (try? c.decodeIfPresent(Bool.self, forKey: .keepLimitWhenAppClosed)) ?? d.keepLimitWhenAppClosed
-        preventSleepUntilLimit = (try? c.decodeIfPresent(Bool.self, forKey: .preventSleepUntilLimit)) ?? d.preventSleepUntilLimit
         calibrationLowPercent = ((try? c.decodeIfPresent(Int.self, forKey: .calibrationLowPercent)) ?? d.calibrationLowPercent)
             .clamped(to: ChargeController.minimumDischargeTarget...50)
     }
 
     public static let defaults = ChargeSettings()
-
-    /// Lower bound at which charging resumes while sailing.
-    public var sailingFloor: Int { sailingEnabled ? max(0, chargeLimit - sailingRange) : chargeLimit }
 }
 
 extension Comparable {

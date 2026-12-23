@@ -17,7 +17,7 @@ final class FakeSMC: SMCAccess {
 
     init(keys: [String: (type: String, bytes: [UInt8])]) { self.keys = keys }
 
-    /// This development Mac's profile: CHIE, no charge-inhibit key, and ACLC (the MagSafe light, value 02),
+    /// This development Mac's profile: CHIE (no key to pause charging), and ACLC (the MagSafe light, value 02),
     /// which Plateau no longer reads or writes.
     static func thisMac() -> FakeSMC {
         FakeSMC(keys: ["CHIE": ("hex_", [0x00]), "ACLC": ("ui8 ", [0x02]), "TB0T": ("flt ", [0x98, 0x99, 0xc9, 0x41])])

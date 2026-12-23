@@ -502,7 +502,7 @@ final class AppModel {
             // The simulator has no Energy Mode of its own, so the High Power rules never act there
             // (`canSwitchEnergyMode`): not listed as simulated. Changed here, not in Core (the helper's build ID).
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, powerMode: true)).map { f in
+                                          policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)).map { f in
                 guard f.id == .highPowerRules else { return f }
                 return FeatureStatus(id: f.id, state: .unsupported,
                                      detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
@@ -529,11 +529,6 @@ final class AppModel {
         return state == .works || state == .approximate
     }
 
-    /// Plateau itself can't pause charging on these Macs (there's no pause key): only the simulator holds
-    /// its pretend battery at the limit. Setting macOS's limit doesn't count: that only moves where macOS
-    /// stops, it can't pause below it.
-    var canPauseCharging: Bool { !realCapabilities }
-
     var isEnforced: Bool {
         let chargerOffWorks = canUse(.discharge)
         if !requested.adapterEnabled && !chargerOffWorks { return false }
@@ -542,8 +537,10 @@ final class AppModel {
         // it on, and "Discharging" must not show beside a charger that's still charging.
         if !requested.adapterEnabled && !chargerHeldOff { return false }
         // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
+        // Plateau has no pause of its own (only the simulator holds its pretend battery at the limit), and
+        // setting macOS's limit doesn't count: that only moves where macOS stops, it can't pause below it.
         let chargerHeldOffByRequest = !requested.adapterEnabled && chargerOffWorks
-        if !requested.allowCharging && !chargerHeldOffByRequest && !canPauseCharging
+        if !requested.allowCharging && !chargerHeldOffByRequest && realCapabilities
             && !macOSPausesCharging(at: snapshot?.percent ?? 0) { return false }
         return true
     }
@@ -743,10 +740,7 @@ final class AppModel {
         inForce.chargeLimit = limitInForce
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
-        if !canUse(.sailing) { inForce.sailingEnabled = false }
         if !canUse(.heatProtection) { inForce.heatProtectionEnabled = false }
-        if !canUse(.stopChargingWhenSleeping) { inForce.stopChargingWhenSleeping = false }
-        if !canUse(.preventSleepUntilLimit) { inForce.preventSleepUntilLimit = false }
         // UX r4 M2: a saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
         if !canUse(.discharge) { inForce.automaticDischarge = false }
         let charging = s.isCharging || s.amperageMA > 50
@@ -755,11 +749,8 @@ final class AppModel {
             || macOSLimitAwaitingNextPercent != nil || chargerHeldOff
         macOSFullCharge.update(macOSLimit: limitHeldByMacOS ? macOSLimit : nil, percent: s.percent,
                                pluggedIn: s.isPluggedIn, charging: charging, plateauExplains: plateauExplains, now: now)
-        // No pause switch: heat protection stops the charge with the charger switch (the simulator can pause).
-        let heatByCharger = !simulation && inForce.heatProtectionEnabled
         let out = controller.step(s, settings: inForce, now: now, chargerHeldOff: chargerHeldOff,
-                                  macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging,
-                                  heatByCharger: heatByCharger)
+                                  macOSChargingToFull: macOSFullCharge.chargingPastLimit && charging)
         requested = out
         if !simulation { manageMacOSLimitLift() }
 
@@ -797,7 +788,7 @@ final class AppModel {
             lastCalibrationCompleted: controller.lastCalibrationCompleted,
             weakCharger: weakCharger.active,
             helperProblem: simulation ? nil : helperProblem(now: now),
-            limitEnforced: simulation || macOSPausesCharging(at: s.percent) || (canPauseCharging && isEnforced))
+            limitEnforced: simulation || macOSPausesCharging(at: s.percent))
         defer { lastNotificationState = state }
         guard let notifier else { return }
         let before = notificationPlanner

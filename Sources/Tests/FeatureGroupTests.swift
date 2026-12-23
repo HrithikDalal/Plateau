@@ -9,11 +9,11 @@ struct FeatureGroupTests {
         FeatureStatus(id: .batteryMonitoring, state: .works, detail: "Reads it.", technical: "IOKit"),
         FeatureStatus(id: .powerFlow, state: .approximate, detail: "Estimated.", technical: "PSTR"),
         FeatureStatus(id: .discharge, state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHIE"),
-        FeatureStatus(id: .chargeLimit, state: .needsHelper, detail: "Has the switch.", technical: "SMC key CHTE"),
-        FeatureStatus(id: .sailing, state: .unsupported, detail: "Needs a pause.", technical: "No key"),
+        FeatureStatus(id: .chargeLimit, state: .needsHelper, detail: "Has the switch.", technical: "macOS's Charge Limit"),
+        FeatureStatus(id: .heatProtection, state: .unsupported, detail: "Needs a pause.", technical: "No key"),
         FeatureStatus(id: .topUp, state: .unsupported, detail: "Nothing to lift.", technical: "No key"),
-        FeatureStatus(id: .preventSleepUntilLimit, state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
-        FeatureStatus(id: .asleepControl, state: .unsupported, detail: "Nothing runs.", label: "Not possible"),
+        FeatureStatus(id: .highPowerRules, state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
+        FeatureStatus(id: .hardwarePercentage, state: .unsupported, detail: "Nothing runs.", label: "Not possible"),
         FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "No public way."),
     ]
 
@@ -24,9 +24,9 @@ struct FeatureGroupTests {
     }
 
     @Test func hiddenRowsAreLeftOut() {
-        let g = FeatureGrouping.groups(features + [FeatureStatus(id: .stopChargingWhenSleeping, state: .unsupported,
+        let g = FeatureGrouping.groups(features + [FeatureStatus(id: .calibration, state: .unsupported,
                                                                  detail: "Nothing to do here.", hidden: true)], simulated: false)
-        #expect(!g.flatMap(\.rows).map(\.name).contains("Stop charging when sleeping"))
+        #expect(!g.flatMap(\.rows).map(\.name).contains("Calibration"))
     }
 
     @Test func aSharedExplanationAndKeyLineAreSaidOnce() {
@@ -34,7 +34,7 @@ struct FeatureGroupTests {
         let helper = g[1]
         #expect(helper.caption == "Has the switch.", "every row says it, so the group does")
         #expect(helper.rows.allSatisfy { $0.detail == nil })
-        #expect(helper.rows.map(\.technical) == ["SMC key CHIE", "SMC key CHTE"], "different keys stay on their rows")
+        #expect(helper.rows.map(\.technical) == ["SMC key CHIE", "macOS's Charge Limit"], "different keys stay on their rows")
         let none = g[2]
         #expect(none.sharedTechnical == "No key")
         #expect(none.rows.allSatisfy { $0.technical == nil })

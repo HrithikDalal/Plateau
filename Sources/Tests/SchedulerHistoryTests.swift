@@ -111,9 +111,7 @@ struct FeatureMatrixTests {
         let limit = m.first { $0.name == "Charge limit" }
         #expect(limit?.state == .byMacOS)
         #expect(limit?.detail.contains("80%") == true)
-        #expect(state(m, "Sailing mode") == .byMacOS, "macOS holds the battery under its limit without charging")
         #expect(state(m, "Heat protection") == .needsHelper, "the charger switch can stop the charge")
-        #expect(state(m, "Keep limit when app is closed") == .byMacOS, "macOS's limit outlives Plateau")
         #expect(state(m, "Top Up") == .unsupported, "nothing Plateau may lift while setting the limit is off")
     }
 
@@ -121,7 +119,7 @@ struct FeatureMatrixTests {
         let policy = WritePolicy(adapterControl: true, macOSChargeLimit: true)
         let on = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy, macOSLimit: 80)
         #expect(state(on, "Charge limit") == .works && state(on, "Top Up") == .works)
-        #expect(state(on, "Sailing mode") == .byMacOS && state(on, "Heat protection") == .works)
+        #expect(state(on, "Heat protection") == .works)
         #expect(on.first { $0.name == "Heat protection" }?.detail.contains("hasn't had a live trial yet") == true)
         let noCharger = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
                                                policy: WritePolicy(macOSChargeLimit: true), macOSLimit: 80)
@@ -130,26 +128,10 @@ struct FeatureMatrixTests {
         #expect(state(off, "Charge limit") == .needsHelper && state(off, "Top Up") == .needsHelper)
     }
 
-    /// Without a pause switch, the rows nothing can do here aren't listed, and stay unusable, so a
-    /// saved setting for one never steers anything.
-    @Test func withoutAPauseSwitchTheRowsNothingCanDoAreHidden() {
-        let hiddenHere: Set<String> = ["Stop charging when sleeping", "Prevent sleep until limit", "Control while asleep / powered off"]
-        for helper in [false, true] {
-            let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper,
-                                           policy: helper ? WritePolicy(adapterControl: true, macOSChargeLimit: true) : .disabled,
-                                           macOSLimit: 80)
-            #expect(Set(m.filter(\.hidden).map(\.name)) == hiddenHere)
-            #expect(m.filter(\.hidden).allSatisfy { $0.state == .unsupported })
-        }
-        // No limit from macOS either: sailing has nothing to stand on.
-        let none = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false)
-        #expect(none.first { $0.name == "Sailing mode" }?.hidden == true)
-    }
-
-    @Test func badgesSayNotPossibleAndNotNeededWhereTheGeneralWordsWouldMislead() {
+    @Test func badgesSayHeldByMacOSWhereMacOSDoesIt() {
         let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
         func title(_ n: String) -> String? { m.first { $0.name == n }?.title }
-        #expect(title("Sailing mode") == "Held by macOS")
+        #expect(title("Charge limit") == "Held by macOS")
         #expect(title("Top Up") == "No verified way here", "other unsupported rows keep the general words")
     }
 
@@ -157,7 +139,7 @@ struct FeatureMatrixTests {
         let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true)
         #expect(state(m, "Discharge / automatic discharge") == .writeDisabled, "key present is not enough")
         #expect(state(m, "Low Power Mode toggle") == .writeDisabled)
-        #expect(state(m, "Charge limit") == .unsupported, "no inhibit key on this firmware")
+        #expect(state(m, "Charge limit") == .unsupported, "no way to pause charging here, nor a macOS limit to set")
         #expect(state(m, "Battery monitoring") == .works)
         #expect(state(m, "Battery temperature") == .works)
     }

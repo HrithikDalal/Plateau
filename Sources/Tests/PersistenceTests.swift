@@ -10,7 +10,7 @@ struct PersistenceTests {
 
     @Test func roundTripsUnchanged() throws {
         var s = ChargeSettings()
-        s.chargeLimit = 75; s.sailingEnabled = true; s.sailingRange = 7; s.heatProtectionEnabled = true
+        s.chargeLimit = 75; s.automaticDischarge = true; s.calibrationLowPercent = 15; s.heatProtectionEnabled = true
         s.maxTemperatureC = 38
         let back = try JSONDecoder().decode(ChargeSettings.self, from: JSONEncoder().encode(s))
         #expect(back == s)
@@ -18,9 +18,9 @@ struct PersistenceTests {
 
     @Test func missingFieldsTakeTheirDefaultsInsteadOfFailing() throws {
         // As saved by an older version that had fewer settings.
-        let s = try decode(#"{"chargeLimit": 70, "sailingEnabled": true}"#)
-        #expect(s.chargeLimit == 70 && s.sailingEnabled)
-        #expect(s.sailingRange == ChargeSettings.defaults.sailingRange)
+        let s = try decode(#"{"chargeLimit": 70, "heatProtectionEnabled": true}"#)
+        #expect(s.chargeLimit == 70 && s.heatProtectionEnabled)
+        #expect(s.calibrationLowPercent == ChargeSettings.defaults.calibrationLowPercent)
         #expect(s.maxTemperatureC == ChargeSettings.defaults.maxTemperatureC)
         #expect(s.automaticDischarge == false)
         #expect(try decode("{}") == ChargeSettings.defaults)
@@ -39,9 +39,8 @@ struct PersistenceTests {
     }
 
     @Test func outOfRangeValuesAreClampedOnLoad() throws {
-        let s = try decode(#"{"chargeLimit": 5, "sailingRange": 90, "maxTemperatureC": 99, "calibrationLowPercent": 1}"#)
+        let s = try decode(#"{"chargeLimit": 5, "maxTemperatureC": 99, "calibrationLowPercent": 1}"#)
         #expect(s.chargeLimit == ChargeSettings.limitRange.lowerBound)
-        #expect(s.sailingRange == ChargeSettings.sailingRangeBounds.upperBound)
         #expect(s.maxTemperatureC == ChargeSettings.temperatureBounds.upperBound)
         #expect(s.calibrationLowPercent == ChargeController.minimumDischargeTarget)
     }

@@ -11,8 +11,6 @@ enum SnapshotRenderer {
 
         var settings = ChargeSettings()
         settings.chargeLimit = 80
-        settings.sailingEnabled = true
-        settings.sailingRange = 5
         settings.heatProtectionEnabled = true
         model.settings = settings
         model.seedSyntheticHistory(hours: 30)

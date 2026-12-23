@@ -5,7 +5,6 @@ import Foundation
 public struct ChargeController: Codable, Equatable, Sendable {
     public var manualDischargeTarget: Int?
     public var topUpActive = false
-    public var sailingLatched = false
     public var heat = HeatProtection()
     public var calibration: CalibrationRun?
     public var lastCalibrationCompleted: Date?
@@ -18,19 +17,19 @@ public struct ChargeController: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case manualDischargeTarget, topUpActive, sailingLatched, heat, calibration, lastCalibrationCompleted,
+        case manualDischargeTarget, topUpActive, heat, calibration, lastCalibrationCompleted,
              sleepPending, macOSLimitLiftedFrom
     }
 
     /// Field by field: a state saved by an older or newer Plateau still loads, and one field that no
     /// longer decodes falls back to its default instead of losing the rest (above all the lifted-limit
-    /// record, which is what puts macOS's limit back after a relaunch).
+    /// record, which is what puts macOS's limit back after a relaunch). `sailingLatched`, from before
+    /// the pause key went, is ignored.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func field<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback }
         manualDischargeTarget = field(.manualDischargeTarget, nil as Int?)
         topUpActive = field(.topUpActive, false)
-        sailingLatched = field(.sailingLatched, false)
         heat = field(.heat, HeatProtection())
         calibration = field(.calibration, nil as CalibrationRun?)
         lastCalibrationCompleted = field(.lastCalibrationCompleted, nil as Date?)
@@ -97,16 +96,15 @@ public struct ChargeController: Codable, Equatable, Sendable {
     ///   battery to its target (never below the floor), then the charger is switched back on.
     /// - Parameter macOSChargingToFull: macOS is charging past its own limit on purpose
     ///   (`MacOSFullChargeWatch`). Automatic discharge waits instead of undoing it, and the reason says so.
-    /// - Parameter heatByCharger: this Mac has no pause switch, so heat protection stops the charge by
-    ///   switching the charger off (the Mac runs from the battery). Only on a real charge, never at
-    ///   `heatChargerFloor` or below (it ends `heatChargerFloorMargin` above it), and the guard below brings
-    ///   the charger back for sleep.
+    ///
+    /// Heat protection stops the charge by switching the charger off (the Mac runs from the battery): only
+    /// on a real charge, never at `heatChargerFloor` or below (it ends `heatChargerFloorMargin` above it),
+    /// and the guard below brings the charger back for sleep.
     public mutating func step(_ reading: BatterySnapshot, settings: ChargeSettings, now: Date,
-                              chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false,
-                              heatByCharger: Bool = false) -> ControlOutput {
+                              chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false) -> ControlOutput {
         var s = reading
         if chargerHeldOff && !s.isPluggedIn { s.isPluggedIn = true }
-        var out = decide(s, settings: settings, now: now, macOSChargingToFull: macOSChargingToFull, heatByCharger: heatByCharger)
+        var out = decide(s, settings: settings, now: now, macOSChargingToFull: macOSChargingToFull)
         // Never request running from battery on the charger while asleep (nothing can supervise it)
         // or at/below the discharge floor. Discharge and calibration resume on wake.
         if !out.adapterEnabled && (sleepPending || s.percent <= Self.minimumDischargeTarget - 1) {
@@ -118,8 +116,10 @@ public struct ChargeController: Codable, Equatable, Sendable {
     }
 
     private mutating func decide(_ s: BatterySnapshot, settings: ChargeSettings, now: Date,
-                                 macOSChargingToFull: Bool = false, heatByCharger: Bool = false) -> ControlOutput {
-        // 1. Calibration overrides everything else (heat protection and sailing are paused).
+                                 macOSChargingToFull: Bool = false) -> ControlOutput {
+        // Heat protection runs on the charger switch (the only switch there is).
+        let heatOn = settings.heatProtectionEnabled
+        // 1. Calibration overrides everything else (heat protection is paused).
         if var run = calibration {
             let out = run.step(s, limit: settings.chargeLimit, now: now)
             if run.isFinished {
@@ -131,8 +131,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
             }
         }
 
-        // 2. Unplugged: Top up and manual discharge end; keep the inhibit state consistent with the
-        //    limit so re-plugging doesn't charge past it before the next tick.
+        // 2. Unplugged: Top up and manual discharge end.
         if !s.isPluggedIn {
             topUpActive = false
             manualDischargeTarget = nil
@@ -144,7 +143,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
         // few minutes: automatic discharge waits for them. Otherwise a pause during macOS's charge to full
         // (nothing charges while the charger is off) would read as the charge having stopped, and the
         // discharge would undo it.
-        let heatHoldsCharger = heatByCharger && settings.heatProtectionEnabled && heat.isRunning(at: now)
+        let heatHoldsCharger = heatOn && heat.isRunning(at: now)
 
         // 3. Discharge (manual, or automatic when above the limit).
         if s.isPluggedIn {
@@ -160,12 +159,11 @@ public struct ChargeController: Codable, Equatable, Sendable {
             }
         }
 
-        // 4. Charge limit with optional sailing hysteresis.
+        // 4. Charge limit.
         var allow: Bool
         var mode: ControlMode
         var reason: String
         if limit >= 100 {
-            sailingLatched = false
             allow = true
             if topUpActive {
                 mode = s.isFull ? .full : .topUp
@@ -175,55 +173,39 @@ public struct ChargeController: Codable, Equatable, Sendable {
                 reason = "The limit is 100%, so macOS manages charging"
             }
         } else if s.percent >= limit {
-            sailingLatched = true
             allow = false
             mode = .holding
             reason = "At the \(limit)% limit, running from the charger"
-        } else if settings.sailingEnabled && sailingLatched && s.percent > settings.sailingFloor {
-            allow = false
-            mode = .sailing
-            reason = "Sailing, charging resumes below \(settings.sailingFloor)%"
         } else {
-            sailingLatched = false
             allow = true
             mode = .charging
             reason = "Charging to \(limit)%"
         }
 
-        // 5. Sleep and heat can only pause charging, never force it.
-        if allow && sleepPending && settings.stopChargingWhenSleeping {
-            allow = false
-            mode = .sleepPaused
-            reason = "Charging paused for sleep"
-        }
-        // On the charger switch a pause starts only on a real charge (under macOS's limit the battery can
-        // sit not charging) and from `heatChargerStart`; once started, it holds for its window, then the
-        // charger comes back for a window. It also acts above the limit, where macOS charges to full.
-        if heatByCharger { heat.endPauseIfOver(now: now) }
-        let heatMayStart = !heatByCharger || heat.isPaused(at: now)
+        // 5. Heat protection, on the charger switch. A pause starts only on a real charge (under macOS's
+        // limit the battery can sit not charging) and from `heatChargerStart`; once started, it holds for
+        // its window, then the charger comes back for a window. It also acts above the limit, where macOS
+        // charges to full.
+        // Off, the check still runs (while charging is allowed) so a pause ends and its charging window follows.
+        if heatOn { heat.endPauseIfOver(now: now) }
+        let heatMayStart = !heatOn || heat.isPaused(at: now)
             || (s.percent >= Self.heatChargerStart && (s.isCharging || s.amperageMA >= Self.heatChargingMA))
-        if (allow || heatByCharger) && heatMayStart
+        if (allow || heatOn) && heatMayStart
             && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
-                                enabled: settings.heatProtectionEnabled, now: now, extendWhileHot: !heatByCharger) {
+                                enabled: settings.heatProtectionEnabled, now: now, extendWhileHot: false) {
             // A pause holds for its window: by now the battery may have cooled, or its temperature not read.
             let threshold = Int(settings.maxTemperatureC)
             let why = s.temperatureC.flatMap { t in
                 t > settings.maxTemperatureC ? "Battery at \(String(format: "%.1f", t)) °C is above \(threshold) °C" : nil
             } ?? "Battery was above \(threshold) °C"
-            if heatByCharger {
-                if s.isPluggedIn && s.percent > Self.heatChargerFloor + Self.heatChargerFloorMargin {
-                    // Heat wins over macOS charging past its limit, and over the limit's own words.
-                    return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: false,
-                                         mode: .heatPaused,
-                                         reason: "\(why): running from the battery for \(Int(heat.window / 60)) minutes")
-                }
-                // Down to the floor's margin (or unplugged): the charger stays on for a window.
-                heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))
-            } else {
-                allow = false
-                mode = .heatPaused
-                reason = why
+            if s.isPluggedIn && s.percent > Self.heatChargerFloor + Self.heatChargerFloorMargin {
+                // Heat wins over macOS charging past its limit, and over the limit's own words.
+                return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: false,
+                                     mode: .heatPaused,
+                                     reason: "\(why): running from the battery for \(Int(heat.window / 60)) minutes")
             }
+            // Down to the floor's margin (or unplugged): the charger stays on for a window.
+            heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))
         }
 
         if macOSChargingToFull && s.isPluggedIn && limit < 100 {
@@ -239,14 +221,11 @@ public struct ChargeController: Codable, Equatable, Sendable {
             reason = "Running on battery"
         }
 
-        let preventSleep = settings.preventSleepUntilLimit && s.isPluggedIn && allow && limit < 100 && mode == .charging
-        return ControlOutput(allowCharging: allow, adapterEnabled: true,
-                             preventSleep: preventSleep, mode: mode, reason: reason)
+        return ControlOutput(allowCharging: allow, adapterEnabled: true, mode: mode, reason: reason)
     }
 
     private func dischargeOutput(target: Int, settings: ChargeSettings, manual: Bool) -> ControlOutput {
         ControlOutput(allowCharging: false, adapterEnabled: false,
-                      preventSleep: settings.preventSleepUntilLimit,
                       mode: .discharging,
                       reason: manual ? "Discharging to \(target)%" : "Automatic discharge to the \(target)% limit")
     }

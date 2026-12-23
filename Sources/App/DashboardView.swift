@@ -54,7 +54,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "What the battery is doing now and what Plateau wants it to do."
         case .history: return "How charge, temperature and power have moved. One sample a minute, kept for a week."
-        case .control: return "Where charging stops, when it resumes, and what happens around heat and sleep."
+        case .control: return "Where charging stops, and what happens around heat."
         case .calibration: return "Re-teaches the battery gauge its full range. Worth running when the percentage seems off, not on a fixed habit."
         case .schedule: return "What runs next, and actions at set times while the Mac is awake."
         case .hardware: return "What this Mac allows, what's switched off, and why."
@@ -260,7 +260,6 @@ struct OverviewPage: View {
                         .accessibilityLabel(model.spokenReadout(s, compact: false)
                                             + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
-                                     sailingFloor: model.settings.sailingEnabled && model.canUse(.sailing) && !model.limitHeldByMacOS ? model.settings.sailingFloor : nil,
                                      color: model.gaugeColor, enforced: model.limitMarkHolds, editable: !model.limitHeldByMacOS || model.canSetMacOSLimit,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
                             .frame(height: 56)

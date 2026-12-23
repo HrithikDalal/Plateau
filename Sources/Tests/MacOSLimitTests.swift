@@ -972,14 +972,6 @@ struct MacOSLimitAppWiringTests {
         #expect(offAgain == nil, "the charger went off again \(Int(offAgain?.timeIntervalSince(reopened) ?? 0)) s after reopening")
     }
 
-    @Test func hiddenFeaturesDontSteerTheRules() {
-        let prefs = FakeMacOSLimit(state: 1, limit: 80)
-        let (_, model) = start(prefs)
-        for id in [FeatureID.stopChargingWhenSleeping, .preventSleepUntilLimit] {
-            #expect(model.feature(id)?.hidden == true && !model.canUse(id), "\(id)")
-        }
-    }
-
     @Test func belowEightyIsClampedToMacOSsLowest() {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let (mac, model) = start(prefs)
@@ -1035,13 +1027,12 @@ struct MacOSLimitAppWiringTests {
         withExtendedLifetime(mac) {}
     }
 
-    /// Setting macOS's limit can't pause charging below it, so saved sailing (shown off here) doesn't steer.
-    @Test func savedSailingDoesNothingWhenPlateauOnlySetsMacOSsLimit() {
+    /// Setting macOS's limit can't pause charging below it, so once the battery drops under the limit no
+    /// pause is asked for.
+    @Test func noPauseIsAskedForBelowMacOSsLimit() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
         #expect(model.feature(.chargeLimit)?.state == .works)
-        #expect(!model.canUse(.sailing))
-        model.settings.sailingEnabled = true
         mac.level.percent = 80
         model.tick()
         mac.level.percent = 77
@@ -1049,7 +1040,6 @@ struct MacOSLimitAppWiringTests {
         #expect(model.requested.allowCharging, "no pause asked for below macOS's limit")
         #expect(model.isEnforced)
         #expect(!model.notices.contains { $0.contains("below macOS's 80% Charge Limit") })
-        #expect(model.settings.sailingEnabled, "the saved choice is kept for a Mac where it can run")
     }
 
     // macOS takes a new limit mid-charge only at the battery's next percent (this Mac, 2026-12-18).

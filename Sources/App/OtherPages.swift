@@ -478,15 +478,11 @@ struct HardwarePage: View {
 
     /// The same names the Charge Control page uses, so a feature is called one thing everywhere.
     static let displayName: [String: String] = [
-        "Sailing mode": "Sailing",
         "Top Up": "Top up",
         "Discharge / automatic discharge": "Discharge",
-        "Keep limit when app is closed": "Keep the limit after quitting",
-        "Prevent sleep until limit": "Stay awake until the limit",
         "Low Power Mode toggle": "Low Power Mode",
         "High Power Mode rules": "High Power Mode",
         "Per-component power breakdown (SoC/display/USB)": "Power by component",
-        "Control while asleep / powered off": "Control while asleep or off",
         "Hardware battery percentage": "Gauge reading",
     ]
 

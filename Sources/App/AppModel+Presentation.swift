@@ -176,7 +176,7 @@ enum GaugeFlow: Equatable { case none, into, outOf }
 
 extension AppModel {
     /// The status chip is solid while something is happening right now (charging, a discharge, Top up,
-    /// calibration, a heat pause); resting states (holding, sailing, on battery, paused) keep the tint.
+    /// calibration, a heat pause); resting states (holding, on battery, paused) keep the tint.
     /// Never solid when Plateau's intent isn't enforced: that chip is dashed.
     var statusIsActive: Bool {
         guard isEnforced else { return false }
