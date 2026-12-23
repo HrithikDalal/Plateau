@@ -127,3 +127,158 @@ struct LowPowerRulesTests {
         #expect(try JSONDecoder().decode(LowPowerRules.self, from: JSONEncoder().encode(r)) == r)
     }
 }
+
+/// The Low Power rules through the app and the helper. Low Power Mode is an Energy Mode change, so a
+/// rule's change the helper didn't make is sent again like a High Power rule's (SAFETY: "Energy Mode
+/// change keeps failing"): every 30 s, at most five times, until the situation changes.
+@Suite("Low Power rules, through the app")
+@MainActor
+struct LowPowerRulesModelTests {
+    /// The daemon refuses every Energy Mode change while a setup check runs.
+    final class CheckRunning { var now = false; var refused = 0 }
+
+    func start(_ mac: FakeMac, check: CheckRunning? = nil) -> AppModel {
+        var hooks = mac.hooks
+        if let check {
+            let send = hooks.sendToHelper
+            hooks.sendToHelper = { req, done in
+                if check.now && req.command == .setEnergyMode {
+                    check.refused += 1
+                    done(.success(HelperResponse(ok: false, error: "A setup check is running on this Mac")))
+                    return
+                }
+                send(req, done)
+            }
+        }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        return model
+    }
+
+    func rules(charger: LowPowerRules.Action = .leave, battery: LowPowerRules.Action = .leave, low: Int? = 20) -> LowPowerRules {
+        var r = LowPowerRules()
+        r.enabled = true; r.onCharger = charger; r.onBattery = battery; r.lowPercent = low
+        return r
+    }
+
+    /// On battery at 25%, then the low level, with Plateau's first pmset run failing.
+    func reachTheLowLevelWithAFailure(_ mac: FakeMac, _ model: AppModel) async {
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        mac.cablePluggedIn = false
+        mac.level.percent = 25
+        model.lowPowerRules = rules()
+        mac.run(10, model: model)
+        mac.energyModeExitStatus = 1
+        mac.level.percent = 20
+        mac.run(5, model: model)
+        await drainMain()
+    }
+
+    @Test func aChangeTheHelperCouldntMakeIsSentAgain() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        let model = start(mac)
+        await reachTheLowLevelWithAFailure(mac, model)
+        #expect(mac.energyModeCalls == [EnergyModeChange(.low, .battery)] && mac.energyMode[.battery] == .automatic)
+        #expect(model.lastActionMessage?.hasSuffix("Plateau tries again.") == true, "\(model.lastActionMessage ?? "")")
+        mac.energyModeExitStatus = 0
+        mac.run(40, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .low)
+        #expect(mac.energyModeCalls.count == 2, "sent again once, 30 s later: \(mac.energyModeCalls)")
+    }
+
+    @Test func aChangeThatKeepsFailingIsGivenUpAfterFiveTriesUntilTheSituationChanges() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        let model = start(mac)
+        await reachTheLowLevelWithAFailure(mac, model)
+        for _ in 0..<5 { mac.run(30, model: model); await drainMain() }    // past the fifth try
+        #expect(model.lastActionMessage?.contains("after 5 tries") == true, "said once it stops: \(model.lastActionMessage ?? "")")
+        for _ in 0..<15 { mac.run(30, model: model); await drainMain() }   // ten minutes in all
+        #expect(mac.energyModeCalls.count == AppModel.energyModeMaxTries, "\(mac.energyModeCalls.count) pmset runs")
+        // A new situation tries again.
+        mac.energyModeExitStatus = 0
+        mac.cablePluggedIn = true
+        mac.run(10, model: model); await drainMain()
+        mac.cablePluggedIn = false
+        mac.run(10, model: model); await drainMain()
+        #expect(mac.energyMode[.battery] == .low, "\(mac.energyModeCalls)")
+    }
+
+    /// "On battery: On" that failed isn't sent once Plateau is plugged in again: it was for the battery.
+    @Test func aChangeForASituationThatEndedIsDropped() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac)
+        model.lowPowerRules = rules(battery: .turnOn, low: nil)
+        mac.run(10, model: model)
+        mac.energyModeExitStatus = 1
+        mac.cablePluggedIn = false
+        mac.run(5, model: model); await drainMain()
+        mac.energyModeExitStatus = 0
+        mac.cablePluggedIn = true
+        mac.run(120, model: model); await drainMain()
+        #expect(mac.energyModeCalls == [EnergyModeChange(.low, .battery)], "\(mac.energyModeCalls)")
+        #expect(mac.energyMode[.battery] == .automatic)
+    }
+
+    /// The user's own change for that source is newer than the rule's waiting one.
+    @Test func aChangeStillWaitingGivesWayToAChangeByHand() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac)
+        model.lowPowerRules = rules(battery: .turnOn, low: nil)
+        mac.run(10, model: model)
+        mac.energyModeExitStatus = 1
+        mac.cablePluggedIn = false
+        mac.run(5, model: model); await drainMain()
+        mac.energyModeExitStatus = 0
+        model.setLowPowerMode(false)                 // by hand: off (it is off)
+        await drainMain()
+        mac.run(120, model: model); await drainMain()
+        #expect(mac.energyMode[.battery] == .automatic, "\(mac.energyModeCalls)")
+    }
+
+    /// A check can take 15 minutes, longer than five tries: while the app knows one runs, the rule's
+    /// change waits without using them up, and is sent when the check ends.
+    @Test func aChangeDuringASetupCheckIsSentWhenTheCheckEnds() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let check = CheckRunning()
+        let model = start(mac, check: check)
+        model.lowPowerRules = rules(battery: .turnOn, low: nil)
+        mac.run(10, model: model)
+        check.now = true
+        mac.setupStatus = SetupStatus(running: RunningCheck(feature: .macOSChargeLimit, startedAt: mac.now))
+        model.setup = mac.setupStatus
+        mac.cablePluggedIn = false
+        for _ in 0..<30 { mac.run(30, model: model); await drainMain() }   // 15 minutes
+        #expect(check.refused == 0, "nothing sent while the app knows a check runs")
+        check.now = false
+        mac.setupStatus = SetupStatus()
+        mac.run(40, model: model); await drainMain()
+        #expect(mac.energyMode[.battery] == .low, "\(mac.energyModeCalls)")
+    }
+
+    /// The same for a High Power rule's change.
+    @Test func aHighPowerChangeDuringASetupCheckIsSentWhenTheCheckEnds() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        mac.temperatureC = 31
+        mac.adapterWatts = 140
+        let check = CheckRunning()
+        let model = start(mac, check: check)
+        mac.cablePluggedIn = false
+        model.energyModeRules.enabled = true
+        mac.run(10, model: model)
+        check.now = true
+        mac.setupStatus = SetupStatus(running: RunningCheck(feature: .macOSChargeLimit, startedAt: mac.now))
+        model.setup = mac.setupStatus
+        mac.cablePluggedIn = true
+        for _ in 0..<30 { mac.run(30, model: model); await drainMain() }
+        #expect(check.refused == 0)
+        check.now = false
+        mac.setupStatus = SetupStatus()
+        mac.run(40, model: model); await drainMain()
+        #expect(mac.energyMode[.charger] == .high, "\(mac.energyModeCalls)")
+    }
+}

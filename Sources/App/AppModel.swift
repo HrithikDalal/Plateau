@@ -279,6 +279,10 @@ final class AppModel {
     /// A change the rules want that the helper hasn't confirmed yet, and when it was last sent.
     var energyModePending: EnergyModeChange?
     var energyModeLastAttempt = Date.distantPast
+    /// Low Power rule changes the helper hasn't confirmed yet (AppModel+EnergyMode.swift), and when they
+    /// were last sent.
+    var lowPowerPending: [LowPowerWaiting] = []
+    var lowPowerLastAttempt = Date.distantPast
     /// The last change the helper confirmed, and when: shown so a rule's action can be seen (UX r1 M6).
     var energyModeLastSwitched: EnergyModeChange?
     /// Failed tries in a row; at `energyModeMaxTries` Plateau stops until the situation changes.
@@ -702,14 +706,16 @@ final class AppModel {
         chargerHeldOff = simulation ? sim.chargerHeldOff : link.chargerHeldOff(now: now)
         if canSwitchLowPowerMode {
             // While the High Power rules act, the charger's Energy Mode is theirs (energyModeRulesActive).
+            let before = lowPowerEngine.lastSituation
             let changes = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode)
                 .filter { !(energyModeRulesActive && $0.source == .charger) }
-            if !changes.isEmpty {
-                let side = simulation
+            if !simulation {
+                stepLowPowerRules(changes, situationChanged: lowPowerEngine.lastSituation != before)
+            } else if !changes.isEmpty {
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
                         // Only on the side it was decided for: the simulator's never reaches the real Mac.
-                        guard let self, self.simulation == side else { return }
+                        guard let self, self.simulation else { return }
                         for c in changes { self.setLowPowerMode(c.on, source: c.source) }
                     }
                 }
@@ -1563,7 +1569,10 @@ final class AppModel {
     /// other source's setting (High Power on the charger, say) is the user's. No source: the one in use,
     /// as macOS reports it (not counting a charger Plateau has switched off as connected).
     /// `completion` gets the helper's answer: nil when it changed, else why not (a scheduled task logs it).
-    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, completion: ((String?) -> Void)? = nil) {
+    /// `byRule`: a Low Power rule's change (AppModel+EnergyMode.swift). Any other call is the user's (a
+    /// switch, a scheduled task, a link): their newest choice for that source, so a rule's change still
+    /// waiting there is dropped.
+    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, byRule: Bool = false, completion: ((String?) -> Void)? = nil) {
         // Without a reading the power source in use isn't known (UI r5 M2).
         if source == nil && !simulation && snapshot == nil {
             say("Low Power Mode wasn't changed: Plateau can't read the battery, so it doesn't know which power source is in use.")
@@ -1572,6 +1581,7 @@ final class AppModel {
         }
         let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let source = source ?? inUse
+        if !byRule && !simulation { lowPowerPending.removeAll { $0.change.source == source } }
         if simulation {
             // The simulator keeps one setting: only a change for the source in use shows.
             if source == inUse { sim.lowPowerMode = on }

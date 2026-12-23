@@ -63,10 +63,56 @@ extension AppModel {
         }
         guard let pending = energyModePending,
               fresh || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModeRetryInterval
-                || now < energyModeLastAttempt else { return }
+                || now < energyModeLastAttempt,
+              !setupCheckInProgress(now: now) else { return }   // the helper refuses until it ends: wait
         energyModeLastAttempt = now
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated { self?.sendEnergyMode(pending) }
+        }
+    }
+
+    /// A Low Power rule's change the helper hasn't confirmed, and how many tries have failed.
+    struct LowPowerWaiting: Equatable {
+        var change: LowPowerChange
+        var failures = 0
+    }
+
+    /// The Low Power rules' changes on the real Mac (the simulator's go straight to the pretend battery).
+    /// Low Power Mode is an Energy Mode change, so they're kept like the High Power rules' (SAFETY: "Energy
+    /// Mode change keeps failing"): sent again every 30 s until the helper confirms, each at most five
+    /// times, and only while the situation they were made for lasts. While a setup check runs the helper
+    /// refuses them all (a check can take 15 minutes), so they wait without using up tries.
+    func stepLowPowerRules(_ changes: [LowPowerChange], situationChanged: Bool) {
+        let now = currentDate()
+        if situationChanged { lowPowerPending = [] }
+        for c in changes {
+            lowPowerPending.removeAll { $0.change.source == c.source }
+            lowPowerPending.append(LowPowerWaiting(change: c))
+        }
+        guard !lowPowerPending.isEmpty,
+              !changes.isEmpty || now.timeIntervalSince(lowPowerLastAttempt) >= Self.energyModeRetryInterval || now < lowPowerLastAttempt,
+              !setupCheckInProgress(now: now) else { return }
+        lowPowerLastAttempt = now
+        let waiting = lowPowerPending
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.simulation else { return }
+                for w in waiting { self.sendLowPowerRule(w.change) }
+            }
+        }
+    }
+
+    private func sendLowPowerRule(_ change: LowPowerChange) {
+        setLowPowerMode(change.on, source: change.source, byRule: true) { [weak self] why in
+            guard let self, let i = self.lowPowerPending.firstIndex(where: { $0.change == change }) else { return }
+            guard let why else { self.lowPowerPending.remove(at: i); return }
+            self.lowPowerPending[i].failures += 1
+            if self.lowPowerPending[i].failures >= Self.energyModeMaxTries {
+                self.lowPowerPending.remove(at: i)
+                self.lastActionMessage = "Low Power Mode wasn't changed after \(Self.energyModeMaxTries) tries: \(why). Plateau stops trying until you plug in, unplug or the battery reaches the low level."
+            } else {
+                self.lastActionMessage = "Low Power Mode wasn't changed: \(why). Plateau tries again."
+            }
         }
     }
 
