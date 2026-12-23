@@ -133,6 +133,29 @@ struct PresentationTests {
         #expect(model.timeToFullMeaningful)
     }
 
+    /// On this Mac a heat pause switches the charger off, so the battery powers the Mac on purpose: that's
+    /// the pause, confirmed by the helper like a discharge, not a weak charger. The chip, the line under the
+    /// gauge and the menu say why the charger is off.
+    @Test func aHeatPauseShowsAsTooWarmWithItsReason() {
+        let mac = FakeMac()
+        mac.level.percent = 60
+        mac.charging = true
+        mac.amperageMA = 3000
+        mac.temperatureC = 37
+        let model = start(mac)
+        model.settings.heatProtectionEnabled = true
+        model.settings.maxTemperatureC = 35
+        mac.run(10, model: model)
+        #expect(mac.chargerOff && model.requested.mode == .heatPaused)
+        mac.amperageMA = -2000                  // the battery powering the Mac
+        mac.run(10, model: model)
+        #expect(model.isEnforced && model.chargerShownOff)
+        #expect(model.observed == nil)
+        #expect(model.statusTitle == ControlMode.heatPaused.displayTitle)
+        #expect(model.reasonLine == model.requested.reason)
+        #expect(model.reasonLineUnderGauge == model.requested.reason)
+    }
+
     @Test func plateausOwnModeKeepsItsWords() {
         let mac = FakeMac()
         mac.level.percent = 90

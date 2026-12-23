@@ -40,6 +40,9 @@ extension AppModel {
     var requestedIsTrue: Bool {
         guard isEnforced else { return false }
         guard let p = physical else { return true }
+        // A heat pause on the charger switch runs the Mac from the battery on purpose, and `isEnforced` has
+        // the helper's word that the charger is off: taken as given, like a discharge.
+        if requested.mode == .heatPaused && !requested.adapterEnabled { return true }
         return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
     }
 
