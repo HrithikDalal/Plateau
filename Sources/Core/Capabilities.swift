@@ -210,7 +210,7 @@ public enum FeatureMatrix {
             // No pause switch: the charger switch stops the charge instead (ChargeController, `heatByCharger`).
             list.append(control(.heatProtection, present: temp, allowed: policy.adapterControl,
                                 missing: "Needs a battery temperature sensor, which this Mac doesn't have.",
-                                detail: "Above the threshold while charging, switches the charger off for 5 minutes, so the Mac runs from the battery and the charge stops; then the charger stays on for at least 5 minutes, so a battery that stays warm isn't run down. Starts only at \(ChargeController.heatChargerStart)% or more and never takes the battery to \(ChargeController.heatChargerFloor)% or below; the charger comes back on before sleep and when Plateau quits. Built on the charger switch that was checked on this Mac; heat protection itself hasn't had a live trial yet.",
+                                detail: "Above the threshold while charging, switches the charger off for 5 minutes, so the Mac runs from the battery and the charge stops; then the charger stays on for at least 5 minutes, so the battery gets charge back between pauses. A load heavier than the charger can still bring the charge down. Starts only at \(ChargeController.heatChargerStart)% or more and never takes the battery to \(ChargeController.heatChargerFloor)% or below; the charger comes back on before sleep and when Plateau quits. Built on the charger switch that was checked on this Mac; heat protection itself hasn't had a live trial yet.",
                                 technical: probe.adapterControl.map { "SMC key \($0.rawValue) (the charger switch)" }))
         }
         if inhibit {

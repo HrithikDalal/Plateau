@@ -20,7 +20,8 @@ public struct HeatProtection: Codable, Equatable, Sendable {
     /// Returns true when charging should be paused for heat.
     /// - Parameter extendWhileHot: after a window, a battery still above the threshold gets another
     ///   window. False on the charger switch, where a pause runs the Mac from the battery: there a window
-    ///   is always followed by a charging window, so a battery that stays warm isn't run down.
+    ///   is always followed by a charging window, so the battery gets charge back between pauses (a load
+    ///   heavier than the charger can still bring it down, to the floor at most).
     public mutating func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date,
                                      extendWhileHot: Bool = true) -> Bool {
         guard enabled else {
