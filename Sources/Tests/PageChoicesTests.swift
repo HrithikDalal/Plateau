@@ -167,7 +167,7 @@ struct CalibrationNoticeTests {
         defer { withExtendedLifetime(mac) {} }
         #expect(model.feature(.calibration)?.state == .needsHelper)
         let notice = model.calibrationNotice(helper: .notInstalled)
-        #expect(notice == PageNotice(text: "Calibration needs Plateau's helper, then the charger control check on this Mac.",
+        #expect(notice == PageNotice(text: "Calibration needs Plateau's helper, then the charger switch check on this Mac.",
                                      action: .showHelper, actionTitle: "Install helper…"))
         // Installed before: its checks may have passed already, so only the helper is named.
         #expect(model.calibrationNotice(helper: .stopped) == PageNotice(text: "Calibration needs Plateau's helper, which isn't running.",
@@ -177,14 +177,14 @@ struct CalibrationNoticeTests {
         #expect(model.calibrationNotice(helper: .unused)?.actionTitle == "Show helper")
     }
 
-    /// Installed, but the charger control check hasn't passed: nothing to install. Both lines name the
+    /// Installed, but the charger switch check hasn't passed: nothing to install. Both lines name the
     /// check as the setup list does.
     @Test func withTheHelperButNoChargerControlItLeadsToSetup() {
         let (mac, model) = start(policy: WritePolicy())
         defer { withExtendedLifetime(mac) {} }
         #expect(model.feature(.calibration)?.state == .writeDisabled)
         let notice = model.calibrationNotice(helper: .running)
-        #expect(notice?.text == "Calibration waits for the charger control check on this Mac.")
+        #expect(notice?.text == "Calibration waits for the charger switch check on this Mac.")
         #expect(notice?.action == .showHelper)
         #expect(notice?.actionTitle == "Show setup")
     }
