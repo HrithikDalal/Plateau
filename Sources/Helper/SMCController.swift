@@ -188,6 +188,13 @@ struct HelperState: Codable, Equatable {
         self.checkRestore = checkRestore
     }
 
+    /// macOS's limit is no longer Plateau's to put back: the change and both of its values go together.
+    mutating func forgetMacOSLimit() {
+        dirty.remove(.macOSLimit)
+        macOSLimitOriginal = nil
+        macOSLimitWritten = nil
+    }
+
     /// A record from before the MagSafe light was removed may hold `ledOriginal`: ignored.
     private enum CodingKeys: String, CodingKey { case schema, dirty, macOSLimitOriginal, macOSLimitWritten, assumed, checkRestore }
 
@@ -629,9 +636,7 @@ final class SMCController {
             reload()
             if let written = state.macOSLimitWritten, before != written {
                 try? mutate { s in
-                    s.dirty.remove(.macOSLimit)
-                    s.macOSLimitOriginal = nil
-                    s.macOSLimitWritten = nil
+                    s.forgetMacOSLimit()
                 }
             }
             throw HelperError.changedElsewhere
@@ -660,9 +665,7 @@ final class SMCController {
         // the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
         if state.macOSLimitOriginal == want {
             try? mutate { s in
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             }
         }
     }
@@ -680,9 +683,7 @@ final class SMCController {
             if wasRecorded {
                 s.macOSLimitWritten = previousWritten
             } else {
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             }
         }
     }
@@ -700,9 +701,7 @@ final class SMCController {
         guard let macOSLimit else { return .failed }
         func clear() -> Bool {
             (try? mutate { s in
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             }) != nil
         }
         guard let original = state.macOSLimitOriginal else {
@@ -766,9 +765,7 @@ final class SMCController {
         try? mutate { s in
             s.checkRestore = nil
             if s.macOSLimitOriginal == mark {
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             } else {
                 s.macOSLimitWritten = mark
             }
