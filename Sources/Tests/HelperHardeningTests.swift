@@ -344,6 +344,61 @@ struct HelperSocketHardeningTests {
         #expect(Date().timeIntervalSince(start) < 1.5)
     }
 
+    /// The caller the deadline is for: one that keeps reading its reply, a byte at a time. Each byte it
+    /// takes makes room for the next, so no single write ever waits long; the reply still gives up by
+    /// its deadline in all.
+    @Test func aReplyReadOneByteAtATimeGivesUpByItsDeadline() throws {
+        var pair: [Int32] = [0, 0]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        let writer = pair[0], reader = pair[1]
+        defer { close(writer); close(reader) }
+        UnixSocket.noSigPipe(writer)
+        UnixSocket.setTimeouts(writer, seconds: 3)
+        UnixSocket.setTimeouts(reader, seconds: 1)
+        let stop = LockedCount(), ended = DispatchSemaphore(value: 0)
+        Thread {
+            var byte: UInt8 = 0
+            let until = Date().addingTimeInterval(4)
+            while stop.value == 0, Date() < until { if read(reader, &byte, 1) <= 0 { break }; usleep(50_000) }
+            ended.signal()
+        }.start()
+        let start = Date()
+        let ok = UnixSocket.writeMessage(writer, Data(repeating: 0x41, count: 200_000), within: 0.3)
+        let took = Date().timeIntervalSince(start)
+        stop.add(); ended.wait()
+        #expect(!ok)
+        #expect(took < 1.5, "gave up after \(String(format: "%.1f", took)) s; the deadline was 0.3 s")
+    }
+
+    /// Through the server: eight callers that ask for a big reply and read it a byte at a time hold
+    /// every slot, but only until the reply's deadline; then the app is served.
+    @Test func slowReadersOfABigReplyFreeTheirSlotsByTheDeadline() throws {
+        let big = String(repeating: "x", count: 200_000)
+        let server = HelperSocketServer(path: path, mode: 0o600, authorize: { _ in true },
+                                        handle: { req, _ in HelperResponse(ok: true, error: req.command == .checkStatus ? big : nil) })
+        try server.bind()
+        Thread { server.serve() }.start()
+        defer { server.stop() }
+        let ask = try JSONEncoder().encode(HelperRequest(command: .checkStatus))
+        let stop = LockedCount(), done = DispatchGroup()
+        var slow: [Int32] = []
+        for _ in 0..<HelperSocketServer.maxConcurrent {
+            let fd = try connectIdle()
+            UnixSocket.writeMessage(fd, ask)
+            slow.append(fd)
+            done.enter()
+            Thread {
+                var byte: UInt8 = 0
+                while stop.value == 0 { if read(fd, &byte, 1) <= 0 { break }; usleep(100_000) }
+                done.leave()
+            }.start()
+        }
+        defer { stop.add(); done.wait(); slow.forEach { close($0) } }
+        Thread.sleep(forTimeInterval: Double(HelperSocketServer.readTimeoutSeconds) + 1)
+        let r = try? HelperClient.send(HelperRequest(command: .status), socketPath: path)
+        #expect(r?.ok == true, "3 s on, the slow readers still hold every slot")
+    }
+
     /// A caller trickling a byte every half second still gets cut off after 2 s in all.
     @Test func aTricklingCallerIsCutOffAfterTwoSecondsInAll() throws {
         let server = HelperSocketServer(path: path, mode: 0o600, authorize: { _ in true },

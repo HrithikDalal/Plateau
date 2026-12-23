@@ -78,18 +78,31 @@ public enum UnixSocket {
         var out = data
         out.append(0x0A)
         var sent = 0
-        let end = within.map { DispatchTime.now().uptimeNanoseconds + UInt64($0 * 1e9) }
-        while sent < out.count {
-            if let end {
-                let now = DispatchTime.now().uptimeNanoseconds
-                guard now < end else { return false }
-                let left = end - now
-                var tv = timeval(tv_sec: Int(left / 1_000_000_000), tv_usec: Int32((left % 1_000_000_000) / 1_000))
-                if tv.tv_sec == 0 && tv.tv_usec == 0 { tv.tv_usec = 1 }
-                setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        guard let within else {
+            while sent < out.count {
+                let n = out.withUnsafeBytes { write(fd, $0.baseAddress! + sent, out.count - sent) }
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
+                sent += n
             }
+            return true
+        }
+        // No call may wait past the deadline. A blocking write would: its send timeout starts again each
+        // time the peer takes a byte, so a peer that keeps reading slowly keeps one write going. So the
+        // socket doesn't block while this runs: wait for room only as long as is left, then write what fits.
+        let end = DispatchTime.now().uptimeNanoseconds + UInt64(within * 1e9)
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return false }
+        defer { _ = fcntl(fd, F_SETFL, flags) }
+        while sent < out.count {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard now < end else { return false }
+            var room = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            let ready = poll(&room, 1, Int32(min((end - now + 999_999) / 1_000_000, 60_000)))
+            if ready < 0 && errno == EINTR { continue }
+            if ready <= 0 { return false }
             let n = out.withUnsafeBytes { write(fd, $0.baseAddress! + sent, out.count - sent) }
-            if n < 0 && errno == EINTR { continue }
+            if n < 0 && (errno == EINTR || errno == EAGAIN) { continue }
             if n <= 0 { return false }
             sent += n
         }
