@@ -420,7 +420,7 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
 - **Not tested by any automated test:** the keep-awake power assertion and the idle-sleep assertion
   (real IOKit calls), the real `NSWorkspace` sleep and wake notifications (the tests call the same
   methods directly), and the real `pmset` call (tests inject a stand-in; they never reach `pmset`).
-- **Run on this Mac with earlier builds (protocols 1 to 3, 2026-12-18 to 21; §6):** the daemon shell
+- **Run on this Mac with earlier builds (protocols 1 to 4, 2026-12-18 to 22; §6):** the daemon shell
   (`HelperDaemon.swift`): the launchd lifecycle, the `root:admin` socket, the IOKit sleep notification
   before sleep, the SIGTERM signal source, the 15 s timer (the heartbeat watchdog after a force quit)
   and real `CHIE` writes by the daemon. **Not exercised:** the peer check against `getpeereid` for a
@@ -661,12 +661,17 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
     0, AC 2, 2026-12-20).
   - A long lid-closed sleep (2026-12-21): the sleep latch's 300 s timeout was logged during a maintenance
     DarkWake.
+- **Run by the owner on this Mac with the one-password setup build (protocol 4), 2026-12-22.** Installed
+  and later updated from the app's own Install and Update buttons (`plateau-admin.sh` run as root, one
+  password each). Consent was written, and the daemon ran its setup checks by itself: the charger switch,
+  macOS's Charge Limit, the power sample (the daemon's own `powermetrics` call) and Energy Mode at check
+  version 1 (the daemon's own `pmset powermode` calls) passed; the MagSafe light check failed, and that
+  feature was removed. Only each check's result was read back, not its lines.
 - **Not recorded as run on this Mac:**
-  - This build (protocol 6), which hasn't been installed, and what came with protocols 4 to 6: the setup
-    checks run by the daemon, consent and the no-limit form of macOS's limit check.
-  - The app's Install, Update, Start and Remove buttons (`plateau-admin.sh` run as root from the app).
+  - This build (protocol 6), which hasn't been installed: its Energy Mode check (version 2), which must
+    pass again before Energy Mode is back on, and the no-limit form of macOS's limit check.
+  - The app's Start and Remove buttons.
   - Heat protection, calibration and keep awake.
-  - The daemon's own `powermetrics` and `pmset powermode` calls (only the hand-run commands above).
   - A real "has powered on" message, `--reset` typed by hand or asking a running service, the daemon's
     exit when a check holds its lock, its SMC retry loop, its exit status 3 after an incomplete SIGTERM
     rollback, the idle-sleep refusal, the refusal to switch off without sleep notifications, and the

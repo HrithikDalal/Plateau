@@ -1173,3 +1173,11 @@ that needed it:
 - SAFETY.md, the design notes and the hands-on check follow. README.md still names Sailing; it's
   updated separately.
 - Results at `2869e59`: 945 tests in 151 suites pass, admin script 32 cases.
+
+### What's installed on this Mac now (read 2026-12-23)
+
+The one-password setup build (protocol 4), installed and then updated from the app on 2026-12-22. Its
+check records (result only): charger switch, macOS's Charge Limit, power sample and Energy Mode
+(check version 1) passed; the MagSafe light failed (that feature is gone). The old lock names beside
+the record are still there; installing this build removes them. After the protocol 6 update, Energy
+Mode stays off until its version 2 check passes (it reruns by itself).
