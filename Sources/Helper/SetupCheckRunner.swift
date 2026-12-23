@@ -20,7 +20,7 @@ extension SetupCheckOutcome {
     var isPass: Bool { if case .passed = self { return true } else { return false } }
 
     /// What an unplug in the middle of a check becomes: a condition not met, so the app tries again
-    /// once the charger is back (Review Focus 3), never a failure.
+    /// once the charger is back, never a failure.
     static let unplugged = SetupCheckOutcome.refused("plug in the charger first")
 
     /// The macOS-limit check's result as a setup record sees it.

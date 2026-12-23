@@ -1,7 +1,7 @@
 import Foundation
 
 /// Keeps the helper's log (launchd's stderr file, /var/log/com.plateau.helper.log) under a size limit,
-/// so a process looping requests can't fill the disk (security audit L2). launchd holds the file open,
+/// so a process looping requests can't fill the disk. launchd holds the file open,
 /// so newsyslog's rename-and-recreate wouldn't take effect; the daemon trims the open file in place,
 /// keeping its newest part.
 enum LogCap {

@@ -30,7 +30,7 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
 
     public static let none = HardwareProbe()
 
-    /// Architect 8: the probe the app goes by while the helper is connected. The helper runs as root and
+    /// The probe the app goes by while the helper is connected. The helper runs as root and
     /// is what writes, so what it found for the mechanism it controls (the charger) wins: it can read keys the app can't. The readings the app takes itself (temperature,
     /// power) stay this probe's: a key root can read may not be readable by the app. The key report adds
     /// the helper's entries.

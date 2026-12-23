@@ -56,7 +56,7 @@ private struct EnergyRow: View {
         if user.isApp, let image = NSRunningApplication(processIdentifier: user.pid)?.icon {
             Image(nsImage: image).resizable().interpolation(.high)
         } else {
-            // An app whose icon can't be had: a window, not an empty square that reads as a checkbox (UX audit #17).
+            // An app whose icon can't be had: a window, not an empty square that reads as a checkbox.
             Image(systemName: user.isApp ? "macwindow" : "gearshape.2").foregroundStyle(Theme.muted)
         }
     }

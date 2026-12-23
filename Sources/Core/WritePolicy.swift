@@ -28,9 +28,8 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public var verifiedOn: [String: String] = [:]
     /// For each mechanism a setup check switched on, the version of that check that passed
     /// (`SetupFeature.checkVersion`). A mechanism with a setup check is loaded as disabled unless this is
-    /// the check's current version, so a pass from a check that has since changed doesn't count
-    /// (security audit L1). A missing entry means 1: every file from before this key was written by
-    /// version 1 of each check.
+    /// the check's current version, so a pass from a check that has since changed doesn't count. A missing
+    /// entry means 1: every file from before this key was written by version 1 of each check.
     public var checkVersions: [String: Int] = [:]
 
     public init(adapterControl: Bool = false,

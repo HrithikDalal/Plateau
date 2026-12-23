@@ -31,7 +31,7 @@ struct SetupScreenTests {
         #expect(w(state(.adapterControl), running: running, now: dec22.addingTimeInterval(130)) == "Checking… 2 of 5 minutes")
         #expect(w(state(.adapterControl), waiting: "Waiting: plug in the charger") == "Waiting: plug in the charger")
         #expect(w(state(.macOSChargeLimit, .restoring)) == "Putting your limit back")
-        // Final review: a pass whose feature the policy doesn't have on (a policy removed by hand) isn't "On".
+        // A pass whose feature the policy doesn't have on (a policy removed by hand) isn't "On".
         #expect(SetupRow.words(state(.powerMode, .passed), running: nil, waiting: nil, now: dec22.addingTimeInterval(3600),
                                stamp: stampNow, on: false) == "Off: check it again to switch it on")
         #expect(w(state(.adapterControl, .stopped, detail: CheckRecord.stoppedByQuitting)) == "Stopped: Plateau quit, so it runs again later")

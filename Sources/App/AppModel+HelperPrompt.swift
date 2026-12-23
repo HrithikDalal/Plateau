@@ -1,7 +1,7 @@
 import Foundation
 
 /// The words of the first-launch offer to install the helper. After the one password, the helper checks
-/// each feature and switches on the ones that pass (UX audit #12: say what it unlocks here, and that
+/// each feature and switches on the ones that pass (say what it unlocks here, and that
 /// the checks then run by themselves).
 enum HelperPrompt {
     static let title = "Set up Plateau's helper"

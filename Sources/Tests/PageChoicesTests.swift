@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// UX audit #13: the Schedule form's actions say when this Mac can't do them, and the Shortcuts page
+/// The Schedule form's actions say when this Mac can't do them, and the Shortcuts page
 /// says what each link does.
 @Suite("Schedule actions and Shortcuts links say what this Mac can do")
 @MainActor
@@ -143,7 +143,7 @@ struct PageChoicesTests {
     }
 }
 
-/// UX audit #9: the Calibration page says once why calibration can't start, and offers the way on.
+/// The Calibration page says once why calibration can't start, and offers the way on.
 @Suite("Calibration page: one reason, one way on")
 @MainActor
 struct CalibrationNoticeTests {

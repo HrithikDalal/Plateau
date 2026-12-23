@@ -60,7 +60,7 @@ struct StatusLookTests {
     }
 }
 
-/// Designer r2 minor 9: the limit mark isn't solid while the battery charges above the limit.
+/// The limit mark isn't solid while the battery charges above the limit.
 @Suite("Limit mark: dashed while charging above the limit")
 @MainActor
 struct LimitMarkTests {
@@ -91,7 +91,7 @@ struct LimitMarkTests {
     }
 }
 
-/// Architect r3 M1: the power-flow diagram's charger follows what the helper confirmed, not the request.
+/// The power-flow diagram's charger follows what the helper confirmed, not the request.
 @Suite("Power flow: the charger as confirmed")
 @MainActor
 struct PowerFlowChargerTests {

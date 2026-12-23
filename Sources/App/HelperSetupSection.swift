@@ -77,7 +77,7 @@ struct HelperSetupControls: View {
         }
     }
 
-    /// What installing gives and what follows, where the person decides (UX audit #12).
+    /// What installing gives and what follows, where the person decides.
     private var explainer: String? {
         switch state {
         case .notInstalled: return Self.whatItDoes

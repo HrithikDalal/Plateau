@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect 10: the decisions about macOS's own Charge Limit readings, now a Core type with no I/O.
+/// The decisions about macOS's own Charge Limit readings, now a Core type with no I/O.
 /// The model-level tests (MacOSLimitTests, AppStateTests) still run them through AppModel unchanged.
 @Suite("macOS's limit: what a reading means (Core, no I/O)")
 struct MacOSLimitTrackerTests {

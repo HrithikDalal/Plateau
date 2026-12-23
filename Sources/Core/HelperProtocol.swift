@@ -181,7 +181,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
 /// What the helper makes of a request's bytes, before anything is handled.
 public enum IncomingRequest: Equatable, Sendable {
     case request(HelperRequest)
-    /// A `reset` from another protocol version (architect r1 minor 3). Honoured: it only moves back to
+    /// A `reset` from another protocol version. Honoured: it only moves back to
     /// the Mac's defaults, so an app that no longer matches can still switch the charger back on at once
     /// instead of waiting for the helper's watchdog.
     case resetFromOtherVersion(app: Int?)

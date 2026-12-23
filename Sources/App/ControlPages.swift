@@ -38,7 +38,7 @@ struct ChargeControlPage: View {
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
                     } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
-                        // Read-only: set in System Settings, where macOS's Charge Limit lives (UX audit #2).
+                        // Read-only: set in System Settings, where macOS's Charge Limit lives.
                         HStack(spacing: Space.s) {
                             Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                             Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
@@ -83,7 +83,7 @@ struct ChargeControlPage: View {
                             Button("Stop discharge") { model.stopDischarge() }.plateauButton(.secondary, tint: Theme.ochre)
                         } else {
                             // The same blockers as the popover's tile, with the reason beside the button, not
-                            // a silent dashed button (designer r2 minor 8, UX r1 M11).
+                            // a silent dashed button.
                             let why = model.dischargeBlocker(to: dischargeTarget)
                             // The row's chip already names a feature-level reason ("Needs helper"); the
                             // caption is for the moment's reason only ("At or below 60%", "Plug in first").
@@ -94,7 +94,7 @@ struct ChargeControlPage: View {
                                 .plateauButton(.secondary, tint: Theme.ochre)
                                 .disabled(why != nil)
                                 .help(why?.full ?? "Run from the battery to \(dischargeTarget)%")
-                                // Heard with hints off, as on the tiles (UI r4 m3); the caption is then hidden.
+                                // Heard with hints off, as on the tiles; the caption is then hidden.
                                 .accessibilityValue(why?.short ?? "")
                         }
                     }
@@ -146,7 +146,7 @@ struct CalibrationPage: View {
 
     var body: some View {
         let run = model.controller.calibration
-        // Why it can't start, said once, with the way on (UX audit #9): no badge beside the button then.
+        // Why it can't start, said once, with the way on: no badge beside the button then.
         let notice = model.calibrationNotice(helper: helperShown)
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Progress", accessory: {

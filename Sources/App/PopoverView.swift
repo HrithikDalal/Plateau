@@ -8,8 +8,8 @@ struct MenuBarLabel: View {
         HStack(spacing: 3) {
             // The simulator's flask always shows, so pretend data is never mistaken for real.
             if model.readingLost && !model.isPureSimulation {
-                // UI r5 M1: never the last mode's symbol over a reading that's gone. The simulator's
-                // flask comes first: its reading is there (UI r6 M1).
+                // Never the last mode's symbol over a reading that's gone. The simulator's
+                // flask comes first: its reading is there.
                 Image(systemName: "exclamationmark.triangle")
             } else if model.isPureSimulation || model.menuBarStyle.showsIcon(text: text) {
                 Image(systemName: model.isPureSimulation ? "flask" : model.statusSymbol)
@@ -71,7 +71,7 @@ extension AppModel {
 
     var gaugeColor: Color { isEnforced ? statusColor : Theme.slate }
 
-    /// What to do about an unreadable battery, said in the same warning (UX audit #14).
+    /// What to do about an unreadable battery, said in the same warning.
     static let batteryUnreadableAdvice = "Plateau keeps trying. If it lasts, restart the Mac."
 }
 
@@ -101,7 +101,7 @@ struct ModeBannerView: View {
         }
     }
 
-    /// UX audit #4: what keeps Plateau to monitoring, and the one action that ends it, right here.
+    /// What keeps Plateau to monitoring, and the one action that ends it, right here.
     @ViewBuilder private func monitoringOnly(_ setup: HelperSetupState) -> some View {
         let held = model.limitHeldByMacOS ? "macOS's own Charge Limit is set to \(model.limitInForce)%. " : ""
         switch setup {
@@ -289,8 +289,8 @@ struct PopoverView: View {
                 }
             } else if model.batteryReadFailing {
                 // No reading, and the reads are failing: say so, rather than "Reading the battery…" forever.
-                // A present fault, so solid, not the dashed "can't do right now" (designer r2 minor 13).
-                // One message, one warning sign (UX audit #14).
+                // A present fault, so solid, not the dashed "can't do right now".
+                // One message, one warning sign.
                 WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
                            color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()   // e.g. what was stopped when the reading went
@@ -362,7 +362,7 @@ struct PopoverView: View {
                 Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // UX audit #2: nothing holds a limit here; say what would, and where.
+            // Nothing holds a limit here; say what would, and where.
             if model.nothingHoldsALimit {
                 Text(AppModel.turnOnChargeLimitShort).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -458,8 +458,7 @@ struct PopoverView: View {
             (full, !model.canUse(.calibration) ? model.unavailableReason(.calibration).short : "macOS's limit is on")
         }
         return HStack(spacing: Space.s) {
-            // A running automatic discharge can be stopped here too (UX r2: the r1 fix reached only the
-            // right-click menu); stopping it switches the setting off, and says so.
+            // A running automatic discharge can be stopped here too; stopping it switches the setting off, and says so.
             if c.manualDischargeTarget != nil || model.automaticDischargeRunning {
                 ActionTile(title: "Stop discharge", symbol: "stop.circle", tint: Theme.ochre) { model.stopDischarge() }
             } else if !model.settings.automaticDischarge {
@@ -527,7 +526,7 @@ struct PopoverView: View {
             if footerStatus.isEmpty {
                 Text("").accessibilityHidden(true)
             } else {
-                // UX audit #4: straight to the Helper section, where Install (or Start, or Update) is.
+                // Straight to the Helper section, where Install (or Start, or Update) is.
                 Button { openDashboard(openWindow, page: .hardware, helper: true) } label: {
                     Text(footerStatus)
                         .font(TypeScale.footnote)

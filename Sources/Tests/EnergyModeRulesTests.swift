@@ -159,7 +159,7 @@ struct EnergyModeServiceTests {
                 == .run(.low, .battery))
     }
 
-    /// Architecture audit 4: the daemon carries a request out through `handle`, the same code `process`
+    /// The daemon carries a request out through `handle`, the same code `process`
     /// runs. The decision and the reply happen on the daemon's queue; `pmset` runs off it, so the
     /// watchdog and the rollback never wait for it.
     @Test func theDaemonsRouteRunsPmsetOffItsQueue() {

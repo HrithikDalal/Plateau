@@ -86,7 +86,7 @@ struct PowerModeVerificationTests {
     }
 
     /// "Put back as found" means both modes: a Low Power flag that started out of step with its mode (or
-    /// that macOS updates a moment later) mustn't fail a check whose modes all came back (final review).
+    /// that macOS updates a moment later) mustn't fail a check whose modes all came back.
     @Test func aFlagOutOfStepWithItsModeDoesntFailThePutBack() {
         let fake = FakeEnergyModes(charger: .high, battery: .automatic)
         fake.reading.batteryLowPowerFlag = true
@@ -95,7 +95,7 @@ struct PowerModeVerificationTests {
         #expect(fake.reading.charger == .high && fake.reading.battery == .automatic)
     }
 
-    /// The check changed, so a pass from the version before doesn't count (security audit L1): it runs again.
+    /// The check changed, so a pass from the version before doesn't count: it runs again.
     @Test func aPassFromTheCheckBeforeDoesntCount() {
         #expect(SetupFeature.powerMode.checkVersion == 2)
         #expect(SetupFeature.allCases.filter { $0 != .powerMode }.allSatisfy { $0.checkVersion == 1 })
@@ -173,14 +173,14 @@ struct PowerModeVerificationTests {
         #expect(!PowerSampleCheck.passed(PowerSample(combinedMilliwatts: 1240)))
     }
 
-    /// Final review I2: the daemon's check read `pmset -g`, which has no per-source sections, so it
+    /// The daemon's check read `pmset -g`, which has no per-source sections, so it
     /// failed on every Mac. Read-only: `pmset -g custom` on the Mac running the tests.
     @Test func readsBothSourcesOnThisMac() {
         let reading = PowerModeVerification.readLive(timeout: 5)
         #expect(reading?.charger != nil && reading?.battery != nil)
     }
 
-    // MARK: The checks as the helper runs them (architecture audit 4: out of the daemon's wiring)
+    // MARK: The checks as the helper runs them (out of the daemon's wiring)
 
     static let at = Date(timeIntervalSince1970: 1_800_000_000)
 

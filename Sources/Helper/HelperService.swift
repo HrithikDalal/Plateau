@@ -222,7 +222,7 @@ final class HelperService {
                     if let why = self.power.lastFailure { self.log("power sample failed: \(why)") }
                 }
             }
-            // No sample: say why, if the last run failed (engineer r1 minor 3), so the app can show it.
+            // No sample: say why, if the last run failed, so the app can show it.
             guard let sample = power.current(now: now) else {
                 return power.lastFailure.map { reply(ok: false, error: "No power sample: \($0)") } ?? reply()
             }

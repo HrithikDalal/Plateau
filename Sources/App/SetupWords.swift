@@ -2,7 +2,7 @@ import Foundation
 
 /// The words of one "Setting up on this Mac" row (docs/superpowers/specs/2026-12-22-one-password-setup-design.md).
 enum SetupRow {
-    /// The names the rest of the app uses for what each check covers (UX audit #6).
+    /// The names the rest of the app uses for what each check covers.
     static func title(_ f: SetupFeature) -> String {
         switch f {
         case .powerMetrics: return "Power by component"

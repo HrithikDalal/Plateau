@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect 8: the app and the helper each probe the SMC; the app used to ignore the helper's. Now,
+/// The app and the helper each probe the SMC; the app used to ignore the helper's. Now,
 /// while the helper is connected, its control mechanisms win (it runs as root and is what writes).
 @Suite("The app goes by the helper's probe for what the helper controls")
 @MainActor

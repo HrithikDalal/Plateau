@@ -13,7 +13,7 @@ struct ReviewRound3AppTests {
         return model
     }
 
-    /// UX r3 R3-5: a saved Automatic discharge with no helper isn't a running discharge.
+    /// A saved Automatic discharge with no helper isn't a running discharge.
     @Test func noStopDischargeWhereNoDischargeCanRun() {
         let mac = FakeMac()
         mac.installed = false
@@ -25,7 +25,7 @@ struct ReviewRound3AppTests {
         #expect(!model.quickItems.contains { $0.action == .stopDischarge })
     }
 
-    /// UX r3 R3-4: the question names the limit that will be set.
+    /// The question names the limit that will be set.
     @Test func aLinkBelowMacOSsRangeNamesTheLimitThatWillBeSet() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
@@ -40,7 +40,7 @@ struct ReviewRound3AppTests {
     }
 }
 
-/// UX r3 R3-3: pressing a button twice for the same refusal still answers.
+/// Pressing a button twice for the same refusal still answers.
 @Suite("A repeated answer renews")
 @MainActor
 struct RepeatedAnswerTests {
@@ -68,7 +68,7 @@ struct RepeatedAnswerTests {
     }
 }
 
-/// UX r2 R2-1: a scheduled Low Power task is logged when the helper answers, not before.
+/// A scheduled Low Power task is logged when the helper answers, not before.
 @Suite("Schedule: Low Power waits for the helper")
 @MainActor
 struct ScheduleLowPowerOutcomeTests {
@@ -106,7 +106,7 @@ struct ScheduleLowPowerOutcomeTests {
 @Suite("Review round 4: app")
 @MainActor
 struct ReviewRound4AppTests {
-    /// M1: no Top up or Discharge alongside a calibration.
+    /// No Top up or Discharge alongside a calibration.
     @Test func noTopUpOrDischargeDuringACalibration() {
         let mac = FakeMac()
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
@@ -123,7 +123,7 @@ struct ReviewRound4AppTests {
         #expect(!model.controller.topUpActive)
     }
 
-    /// M2: a saved Automatic discharge doesn't steer where it can't run.
+    /// A saved Automatic discharge doesn't steer where it can't run.
     @Test func aSavedAutomaticDischargeIsIgnoredWithoutTheHelper() {
         let mac = FakeMac()
         mac.installed = false
@@ -136,7 +136,7 @@ struct ReviewRound4AppTests {
         #expect(!model.notices.contains { $0.contains("Discharge needs the helper") })
     }
 
-    /// M4: an old reading isn't shown as live.
+    /// An old reading isn't shown as live.
     @Test func aReadingIsDroppedAfterTheGrace() {
         let mac = FakeMac()
         var readable = true
@@ -160,7 +160,7 @@ struct ReviewRound4AppTests {
 @Suite("Round 4 UI minors")
 @MainActor
 struct ReviewRound4MinorTests {
-    /// m4: a reply a moment late doesn't flash "hasn't confirmed"; one that stays missing still does.
+    /// A reply a moment late doesn't flash "hasn't confirmed"; one that stays missing still does.
     @Test func theNoticeWaitsForAnOverdueReply() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -174,7 +174,7 @@ struct ReviewRound4MinorTests {
         #expect(model.notices.contains { $0.contains("hasn't confirmed") }, "but once it's overdue")
     }
 
-    /// m11: Plateau's own limit range is named too, and a blocked limit isn't asked about first.
+    /// Plateau's own limit range is named too, and a blocked limit isn't asked about first.
     @Test func aLinkBelowPlateausRangeNamesTheLimitSet() throws {
         let mac = FakeMac()
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
@@ -213,7 +213,7 @@ struct ReviewRound4CodeTests {
         return model
     }
 
-    /// MAJOR: quitting always asks for a reset, so the charger comes back on whatever was running.
+    /// Quitting always asks for a reset, so the charger comes back on whatever was running.
     @Test func quittingAsksForTheChargerBack() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         var commands: [HelperRequest.Command] = []
@@ -230,7 +230,7 @@ struct ReviewRound4CodeTests {
         #expect(!mac.chargerOff, "and it comes back")
     }
 
-    /// MINOR 1: in a link error an automatic discharge doesn't keep the charger off. On main (protocol 2,
+    /// In a link error an automatic discharge doesn't keep the charger off. On main (protocol 2,
     /// status polls only) the helper's watchdog ends it; helper-next's retry ends it within seconds.
     @Test func aLinkErrorEndsAnAutomaticDischargeWithinTheWatchdog() {
         let mac = FakeMac()
@@ -245,7 +245,7 @@ struct ReviewRound4CodeTests {
         #expect(!mac.chargerOff, "the charger is back within the watchdog's bound")
     }
 
-    /// MINOR 2: after a Stop the app doesn't call it "On battery" until the next reading.
+    /// After a Stop the app doesn't call it "On battery" until the next reading.
     @Test func aStopDoesntReadAsOnBatteryBeforeTheNextReading() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -262,7 +262,7 @@ struct ReviewRound4CodeTests {
     }
 }
 
-/// UI r5 M1/M2: once a reading is dropped, nothing reads "no reading" as "unplugged, nothing running".
+/// Once a reading is dropped, nothing reads "no reading" as "unplugged, nothing running".
 @Suite("Reading lost")
 @MainActor
 struct ReadingLostTests {
@@ -295,14 +295,14 @@ struct ReadingLostTests {
         #expect(model.lastActionMessage?.contains("discharge") == true, "and it says the discharge stopped")
     }
 
-    /// Code r6 MAJOR 2: the hardware is handed back when the reading goes, not at the watchdog.
+    /// The hardware is handed back when the reading goes, not at the watchdog.
     @Test func theChargerIsHandedBackAsTheReadingGoes() {
         let (mac, model) = dropAfterADischarge()
         #expect(model.readingLost)
         #expect(!mac.chargerOff, "back on at once, so \"stopped\" is true")
     }
 
-    /// Code r6 MAJOR 2: a limit lifted for a Top up is put back while the battery can't be read.
+    /// A limit lifted for a Top up is put back while the battery can't be read.
     @Test func aLiftedLimitIsPutBackWhileUnreadable() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
@@ -323,7 +323,7 @@ struct ReadingLostTests {
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil, "put back without a reading")
     }
 
-    /// Code r5 MAJOR 3: when the reading comes back, the old discharge doesn't switch the charger off again.
+    /// When the reading comes back, the old discharge doesn't switch the charger off again.
     @Test func theOldDischargeDoesntComeBackWithTheReading() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.level.percent = 70
@@ -345,7 +345,7 @@ struct ReadingLostTests {
         #expect(model.controller.manualDischargeTarget == nil)
     }
 
-    /// Code r5 MAJOR 3: still true ten minutes later, after the helper's watchdog has acted.
+    /// Still true ten minutes later, after the helper's watchdog has acted.
     @Test func itStaysThatWayAfterTheWatchdog() {
         let (mac, model) = dropAfterADischarge()
         mac.run(600, model: model)
@@ -391,7 +391,7 @@ struct Round5UIMinorTests {
 @Suite("Review round 5: code")
 @MainActor
 struct ReviewRound5CodeTests {
-    /// MAJOR 1: quitting while simulating sends the helper nothing from the simulator: only a reset.
+    /// Quitting while simulating sends the helper nothing from the simulator: only a reset.
     @Test func quittingWhileSimulatingKeepsNothing() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 40
@@ -412,7 +412,7 @@ struct ReviewRound5CodeTests {
         #expect(!requests.contains { $0.state?.adapterEnabled == false })
     }
 
-    /// MAJOR 1: leaving the simulator, its reading doesn't stand in for the real battery's.
+    /// Leaving the simulator, its reading doesn't stand in for the real battery's.
     @Test func leavingTheSimulatorDropsItsReading() {
         let mac = FakeMac()
         var readable = true
@@ -454,13 +454,13 @@ struct ChargerReturnAskedTests {
         #expect(model.chargerHeldOff, "the release isn't confirmed during the link error")
         if model.lastSentAsksChargerOn {
             // helper-next: its retry sends the apply, so the charger is back on. Shown as asked until a
-            // later reading confirms it (code r7 UI M1); never drawn off while it's on.
+            // later reading confirms it; never drawn off while it's on.
             #expect(!mac.chargerOff)
             #expect(model.chargerReturnAsked || !model.chargerShownOff)
             #expect(!model.chargerShownOff, "the battery rests at the limit, and that reading confirms it")
         } else {
             // main: its retry is a status poll, so nothing asked for the charger: it is still off, and
-            // shown off until the helper's watchdog (code r6 MAJOR 3).
+            // shown off until the helper's watchdog.
             #expect(!model.chargerReturnAsked && model.chargerShownOff)
             #expect(mac.chargerOff, "and it really is off")
         }
@@ -509,7 +509,7 @@ struct ReviewRound5CodeMinorTests {
 @Suite("Review round 6: UI")
 @MainActor
 struct ReviewRound6UITests {
-    /// M1: the simulator isn't marked unreadable because the real battery was.
+    /// The simulator isn't marked unreadable because the real battery was.
     @Test func theSimulatorIsntMarkedUnreadable() {
         let mac = FakeMac()
         var hooks = mac.hooks
@@ -525,7 +525,7 @@ struct ReviewRound6UITests {
         #expect(!model.warnings.contains(AppModel.batteryUnreadableNotice))
     }
 
-    /// M2: a reading that shows the battery charging confirms a charger asked back on.
+    /// A reading that shows the battery charging confirms a charger asked back on.
     @Test func aChargingReadingConfirmsTheChargerAskedBack() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -578,7 +578,7 @@ struct ReviewRound6UIMinorTests {
 @Suite("Review round 7: UI")
 @MainActor
 struct ReviewRound7UITests {
-    /// M1: a charger asked back on is confirmed by a later reading with the battery resting, not only charging.
+    /// A charger asked back on is confirmed by a later reading with the battery resting, not only charging.
     @Test func aRestingBatteryConfirmsTheChargerAskedBack() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -645,7 +645,7 @@ struct ReviewRound7CodeTests {
         return model
     }
 
-    /// MAJOR 2: with the link already in error when the reading goes, the reset still goes out, and
+    /// With the link already in error when the reading goes, the reset still goes out, and
     /// is sent again until a reply confirms it.
     @Test func theHandBackIsSentInALinkErrorAndUntilConfirmed() {
         let mac = FakeMac()
@@ -664,9 +664,9 @@ struct ReviewRound7CodeTests {
         #expect(model.lastActionMessage?.contains("stopped") == true)
     }
 
-    /// Probe B1, measured by what is drawn: the hand-back reset fails (helper down) and the reading
+    /// Measured by what is drawn: the hand-back reset fails (helper down) and the reading
     /// returns while the helper still holds the charger off. The charger is drawn off throughout,
-    /// never as on or unplugged (the reviewer's probe counted `chargerHeldOff`, not the shown state).
+    /// never as on or unplugged.
     @Test func aFailedHandBackLeavesTheChargerShownOff() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -686,7 +686,7 @@ struct ReviewRound7CodeTests {
         #expect(shownOnWhileOff == 0, "drawn as on for \(shownOnWhileOff) ticks while the helper held it off")
     }
 
-    /// MAJOR 1: a lift sent mid-charge and not yet shown, then the reading lost: still Plateau's to put back.
+    /// A lift sent mid-charge and not yet shown, then the reading lost: still Plateau's to put back.
     @Test func aLiftNotYetShownIsPutBackWithoutAReading() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         prefs.defersWhile = { true }              // macOS takes the lift only at the next percent

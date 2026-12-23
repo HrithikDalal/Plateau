@@ -146,7 +146,7 @@ struct TimedCaptureTests {
         #expect(Self.goneSoon(Self.pattern(Self.uniqueSeconds.capture)), "the program was stopped, not left running")
     }
 
-    /// Engineer r1 minor 5: `run` must stop the program too, not just stop waiting for it.
+    /// `run` must stop the program too, not just stop waiting for it.
     @Test func runStopsAStuckProgram() {
         #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
             try TimedProcess.run("/bin/sleep", [Self.uniqueSeconds.run], timeout: 0.3)
@@ -161,7 +161,7 @@ struct TimedCaptureTests {
     }
 
     /// Sleep lengths no other test run uses: pgrep looks system-wide, and another copy of this suite
-    /// running at the same time (a reviewer's, say) would otherwise be mistaken for a leftover.
+    /// running at the same time would otherwise be mistaken for a leftover.
     static let uniqueSeconds: (capture: String, run: String) = {
         let tag = String(format: "%06d", Int(getpid()) % 1_000_000)
         return ("31.\(tag)1", "27.\(tag)2")
@@ -211,7 +211,7 @@ struct PowerSampleServiceTests {
         _ = s.process(HelperRequest(command: .powerSample), now: t0 + 10)
         #expect(runs.n == 2)
         // A failed run: no sample (an old one doesn't pass for new), the reply says why, and the next run
-        // waits 60 s, not 10 (engineer r1 minor 3).
+        // waits 60 s, not 10.
         runs.output = .failure(TimedProcess.Failure.timedOut(PowerMetrics.path, PowerMetrics.timeout))
         #expect(s.process(HelperRequest(command: .powerSample), now: t0 + 20).powerSample == nil)
         let failed = s.process(HelperRequest(command: .powerSample), now: t0 + 25)

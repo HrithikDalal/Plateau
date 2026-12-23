@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Hardware & Safety → "Setting up on this Mac": each check the helper runs, what a pass of it turns on,
 /// its state, and what the person can do about it. Shown before the helper is installed too, so the
-/// page says what installing it leads to (UX audit #5, #6).
+/// page says what installing it leads to.
 struct SetupSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.plateauRenderAsNormalMode) private var asNormal

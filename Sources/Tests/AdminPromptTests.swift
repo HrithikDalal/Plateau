@@ -26,7 +26,7 @@ struct AdminPromptTests {
     }
 
     /// osascript itself runs with only a system PATH: `do shell script` hands its environment to the
-    /// root /bin/sh, which reads variables such as SHELLOPTS and PS4 before `env -i` runs (review).
+    /// root /bin/sh, which reads variables such as SHELLOPTS and PS4 before `env -i` runs.
     @MainActor @Test func osascriptRunsWithASystemPathOnly() {
         let process = OsascriptAdminRunner.makeProcess(source: "return 1")
         #expect(process.environment == ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])

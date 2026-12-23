@@ -1,6 +1,6 @@
 import Foundation
 
-/// Architect 10: what Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit`
+/// What Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit`
 /// readings, and what a limit Plateau sent is still waiting for. Pure decisions, moved out of AppModel
 /// unchanged: no I/O and no clock of its own. AppModel reads macOS, sends to the helper and saves.
 public struct MacOSLimitTracker: Equatable, Sendable {
@@ -107,8 +107,7 @@ public struct MacOSLimitTracker: Equatable, Sendable {
         if let p = pending, reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingWindow {
             if reading.effectiveLimit != p.value {
                 // With no battery reading there's no telling whether it's mid-charge: wait, as for a charging
-                // battery, rather than call it not taken, so the put-back still counts the lift as Plateau's
-                // (code r7 MAJOR 1).
+                // battery, rather than call it not taken, so the put-back still counts the lift as Plateau's.
                 if battery.map({ $0.pluggedIn && $0.charging }) ?? true {
                     awaiting = Awaiting(value: p.value, fromPercent: battery?.percent ?? -1, sentAt: p.sentAt)
                 } else {

@@ -90,7 +90,7 @@ final class HelperPromptTests {
     }
 
     @Test func wordingSaysWhatItDoesAndWhereToFindItLater() {
-        // UX audit #12: one name ("helper"), what it unlocks, and that the checks then run by themselves.
+        // One name ("helper"), what it unlocks, and that the checks then run by themselves.
         #expect(HelperPrompt.title == "Set up Plateau's helper")
         for feature in ["Charge Limit", "Top up", "Discharge", "Calibration", "Heat protection", "Energy Mode"] {
             #expect(HelperPrompt.what.contains(feature), "says it unlocks \(feature)")

@@ -90,7 +90,7 @@ struct SetupAppTests {
                     features: SetupFeature.allCases.map { SetupFeatureState(feature: $0, consented: true) })
     }
 
-    /// Final review: quitting mid-check stops the check now, rather than leaving it to run unseen until
+    /// Quitting mid-check stops the check now, rather than leaving it to run unseen until
     /// the helper's heartbeat runs out.
     @Test func quittingStopsTheCheck() async {
         let mac = FakeMac()
@@ -105,7 +105,7 @@ struct SetupAppTests {
     }
 
     /// Quitting Plateau (logging out, restarting the Mac) during a check still stops it at once, but as cut
-    /// short, not as stopped by the person (Review Focus 2): it runs again by itself the next time Plateau
+    /// short, not as stopped by the person: it runs again by itself the next time Plateau
     /// runs. Recorded as the person's Stop, it was never asked for again and its row said "you stopped it".
     @Test func aCheckCutShortByQuittingRunsAgainAfterTheNextLaunch() async throws {
         let app = try SetupAppRig { rig in

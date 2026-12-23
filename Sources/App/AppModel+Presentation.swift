@@ -47,18 +47,17 @@ extension AppModel {
     }
 
     /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
-    /// solid means happening, and the limit plainly isn't holding then (designer r2 minor 9, seen with
-    /// macOS's limit in Monitoring only).
+    /// solid means happening, and the limit plainly isn't holding then.
     /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
-    /// asked for isn't what happened when a write fails or the helper refuses (architect r3 M1).
+    /// asked for isn't what happened when a write fails or the helper refuses.
     var powerFlowChargerOn: Bool { !chargerShownOff }
 
     /// What the views draw as switched off: the helper's confirmation, except when Plateau has asked for
     /// the charger back and the reading shows it charging the battery. That reading confirms it is on,
-    /// whatever the unanswered reply says (code r6 UI M2).
+    /// whatever the unanswered reply says.
     /// A reading taken after the charger was asked back that shows it plugged in and the battery not
     /// draining confirms it too: the usual case, a discharge ending at the limit with the battery resting.
-    /// Only a reading from after the ask: an older one may predate the charger going off (code r7 UI M1).
+    /// Only a reading from after the ask: an older one may predate the charger going off.
     var chargerShownOff: Bool {
         guard chargerHeldOff || chargerMayStillBeOff else { return false }
         if requested.adapterEnabled, let s = snapshot, s.isPluggedIn {
@@ -70,7 +69,7 @@ extension AppModel {
 
     /// Plateau has asked for the charger back on and the helper hasn't confirmed it yet: in a link error
     /// that can last up to the watchdog's bound, with the charger perhaps already on. Shown as asked,
-    /// neither as switched off nor as on (code r5 MAJOR 2).
+    /// neither as switched off nor as on.
     var chargerReturnAsked: Bool {
         chargerShownOff && requested.adapterEnabled && chargerReturnOverdue && (simulation || lastSentAsksChargerOn)
     }

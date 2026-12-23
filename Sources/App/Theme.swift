@@ -109,7 +109,7 @@ enum Theme {
     static func color(_ state: FeatureState) -> Color {
         switch state {
         case .works, .approximate: return meadow
-        // macOS's own setting does it, not Plateau: a plain fact, not "works" (UX audit #8).
+        // macOS's own setting does it, not Plateau: a plain fact, not "works".
         case .byMacOS: return slate
         case .needsHelper, .writeDisabled, .notImplemented: return slate
         case .unsupported: return stone

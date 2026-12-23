@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Review round 2, architect MAJOR: a charger the helper didn't switch off must never read as
+/// A charger the helper didn't switch off must never read as
 /// "Discharging", whatever the reason (a write that failed, a refusal).
 @Suite("Round 2: a wanted charger-off counts only once the helper confirms it")
 @MainActor
@@ -32,7 +32,7 @@ struct ReviewRound2AppTests {
     }
 }
 
-/// UX r3 R3-1: a discharge the helper has confirmed is shown as running at once, not one reading later.
+/// A discharge the helper has confirmed is shown as running at once, not one reading later.
 @Suite("Discharge shown as soon as the helper confirms")
 @MainActor
 struct DischargeConfirmedAtOnceTests {

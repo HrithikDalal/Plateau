@@ -49,7 +49,7 @@ struct ModelRobustnessTests {
         #expect(again.updateInterval == 7, "the rest of the state still loads")
     }
 
-    /// UX #2: pretend readings never go into the real, saved history.
+    /// Pretend readings never go into the real, saved history.
     @Test func theSimulatorKeepsItsOwnHistory() {
         let mac = FakeMac()
         let store = storage()
@@ -71,7 +71,7 @@ struct ModelRobustnessTests {
         #expect(again.realHistory.samples.allSatisfy { $0.percent == 80 }, "and nothing pretend was saved")
     }
 
-    /// UX #2: the schedule is the real battery's; it waits while simulating, as if the Mac were asleep.
+    /// The schedule is the real battery's; it waits while simulating, as if the Mac were asleep.
     @Test func theScheduleWaitsWhileSimulating() {
         let mac = FakeMac()
         let model = launch(mac, storage())

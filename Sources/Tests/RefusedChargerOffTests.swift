@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect round 1, M1: the helper answers ok but refuses to switch the charger off (here: no sleep
+/// The helper answers ok but refuses to switch the charger off (here: no sleep
 /// notifications). The app must not show "Discharging": not enforced, with the helper's reason.
 @Suite("A refused charger-off is shown, not hidden")
 @MainActor

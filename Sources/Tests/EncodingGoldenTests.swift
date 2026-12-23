@@ -1,10 +1,10 @@
 import Foundation
 import Testing
 
-/// The exact bytes of what Plateau saves and what it sends to the helper, frozen before any refactor
-/// (architect 12 and 13). The installed helper and the user's saved settings read these: a renamed key or
-/// raw value would fail silently there, so it must fail loudly here. Change a golden only together with a
-/// protocol bump (wire) or a migration (saved state), never to make a refactor pass.
+/// The exact bytes of what Plateau saves and what it sends to the helper, frozen before any refactor. The
+/// installed helper and the user's saved settings read these: a renamed key or raw value would fail
+/// silently there, so it must fail loudly here. Change a golden only together with a protocol bump (wire)
+/// or a migration (saved state), never to make a refactor pass.
 @Suite("Encodings frozen: saved state and helper messages")
 @MainActor
 struct EncodingGoldenTests {

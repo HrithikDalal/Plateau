@@ -145,7 +145,7 @@ struct RollbackRecordSharingTests {
         #expect(smc.writes.isEmpty, "no switch-off without recording it first")
     }
 
-    /// Security audit H1: a lock any account can open, it can also hold (flock works on a read-only
+    /// A lock any account can open, it can also hold (flock works on a read-only
     /// descriptor), which would stop the daemon starting or freeze the record. The locks live in a
     /// folder only root can enter, under new names (a descriptor open on an old file still works).
     @Test func theLocksLiveInAFolderOnlyItsOwnerCanEnter() throws {
@@ -178,7 +178,7 @@ struct RollbackRecordSharingTests {
 /// The update: helpers from before the `locks` folder take both locks under their old names, beside the
 /// record, and know nothing of `locks/`. The one still installed while this build's commands run by hand,
 /// and an older copy run by hand beside this build's daemon, must still be seen. Neither old file is ever
-/// created here, and the daemon itself never looks at the old service lock (security audit H1).
+/// created here, and the daemon itself never looks at the old service lock.
 @Suite("Rollback record and service lock: beside an older helper")
 struct OlderHelperLockTests {
     private func folder() -> String {
@@ -300,7 +300,7 @@ struct OlderHelperLockTests {
     }
 }
 
-/// B4: records from other versions, and unreadable ones.
+/// Records from other versions, and unreadable ones.
 @Suite("Rollback record: upgrades and damage")
 struct RollbackRecordVersionTests {
     private func write(_ json: String, to store: HelperStateStore) throws {

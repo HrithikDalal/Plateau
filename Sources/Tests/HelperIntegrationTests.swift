@@ -251,7 +251,7 @@ struct HelperServiceTests {
         #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 30).ok)
     }
 
-    /// Security audit L4: a request that holds nothing on the hardware doesn't lock the other user out.
+    /// A request that holds nothing on the hardware doesn't lock the other user out.
     @Test func anInstructionForLaterAloneHoldsNothing() {
         let smc = FakeSMC.thisMac()
         let s = make(smc)
@@ -412,7 +412,7 @@ struct HelperSocketTests {
         #expect(handled == 0)
     }
 
-    /// Architect r1 minor 3: a reset is the one request honoured from another version (it only moves
+    /// A reset is the one request honoured from another version (it only moves
     /// back to the Mac's defaults), so an app that no longer matches can release a held pause.
     @Test func aResetFromAnotherProtocolVersionIsCarriedOut() throws {
         var got: [HelperRequest.Command] = []
@@ -514,7 +514,7 @@ final class FakeMac {
     var temperatureC: Double? = nil
     /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
     var adapterWatts: Double? = nil
-    /// Architect #11: how long a reply takes to reach the app (0: at once, as before). The helper acts
+    /// How long a reply takes to reach the app (0: at once, as before). The helper acts
     /// when the request arrives; the app hears `replyDelay` later. Past the real client's 2 s socket
     /// timeout the app gets a timeout error instead, though the helper has already acted.
     var replyDelay: TimeInterval = 0
@@ -784,7 +784,7 @@ struct AppHelperWiringTests {
         mac.run(300, every: 1, model: model)        // ticks every second for five minutes
         // Every request counts: while the link is in error the retry is an apply (the wanted state),
         // not a status poll (HelperLink.pollRequest), but still one per 5 s slot. Past the helper's
-        // 90 s watchdog with no reply, only status polls (engineer r2 MAJOR).
+        // 90 s watchdog with no reply, only status polls.
         let polls = mac.sent.count - before
         #expect(polls <= 61 && polls >= 55, "\(polls) requests in 300 s")
         let sent = Array(mac.sent.suffix(polls))
@@ -922,7 +922,7 @@ struct AppHelperWiringTests {
     @Test func policyOffMeansNothingIsWrittenAndTheUISaysSo() {
         let mac = FakeMac(policy: .disabled)
         let model = start(mac)
-        // Architect #9: the command itself refuses, so nothing is even asked of the helper.
+        // The command itself refuses, so nothing is even asked of the helper.
         #expect(model.startDischarge(to: 77) == "Waiting for the charger switch check on this Mac")
         mac.run(30, model: model)
         #expect(mac.smc.writes.isEmpty)

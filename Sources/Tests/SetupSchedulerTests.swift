@@ -166,7 +166,7 @@ struct SetupSchedulerTests {
         if starts.count == 2 { #expect(starts[1].timeIntervalSince(starts[0]) < 3600 + 2 * 60, "about an hour apart, not two") }
     }
 
-    /// Review Focus 5: after a macOS update every pass is stale, and Plateau's own held limit doesn't
+    /// After a macOS update every pass is stale, and Plateau's own held limit doesn't
     /// stop the re-checks.
     @Test func macOSUpdateRechecksWithPlateausLimitHeld() {
         var sched = SetupScheduler()

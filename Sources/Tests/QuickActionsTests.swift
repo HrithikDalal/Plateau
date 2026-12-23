@@ -29,7 +29,7 @@ struct QuickActionsTests {
     }
 
     /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
-    /// UX #7: without the helper, the first step named is installing it, not checking the switch.
+    /// Without the helper, the first step named is installing it, not checking the switch.
     @Test func withoutTheHelperTheReasonIsTheHelper() {
         let mac = FakeMac()
         mac.installed = false
@@ -83,7 +83,7 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
-    /// UX #6: a tile blocked because its feature can't be used here explains itself (Hardware & Safety,
+    /// A tile blocked because its feature can't be used here explains itself (Hardware & Safety,
     /// at that feature's row) and runs nothing; a tile blocked for a reason of the moment does nothing.
     @Test func aBlockedTileExplainsWhereThePageCanAndRunsNothing() {
         let (mac, model) = start(policy: WritePolicy())
@@ -117,7 +117,7 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
-    /// Architect #9: one decision, five ways in (popover, menu, link, schedule, Charge Control). Each
+    /// One decision, five ways in (popover, menu, link, schedule, Charge Control). Each
     /// gets the same refusal; none starts anything.
     @Test func everyWayInPassesTheSameCheck() throws {
         let (mac, model) = start(policy: WritePolicy())
@@ -226,7 +226,7 @@ struct ActionMessageTests {
 @Suite("The pause and limit links where Plateau can't set the limit")
 @MainActor
 struct PauseChargingTests {
-    /// UX #8: where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
+    /// Where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
     @Test func whereMacOSHoldsTheLimitNothingSavedChanges() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
@@ -243,7 +243,7 @@ struct PauseChargingTests {
         #expect(model.lastActionMessage?.hasPrefix("Charging wasn't paused: ") == true)
     }
 
-    /// UX r1 M13: a limit link asked, then nothing changed, with no word.
+    /// A limit link asked, then nothing changed, with no word.
     @Test func aLimitLinkWhereMacOSHoldsTheLimitSaysWhy() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
@@ -272,7 +272,7 @@ struct ScheduleHintTests {
         return model
     }
 
-    /// UX #9: before a task is added, the form says what it would really do on this Mac.
+    /// Before a task is added, the form says what it would really do on this Mac.
     @Test func whereMacOSHoldsTheLimitALimitTaskWouldBeSkipped() {
         let model = start(policy: WritePolicy())
         #expect(model.scheduleHint(for: .setChargeLimit(70))?.contains("would be skipped") == true)
@@ -308,7 +308,7 @@ struct CalibrationConfirmTests {
         return (mac, model)
     }
 
-    /// UX #12: hours long and a full cycle of wear, so a button or the menu asks before starting.
+    /// Hours long and a full cycle of wear, so a button or the menu asks before starting.
     @Test func cancellingLeavesNothingStarted() {
         let (mac, model) = start()
         defer { withExtendedLifetime(mac) {} }

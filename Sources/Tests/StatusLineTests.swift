@@ -29,7 +29,7 @@ struct StatusLineTests {
                                   enforced: true, limit: 80, physical: p) == "At the 80% limit, running from the charger")
     }
 
-    /// The review's case: 85% with an 80% limit held by macOS must not say "At the 80% limit".
+    /// 85% with an 80% limit held by macOS must not say "At the 80% limit".
     @Test func aboveTheLimitIsNeverCalledAtTheLimit() {
         let p = P(percent: 85, pluggedIn: true, charging: false, drawingOnBattery: false)
         for enforced in [true, false] {

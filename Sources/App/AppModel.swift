@@ -57,15 +57,14 @@ final class AppModel {
         }
     }
     /// When Plateau last asked for the charger off; the "hasn't confirmed" notice waits
-    /// `chargerOffNoticeDelay` for the helper's reply, so an ordinary wait doesn't flash it (UI r4 m4).
+    /// `chargerOffNoticeDelay` for the helper's reply, so an ordinary wait doesn't flash it.
     private(set) var chargerOffAskedAt: Date?
     static let chargerOffNoticeDelay: TimeInterval = 2
     /// When Plateau last asked for the charger back on; "asked back on" waits as long, so an ordinary
-    /// Stop doesn't flash it before the reply (UI r6 minor 7).
+    /// Stop doesn't flash it before the reply.
     private(set) var chargerOnAskedAt: Date?
     /// The last state actually sent to the helper asked for the charger on (a reset counts). A status
-    /// poll sends no state, so on a build whose link-error retry is a poll, nothing new has been asked
-    /// (code r6 MAJOR 3).
+    /// poll sends no state, so on a build whose link-error retry is a poll, nothing new has been asked.
     private(set) var lastSentAsksChargerOn = true
     /// When a request asking for the charger off last went out (nil once one asks for it on).
     private(set) var chargerOffLastSentAt: Date?
@@ -76,7 +75,7 @@ final class AppModel {
     /// The helper's confirmation has lapsed (counted from the last reply heard), but the helper counts from
     /// the last request it received and may still hold the charger off: the last request asked for it off,
     /// nothing has asked for it on since, the reading shows no outside power, and the watchdog can't have
-    /// acted yet. Shown as switched off, not as unplugged (code r7 UI, seen outside the diff). Display only.
+    /// acted yet. Shown as switched off, not as unplugged. Display only.
     var chargerMayStillBeOff: Bool {
         guard !chargerHeldOff, !simulation, let at = chargerOffLastSentAt, snapshot?.isPluggedIn == false else { return false }
         let now = currentDate()
@@ -111,13 +110,13 @@ final class AppModel {
     var taskLog: [ScheduleLogEntry] = []
     /// What the app's own read-only probe found (or the simulation's pretend Mac).
     private var localProbe: HardwareProbe = .none
-    /// The probe Plateau goes by. Architect 8: in normal mode, while the helper is connected, its probe's
+    /// The probe Plateau goes by. In normal mode, while the helper is connected, its probe's
     /// control mechanisms win (it runs as root and is what writes); the app's readings keep its own.
     var probe: HardwareProbe {
         get { launchMode == .normal ? localProbe.preferringControls(of: link.probeFromHelper) : localProbe }
         set { localProbe = newValue }
     }
-    /// Architect 10: macOS's limit as read, and what a limit Plateau sent is waiting for (Core).
+    /// macOS's limit as read, and what a limit Plateau sent is waiting for (Core).
     var macOSLimitTracker = MacOSLimitTracker()
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit? {
@@ -208,9 +207,9 @@ final class AppModel {
     /// The conversation with the helper: what was sent, what it confirmed, its policy.
     var link = HelperLink()
     var helper: HelperConnection { link.connection }
-    /// Connected, or in error: a reply that timed out doesn't mean the helper isn't there (engineer r1
-    /// minor 2), so a hand-back still goes. Not when it's missing, nor when it speaks another version
-    /// (the link sends that one its reset).
+    /// Connected, or in error: a reply that timed out doesn't mean the helper isn't there, so a hand-back
+    /// still goes. Not when it's missing, nor when it speaks another version (the link sends that one its
+    /// reset).
     var helperMayBeListening: Bool {
         switch helper {
         case .connected, .error: return true
@@ -234,7 +233,7 @@ final class AppModel {
 
     /// The answer to something the user just did. Unlike setting `lastActionMessage`, a repeat of the
     /// same words still counts: its time is renewed and VoiceOver hears it again, so pressing a button
-    /// twice never looks like nothing happened (UX r3 R3-3). Messages from readings, which repeat on
+    /// twice never looks like nothing happened. Messages from readings, which repeat on
     /// every tick, set `lastActionMessage` and are announced once.
     func say(_ message: String) {
         if lastActionMessage == message {
@@ -248,7 +247,7 @@ final class AppModel {
     /// Counts repeats, so a view can show that the same answer came again.
     private(set) var actionMessageRepeats = 0
 
-    /// The bar appears silently; VoiceOver hears it too (UX r1 M9). Not in tests.
+    /// The bar appears silently; VoiceOver hears it too. Not in tests.
     private func announce(_ m: String) {
         guard hooks == nil else { return }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -266,7 +265,7 @@ final class AppModel {
     var effectivelyPluggedIn: Bool { (snapshot?.isPluggedIn ?? false) || chargerHeldOff || chargerReleasedSinceReading }
     /// The helper confirmed the charger back on since the last reading, which was taken with it off
     /// ("unplugged"): until the next reading it still counts as plugged in, so a Stop doesn't show
-    /// "On battery" and refuse Top up for a reading's time (code r4 MINOR 2).
+    /// "On battery" and refuse Top up for a reading's time.
     private var chargerReleasedSinceReading = false
     /// Keep the Mac awake for a while. Not saved: a hold never outlives this session.
     var sleepControl = SleepControl() { didSet { if sleepControl != oldValue { updateSleepControlAssertion() } } }
@@ -303,7 +302,7 @@ final class AppModel {
     /// were last sent.
     var lowPowerPending: [LowPowerWaiting] = []
     var lowPowerLastAttempt = Date.distantPast
-    /// The last change the helper confirmed, and when: shown so a rule's action can be seen (UX r1 M6).
+    /// The last change the helper confirmed, and when: shown so a rule's action can be seen.
     var energyModeLastSwitched: EnergyModeChange?
     /// Failed tries in a row; at `energyModeMaxTries` Plateau stops until the situation changes.
     var energyModeFailures = 0
@@ -343,7 +342,7 @@ final class AppModel {
             // calibration started in the simulator must never run on the real Mac (and a real one
             // isn't continued on the synthetic battery). Not while loading: a relaunch keeps what was running.
             lastNotificationState = nil   // the other side's state is not a transition to post
-            chargerReleasedSinceReading = false   // a Stop on one side says nothing about the other's charger (code r5 minor 5)
+            chargerReleasedSinceReading = false   // a Stop on one side says nothing about the other's charger
             weakCharger = WeakChargerWatch()   // nor is the other side's charger
             if !isLoading {
                 controller.stopDischarge()
@@ -355,7 +354,7 @@ final class AppModel {
             if simulation && !isLoading && launchMode == .normal && helperMayBeListening { putBackMacOSLimitNow() }
             save()
             // Leaving real control: hand the hardware straight back to macOS instead of waiting for the watchdog.
-            // Entering the simulator: the real battery's read failures aren't the pretend battery's (UI r6 M1).
+            // Entering the simulator: the real battery's read failures aren't the pretend battery's.
             if simulation { batteryReadFailing = false; readingLost = false; handBackOwed = false }
             if simulation && launchMode == .normal && helperMayBeListening {
                 link.handBack()
@@ -540,9 +539,9 @@ final class AppModel {
     var isEnforced: Bool {
         let chargerOffWorks = canUse(.discharge)
         if !requested.adapterEnabled && !chargerOffWorks { return false }
-        // The charger counts as off only once the helper (or the simulator) confirms it (architect r2
-        // MAJOR): a refusal, a write that failed or another user's control all leave
-        // it on, and "Discharging" must not show beside a charger that's still charging.
+        // The charger counts as off only once the helper (or the simulator) confirms it: a refusal, a write
+        // that failed or another user's control all leave it on, and "Discharging" must not show beside a
+        // charger that's still charging.
         if !requested.adapterEnabled && !chargerHeldOff { return false }
         // With the charger switched off nothing can charge, so a pause that can't be made isn't missed.
         // Plateau has no pause of its own (only the simulator holds its pretend battery at the limit): it
@@ -661,7 +660,7 @@ final class AppModel {
     /// The helper is asked again at the next tick, not at the next heartbeat.
     func askHelperSoon() { lastHelperCheck = .distantPast }
 
-    /// The reset owed to the helper since the battery reading went (code r7 MAJOR 2). Sent at once, then
+    /// The reset owed to the helper since the battery reading went. Sent at once, then
     /// every `HelperLink.retryInterval` until a reply confirms it, also while the link is in error (a reset
     /// only moves to the defaults and is always allowed). Its reply is taken in, so the link recovers while
     /// the battery is unreadable and the helper's last "charger off" stands until the reset is confirmed.
@@ -710,27 +709,27 @@ final class AppModel {
                 // A present fault: a solid warning (`warnings`), not a dashed notice.
                 notices = []
                 batteryReadFailing = true
-                // UX r4 M4: an old reading isn't shown as live for long. Past the grace it's dropped, so the
-                // chip, gauge and menu bar stop saying "Discharging" while the helper's watchdog (no
-                // heartbeats are sent without a reading) puts the charger back to normal.
-                // At least one and a half update intervals, so one failed read at a slow interval doesn't blank it (code r5 minor 4).
+                // An old reading isn't shown as live for long. Past the grace it's dropped, so the chip,
+                // gauge and menu bar stop saying "Discharging" while the helper's watchdog (no heartbeats
+                // are sent without a reading) puts the charger back to normal. At least one and a half
+                // update intervals, so one failed read at a slow interval doesn't blank it.
                 let grace = max(Self.staleReadingGrace, updateInterval * 1.5)
                 if let last = lastGoodRead, now.timeIntervalSince(last) >= grace || now < last { snapshot = nil }
                 if snapshot == nil && !readingLost {
-                    // UI r5 M1/M2: nothing Plateau asked for stands without a reading, so nothing is shown
+                    // Nothing Plateau asked for stands without a reading, so nothing is shown
                     // as running: not the last mode, not a charger held off.
                     readingLost = true
-                    updateSleepAssertion(false)   // nothing to charge towards without a reading (code r5 minor 8)
+                    updateSleepAssertion(false)   // nothing to charge towards without a reading
                     requested = .passthrough
                     chargerHeldOff = false
                     chargerReleasedSinceReading = false
                     // Hand the hardware back now, as on switching to the simulator, so "stopped" is true at
-                    // once rather than when the helper's watchdog acts (code r6 MAJOR 2).
-                    // Owed until a reply confirms it: sent now and every few seconds after (code r7 MAJOR 2).
+                    // once rather than when the helper's watchdog acts.
+                    // Owed until a reply confirms it: sent now and every few seconds after.
                     handBackOwed = true
                     lastHandBackTry = .distantPast
                     finishHandBack(now: now)
-                    // Nor does it come back with the reading, switching the charger off unasked (code r5 MAJOR 3).
+                    // Nor does it come back with the reading, switching the charger off unasked.
                     var stopped: [String] = []
                     if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
                     if controller.topUpActive { stopped.append("Top up"); controller.stopTopUp() }
@@ -742,7 +741,7 @@ final class AppModel {
                     }
                 }
                 // A limit changed for the Top up, calibration or pause just stopped is put back now, not when
-                // the battery next reads: it would charge to 100%, or not at all, meanwhile (code r6 MAJOR 2).
+                // the battery next reads: it would charge to 100%, or not at all, meanwhile.
                 if readingLost { finishHandBack(now: now) }
                 if readingLost && controller.macOSLimitLiftedFrom != nil { refreshHelper(force: false); manageMacOSLimitLift() }
                 return
@@ -785,7 +784,7 @@ final class AppModel {
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
         if !canUse(.heatProtection) && !heatHoldStands { inForce.heatProtectionEnabled = false }
-        // UX r4 M2: a saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
+        // A saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
         if !canUse(.discharge) { inForce.automaticDischarge = false }
         let charging = s.isCharging || s.amperageMA > 50
         // A pause's limit that macOS has taken doesn't explain a charge past it.
@@ -806,7 +805,7 @@ final class AppModel {
 
         if simulation {
             sim.apply(out)
-            // The simulator switches the charger at once: show it now, not one reading later (UX r3 R3-1).
+            // The simulator switches the charger at once: show it now, not one reading later.
             chargerHeldOff = sim.chargerHeldOff
             notices = previewProbe.map { explain(out, probe: $0, policy: .disabled, helper: .notInstalled,
                                                  macOSPauses: macOSPausesCharging(at: s.percent)) } ?? []
@@ -977,7 +976,7 @@ final class AppModel {
     }
 
     /// A helper reply can confirm (or end) the charger being off between readings: take it in at once, so
-    /// a discharge that has started isn't shown as "Not enforced" until the next reading (UX r3 R3-1).
+    /// a discharge that has started isn't shown as "Not enforced" until the next reading.
     private func absorbHeldOffAfterReply() {
         // Not over "unreadable": that reading's notice stands until a reading succeeds.
         guard !simulation, launchMode == .normal, snapshot != nil, !batteryReadFailing else { return }
@@ -1017,7 +1016,7 @@ final class AppModel {
             if limitHeldByMacOS {
                 n.append("Charging goes on to macOS's \(limitInForce)% Charge Limit: on this Mac only that limit stops charging.")
             } else if !nothingHoldsALimit {
-                // With macOS's limit off, the limit row says so and how to turn it on (UX audit #2).
+                // With macOS's limit off, the limit row says so and how to turn it on.
                 n.append("Nothing pauses charging at \(limitInForce)% on this Mac: only macOS's Charge Limit can, in System Settings → Battery.")
             }
         }
@@ -1076,7 +1075,7 @@ final class AppModel {
             if case .incompatible = link.connection { alreadyKnown = true } else { alreadyKnown = false }
             link.markIncompatible(v)
             // Its one reset goes at once, not at the next 30 s poll, so quitting soon after launch still
-            // releases a pause held for an older app (architect r2 minor 2). Once per mismatch.
+            // releases a pause held for an older app. Once per mismatch.
             if !alreadyKnown && !link.resetSentWhileIncompatible { refreshHelper(force: true) }
             return
         }
@@ -1236,7 +1235,7 @@ final class AppModel {
 
     /// The safety guide: the project's docs/SAFETY.md when Plateau runs from the folder it was built in
     /// (build/Plateau.app, the freshest copy), else the copy inside the app, so an installed Plateau can
-    /// open it too (UX r1 M12). Nil only if neither is there; the page then names the file.
+    /// open it too. Nil only if neither is there; the page then names the file.
     var safetyGuideURL: URL? {
         let project = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/SAFETY.md")
@@ -1271,7 +1270,7 @@ final class AppModel {
     }
 
     /// Why a discharge to `target` can't start now, whoever asks: the popover, the menu, a link, the
-    /// schedule or Charge Control. The one place this is decided (architect #9); callers only word it.
+    /// schedule or Charge Control. The one place this is decided; callers only word it.
     func dischargeRefusal(to target: Int) -> String? {
         if let why = dischargeUnavailable { return why.full }
         if let why = helperBusy { return why.full }
@@ -1297,7 +1296,7 @@ final class AppModel {
     }
 
     func stopDischarge() {
-        // UX r1 M2: an automatic discharge has no target to clear; stopping it switches the setting off.
+        // An automatic discharge has no target to clear; stopping it switches the setting off.
         if controller.manualDischargeTarget == nil && automaticDischargeRunning {
             settings.automaticDischarge = false
             lastActionMessage = "Automatic discharge is off now. Switch it on again in Charge Control."
@@ -1307,7 +1306,7 @@ final class AppModel {
     }
     /// Plateau is discharging because of the automatic-discharge setting (not a manual discharge).
     /// Only where a discharge can actually run: a saved switch with no helper isn't a running discharge,
-    /// and mustn't offer a solid "Stop discharge" (UX r3 R3-5).
+    /// and mustn't offer a solid "Stop discharge".
     var automaticDischargeRunning: Bool {
         settings.automaticDischarge && controller.manualDischargeTarget == nil && requested.mode == .discharging
             && dischargeUnavailable == nil
@@ -1400,7 +1399,7 @@ final class AppModel {
         let name = FeatureID.discharge
         if readingLost { return Self.readingLostReason }
         if !canUse(name) { return unavailableReason(name) }
-        // UX r4 M1: not alongside a calibration, which would carry on regardless.
+        // Not alongside a calibration, which would carry on regardless.
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
         if !effectivelyPluggedIn { return ("Plug in the charger to run from the battery while plugged in", "Plug in first") }
         return nil
@@ -1428,7 +1427,7 @@ final class AppModel {
     }
     var topUpBlocker: (full: String, short: String)? {
         if readingLost { return Self.readingLostReason }
-        // UX r1 M7: the reason follows the feature's state and says which check it waits for.
+        // The reason follows the feature's state and says which check it waits for.
         if !canUse(.topUp) { return unavailableReason(.topUp) }
         if controller.calibration != nil { return ("Calibration is running; stop it first", "Calibrating") }
         if !effectivelyPluggedIn { return ("Plug in the charger first", "Plug in first") }
@@ -1491,7 +1490,7 @@ final class AppModel {
 
     /// Runs a quick action, unless it's one that can't run now.
     func run(_ action: QuickAction) {
-        // A menu opened a moment ago can offer what's no longer possible: say why instead of nothing (UI r5 M2).
+        // A menu opened a moment ago can offer what's no longer possible: say why instead of nothing.
         guard let item = quickItems.first(where: { $0.action == action }) else { say("That isn't possible right now."); return }
         if let why = item.disabledReason { say(why); return }
         switch action {
@@ -1526,7 +1525,7 @@ final class AppModel {
     /// `offMode`: the mode "off" sets (Automatic but for the low-battery rule's put-back).
     func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, byRule: Bool = false, offMode: EnergyMode = .automatic,
                          completion: ((String?) -> Void)? = nil) {
-        // Without a reading the power source in use isn't known (UI r5 M2).
+        // Without a reading the power source in use isn't known.
         if source == nil && !simulation && snapshot == nil {
             say("Low Power Mode wasn't changed: Plateau can't read the battery, so it doesn't know which power source is in use.")
             completion?("the battery can't be read")
@@ -1593,8 +1592,8 @@ final class AppModel {
             changed = true
             switch disposition {
             case .run(let occ):
-                // An outcome the helper decides later replaces the first one in the log (UX r2 R2-1:
-                // "Done" was written before the helper answered). A reply can come before the entry exists.
+                // An outcome the helper decides later replaces the first one in the log ("Done" was written
+                // before the helper answered). A reply can come before the entry exists.
                 var settled: String?
                 var entryID: UUID?
                 let outcome = perform(updated.action) { [weak self] final in
@@ -1672,7 +1671,7 @@ final class AppModel {
             if let why = startDischarge(to: v) { return "Skipped: \(why.lowercasedFirst)." }
             needs = .discharge
         case .lowPowerMode(let on):
-            // Through the helper: logged when it answers, not before (UX r2 R2-1).
+            // Through the helper: logged when it answers, not before.
             if !simulation && canSwitchLowPowerMode {
                 setLowPowerMode(on) { why in settle?(why.map { "Failed: Low Power Mode wasn't changed: \($0)" } ?? "Done") }
                 return Self.sentToHelperOutcome
@@ -1748,7 +1747,7 @@ final class AppModel {
     /// puts things back to normal (stop with no calibration running, resume, keep awake off), or keeps the Mac
     /// awake for a set time.
     /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
-    /// will really be set (UX r3 R3-4, UI r4 m11). `byMacOS`: macOS's Charge Limit takes it.
+    /// will really be set. `byMacOS`: macOS's Charge Limit takes it.
     /// `calibrating`: a calibration is running, which `stop` would end.
     static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, step: Int = 1, byMacOS: Bool = false,
                                 calibrating: Bool = false) -> String? {
@@ -1839,7 +1838,7 @@ final class AppModel {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
-        // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
+        // A limit that can't be changed here is said at once, not after asking.
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
         if parts[0] == "pause" {
             if controller.pausedAt != nil { return }
@@ -1852,7 +1851,7 @@ final class AppModel {
         }
         switch parts[0] {
         case "limit":
-            // UX r1 M13: asked, then nothing changed, with no word. Say why instead.
+            // Asked, then nothing changed, with no word. Say why instead.
             if let why = limitChangeBlocked { say(why) } else if let v = value { setLimit(v) }
         // The same checks as the buttons: a link can't start what the button wouldn't.
         case "discharge":
@@ -1875,7 +1874,7 @@ final class AppModel {
         }
     }
 
-    /// A link as echoed in a message: at most 60 characters, so a long one can't fill the window (UI r5 minor 1).
+    /// A link as echoed in a message: at most 60 characters, so a long one can't fill the window.
     nonisolated static func shortLink(_ url: URL, limit: Int = 60) -> String {
         let text = url.absoluteString
         return text.count <= limit ? text : String(text.prefix(limit - 1)) + "\u{2026}"
@@ -2072,7 +2071,7 @@ private struct MainActorCallback: @unchecked Sendable {
 
 extension String {
     /// The string with its first letter in lower case, to follow a colon mid-sentence.
-    /// Names keep their capital ("Plateau can't…", UI r6 minor 11).
+    /// Names keep their capital ("Plateau can't…").
     var lowercasedFirst: String {
         ["Plateau", "macOS"].contains { hasPrefix($0) } ? self : prefix(1).lowercased() + dropFirst()
     }

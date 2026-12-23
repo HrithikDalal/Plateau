@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Settings, split into pages by what they're for (designer #14): each sidebar page holds one kind of
+// Settings, split into pages by what they're for: each sidebar page holds one kind of
 // setting, instead of one long scroll mixing preferences, a layout editor, the simulator and links.
 
 /// Plateau's general preferences; ⌘, opens it.
@@ -17,7 +17,7 @@ struct SettingsPage: View {
             : "Shows the current state for the power source in use. Plateau can change it once \(energyCheck) has passed on this Mac."
     }
 
-    // The helper first: without it no check runs (UX audit #10: no "policy" or "supervised check").
+    // The helper first: without it no check runs (no "policy" or "supervised check").
     private var lowPowerDetail: String {
         if model.simulation { return "Switches the pretend battery's Low Power Mode. Acts only when you plug in, unplug or reach the low level, so a change made by hand stays until then." }
         if model.helper != .connected { return "Switching needs Plateau's helper, then \(energyCheck) on this Mac. Your rules are kept until then." }
@@ -151,7 +151,7 @@ struct SettingsPage: View {
                     }
                     Hairline()
                     SettingRow(title: "Battery cooler than", detail: "At this temperature it goes back to Automatic, and returns to High Power 2 °C below it.") {
-                        // The standard value-plus-stepper pair (designer r2 minor 11).
+                        // The standard value-plus-stepper pair.
                         Text("\(model.energyModeRules.maxBatteryTemperatureC) °C").font(TypeScale.smallValue).monospacedDigit()
                         Stepper("Battery temperature threshold", value: $model.energyModeRules.maxBatteryTemperatureC,
                                 in: EnergyModeRules.temperatureRange).labelsHidden()
@@ -290,7 +290,7 @@ struct SimulatorPage: View {
     }
 }
 
-/// Links the Shortcuts app can open, each with what it does and a Copy button (UX audit #13).
+/// Links the Shortcuts app can open, each with what it does and a Copy button.
 struct ShortcutsPage: View {
     @Environment(AppModel.self) private var model
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
@@ -340,7 +340,7 @@ struct ShortcutsPage: View {
 }
 
 /// One popover section in Settings: shown or hidden, and dragged by its handle to a new place, or moved
-/// with its up and down buttons (the keyboard's way, UX r1 M8), its right-click menu, or VoiceOver's actions.
+/// with its up and down buttons (the keyboard's way), its right-click menu, or VoiceOver's actions.
 private struct PopoverSectionRow: View {
     @Environment(AppModel.self) private var model
     let entry: PopoverLayout.Entry
@@ -388,7 +388,7 @@ private struct PopoverSectionRow: View {
     private var isLast: Bool { index == model.popoverLayout.entries.count - 1 }
 
     private func moveButton(up: Bool) -> some View {
-        // Arrows in the one button style, not bare chevrons, which read as disclosure (designer r3 minor 4).
+        // Arrows in the one button style, not bare chevrons, which read as disclosure.
         Button { model.popoverLayout.move(entry.section, by: up ? -1 : 1) } label: {
             Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 11, weight: .semibold))
         }

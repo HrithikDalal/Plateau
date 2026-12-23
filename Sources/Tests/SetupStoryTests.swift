@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// UX audit 2026-12-22 #1 and #6: on this Mac (no pause key, the charger switch, macOS's own Charge
+/// On this Mac (no pause key, the charger switch, macOS's own Charge
 /// Limit) nothing a setup check can switch on is called impossible. Each feature names the check that
 /// switches it on, and each check's "Turns on" list is what a pass of it really switches on.
 @Suite("Setup story: what each feature waits for")
@@ -245,7 +245,7 @@ final class SetupStoryAppTests {
         #expect(!silent.macOSLimitOff)
     }
 
-    /// UX audit #4: "Needs helper" leads to the Helper section and its Install button; a feature waiting
+    /// "Needs helper" leads to the Helper section and its Install button; a feature waiting
     /// for a check leads to that check's row.
     @Test func aBadgeLeadsToWhatItWaitsFor() {
         let noHelper = start(installed: false, policy: .disabled, setup: nil)
@@ -259,7 +259,7 @@ final class SetupStoryAppTests {
         #expect(off.hardwareTarget(for: FeatureID.chargeLimit.rawValue) == .setup(.macOSChargeLimit), "where Battery Settings… is")
     }
 
-    /// UX audit #4: with the helper running and nothing about charging on yet, the Monitoring only banner
+    /// With the helper running and nothing about charging on yet, the Monitoring only banner
     /// says which charging checks wait and why, never that nothing has passed while Energy Mode has.
     @Test func theBannerSaysWhichChargingChecksWait() {
         let energyOnly = start(policy: WritePolicy(powerMode: true), setup: SetupStatus(features: [
@@ -312,7 +312,7 @@ final class SetupStoryAppTests {
     }
 }
 
-/// UX audit #6: each setup row says what a pass of its check switches on, in the names the rest of the
+/// Each setup row says what a pass of its check switches on, in the names the rest of the
 /// app uses, and the limit's row says what to do when macOS's Charge Limit is off (#2).
 @Suite("Setup story: setup rows")
 struct SetupRowStoryTests {

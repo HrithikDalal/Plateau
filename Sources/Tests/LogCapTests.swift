@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Security audit L2: the root log (launchd's stderr file) can't grow without bound.
+/// The root log (launchd's stderr file) can't grow without bound.
 @Suite("Helper log size cap")
 struct LogCapTests {
     func tempFile() -> (String, Int32) {

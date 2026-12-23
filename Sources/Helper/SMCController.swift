@@ -129,13 +129,13 @@ enum PolicyLoader {
                 return (.disabled, "Policy folder isn't root-owned, or others can write to it: ignored, writes disabled.")
             }
             // The file alone decides what may be written: its switches, this Mac's stamp and the
-            // version of the check that passed (security audit L1). A check's record is for showing.
+            // version of the check that passed. A check's record is for showing.
             return WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
         }
     }
 }
 
-/// What the rollback record lists as changed (architect 13: no bare strings in root code). The raw values
+/// What the rollback record lists as changed (no bare strings in root code). The raw values
 /// are the record's spelling on disk, frozen by `RollbackRecordGoldenTests`: never rename one.
 enum Mechanism: String, CaseIterable, Sendable, CustomStringConvertible {
     case adapter
@@ -248,7 +248,7 @@ struct HelperStateStore {
     /// Where builds from before the `locks` folder lock the record: beside it. Such a build may still
     /// change the record (the helper still installed while this build's commands run by hand, or an older
     /// copy run by hand beside this build's daemon), so `update` takes this lock too when the file is
-    /// there. Never created here (security audit H1).
+    /// there. Never created here.
     var oldLockPath: String { path + ".lock" }
     /// Where an unreadable record is kept for inspection before it is replaced.
     var corruptCopyPath: String { path + ".corrupt" }
@@ -371,7 +371,7 @@ struct HelperStateStore {
 
 /// Lock files live in `locks/`, a folder only its owner (root, in production) can enter: anyone who can
 /// open a lock file can hold it (flock works on a read-only descriptor), and could then stop the daemon
-/// starting or freeze the rollback record (security audit H1). The old names beside the record
+/// starting or freeze the rollback record. The old names beside the record
 /// (`helper-state.json.lock`, `helper-running.lock`) are never created here, and nothing that keeps
 /// the daemon from starting or the record from clearing waits on them: a descriptor someone already
 /// holds on one of them still works, so new names are what count. They are only looked at, when there,
@@ -427,7 +427,7 @@ enum ServiceLock {
     /// that helper running counts as busy too. When the old file is there and free, it is held as well
     /// (`oldFD`), so that helper can't start in the middle. The old file is never created, and a link there
     /// is never followed. The daemon never looks at the old name: anyone can hold a descriptor on that
-    /// world-readable file (security audit H1), and launchd and the installer already keep a second
+    /// world-readable file, and launchd and the installer already keep a second
     /// daemon from running.
     static func attemptBesideOlderHelper(path: String = ServiceLock.path,
                                          oldPath: String = ServiceLock.oldPath) -> (Attempt, oldFD: Int32?) {

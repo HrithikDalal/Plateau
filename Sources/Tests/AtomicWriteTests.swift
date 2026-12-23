@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architecture audit 11: one atomic write for every root-owned file the helper keeps (the policy, the
+/// One atomic write for every root-owned file the helper keeps (the policy, the
 /// check records, the rollback record), instead of two that differed.
 @Suite("Atomic file writes")
 struct AtomicWriteTests {

@@ -15,7 +15,7 @@ struct ReviewRound1AppTests {
         return (mac, model)
     }
 
-    /// UX audit #1: Top up works through macOS's limit, so it waits for that check, and says so.
+    /// Top up works through macOS's limit, so it waits for that check, and says so.
     @Test func topUpSaysWhichCheckItWaitsFor() {
         let (_, model) = start(policy: WritePolicy(adapterControl: true))
         #expect(model.feature(.topUp)?.state == .writeDisabled)

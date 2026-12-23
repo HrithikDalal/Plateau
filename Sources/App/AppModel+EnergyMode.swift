@@ -15,15 +15,15 @@ extension AppModel {
     /// A change not confirmed by the helper is sent again at most this often.
     static let energyModeRetryInterval: TimeInterval = 30
     /// Tries before giving up until the situation changes (a pmset that always fails mustn't run as
-    /// root every 30 s for good: architect r2 minor 3, engineer r2 minor 4).
+    /// root every 30 s for good).
     static let energyModeMaxTries = 5
     /// After giving up, putting back a High that Plateau set is still tried this often: a High left on
-    /// with the battery warm, or with the rules off, mustn't stay for the session (architect r3 minor 2).
+    /// with the battery warm, or with the rules off, mustn't stay for the session.
     static let energyModePutBackSlowRetry: TimeInterval = 300
 
     /// One reading's worth of the rules. The first reading after they can act only records.
     ///
-    /// Architect r1 M2: the rules fire on transitions, but the heat half must not be missed. So:
+    /// The rules fire on transitions, but the heat half must not be missed. So:
     /// - while the helper can't be asked (link error, policy off), the engine is held, not reset, so a
     ///   transition during an outage is acted on when it's back;
     /// - a change is kept until the helper confirms it, and sent again every `energyModeRetryInterval`;
@@ -186,7 +186,7 @@ extension AppModel {
     /// so that High isn't Plateau's to put back any more.
     func energyModeChanged(_ source: PowerSourceScope, toHigh: Bool = false) {
         energyModeChangedAt = currentDate()
-        lastEnergyModeRead = .distantPast   // read again at the next tick, so the change shows (UI r4 M3)
+        lastEnergyModeRead = .distantPast   // read again at the next tick, so the change shows
         if source == .charger && !toHigh { energyModeSetHigh = false }
     }
 
@@ -231,17 +231,17 @@ extension AppModel {
     /// otherwise only Low Power Mode is known (from macOS's own flag), and the rest is "–".
     var energyModeShown: (value: String, detail: String?) {
         // The source macOS itself says it's on: while Plateau holds the charger off this Mac reports it
-        // unplugged and uses its battery settings, as "Low Power Mode now" does (UI r4 m8).
+        // unplugged and uses its battery settings, as "Low Power Mode now" does.
         let scope: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let low = snapshot?.lowPowerMode ?? false
         if simulation { return (low ? EnergyMode.low.title : EnergyMode.automatic.title, "simulated") }
         guard let mode = energyModeReading?.mode(for: scope) else {
-            // Read and not reported (pmset failed, or printed no powermode line) isn't "not read yet" (UI r4 m7).
+            // Read and not reported (pmset failed, or printed no powermode line) isn't "not read yet".
             let read = lastEnergyModeRead != .distantPast && !energyModeReadInFlight
             return low ? (EnergyMode.low.title, nil) : ("–", read ? "macOS doesn't report it" : "not read yet")
         }
         // macOS's own Low Power flag is live; a reading can be up to a minute old. Where they disagree the
-        // flag wins (UI r4 M3): on means Low Power; off rules Low Power out until the next reading.
+        // flag wins: on means Low Power; off rules Low Power out until the next reading.
         if low && mode != .low { return (EnergyMode.low.title, scope == .charger ? "on the charger" : "on battery") }
         if !low && mode == .low { return ("–", "updating") }
         let bySource = scope == .charger ? "on the charger" : "on battery"

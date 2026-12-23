@@ -21,7 +21,7 @@ private func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil, storage: AppMo
     return model
 }
 
-/// B1: nothing started in the simulator reaches the real Mac.
+/// Nothing started in the simulator reaches the real Mac.
 @Suite("Simulator and real Mac stay apart")
 @MainActor
 struct SimulatorSeparationTests {
@@ -117,7 +117,7 @@ struct SimulatorSeparationTests {
     }
 }
 
-/// B3: "no limit" and 100% are treated alike when deciding whether the lift is still in place.
+/// "No limit" and 100% are treated alike when deciding whether the lift is still in place.
 @Suite("macOS's limit: 100% and no limit")
 @MainActor
 struct ChargesToFullTests {
@@ -142,7 +142,7 @@ struct ChargesToFullTests {
     }
 }
 
-/// B5: what has to survive a relaunch, through a real save and load.
+/// What has to survive a relaunch, through a real save and load.
 @Suite("Relaunch: saved and loaded")
 @MainActor
 struct RelaunchTests {
@@ -232,7 +232,7 @@ struct RelaunchTests {
         withExtendedLifetime(first) {}
     }
 
-    /// B4, app side: one field that doesn't decode doesn't lose the lifted-limit record.
+    /// One field that doesn't decode doesn't lose the lifted-limit record.
     @Test func aDamagedControllerFieldKeepsTheLiftRecord() throws {
         let json = #"{"controller":{"macOSLimitLiftedFrom":85,"heat":"not an object","futureField":[1,2,3]},"simulation":false}"#
         (storage.defaults as! MemoryStateStore).values["plateau.state"] = Data(json.utf8)

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect 1 (2026-12-23): the pause key (charge inhibit: CHTE, CH0B+CH0C) and CH0I went, with every
+/// The pause key (charge inhibit: CHTE, CH0B+CH0C) and CH0I went, with every
 /// feature that needed them (Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay
 /// awake until the limit). Files written by a Plateau from before still load: the removed keys are
 /// ignored and everything else keeps its meaning. The fixtures below are in the format the code wrote

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Security audit L5: any app or web page can open a `plateau://` link. One that keeps the Mac awake with
+/// Any app or web page can open a `plateau://` link. One that keeps the Mac awake with
 /// no end time, or ends a calibration that is running, asks first, and Return never allows a link.
 @Suite("Links that keep the Mac awake or end a calibration ask first")
 @MainActor

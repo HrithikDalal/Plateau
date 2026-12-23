@@ -209,7 +209,7 @@ struct HelperSafetyTests {
 }
 
 
-/// Kiln review (nit): the allowlist lives in the SMC layer itself, not only in its callers.
+/// The allowlist lives in the SMC layer itself, not only in its callers.
 @Suite("SMC write allowlist")
 struct SMCWriteAllowlistTests {
     @Test func onlyTheChargeKeysAreWritable() throws {

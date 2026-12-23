@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect r1 M2 and engineer r1 minor 1: High Power that Plateau set is always put back when the rules
+/// High Power that Plateau set is always put back when the rules
 /// no longer want it, through link blips, failed pmset runs, a relaunch, and the rules being switched off.
 @Suite("High Power rules: Plateau's High is always put back")
 @MainActor
@@ -89,7 +89,7 @@ struct EnergyModeRecoveryTests {
         #expect(mac.energyMode[.charger] == .automatic && !second.energyModeSetHigh)
     }
 
-    /// Engineer r1 minor 1: plugging in while the link is in error is acted on once it's back (the
+    /// Plugging in while the link is in error is acted on once it's back (the
     /// engine is held through the outage, not reset, so the plug-in is still a transition).
     @Test func aPlugInDuringALinkBlipIsActedOnAfter() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
@@ -125,7 +125,7 @@ struct EnergyModeRecoveryTests {
         #expect(mac.energyModeCalls.isEmpty, "the first reading only records; High set by hand stays")
     }
 
-    /// Architect r2 minor 3 / engineer r2 minor 4: a pmset that always fails isn't run for good.
+    /// A pmset that always fails isn't run for good.
     @Test func aChangeThatAlwaysFailsIsGivenUpAfterFiveTries() async {
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
         let model = start(mac)
@@ -137,7 +137,7 @@ struct EnergyModeRecoveryTests {
         #expect(model.lastActionMessage?.contains("tries again every 5 minutes") == true, "said once it slows down")
         for _ in 0..<54 { mac.run(30, model: model); await drainMain() }   // 30 minutes in all
         let tries = mac.energyModeCalls.count - before
-        // Five quick tries, then putting High back is tried every 5 minutes (architect r3 minor 2).
+        // Five quick tries, then putting High back is tried every 5 minutes.
         #expect(tries > AppModel.energyModeMaxTries && tries <= AppModel.energyModeMaxTries + 6, "\(tries) pmset runs in 30 minutes")
         // A new situation tries again.
         mac.energyModeExitStatus = 0

@@ -480,7 +480,7 @@ struct ModeBanner: View {
     /// A link under the message, such as "See why in Hardware & Safety".
     var link: (title: String, action: () -> Void)? = nil
     /// Plain words in the link's place, where the link would lead to the page already shown: the banner
-    /// keeps one height on every page, so pages don't jump under it (designer r3 minor 2).
+    /// keeps one height on every page, so pages don't jump under it.
     var note: String? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -493,7 +493,7 @@ struct ModeBanner: View {
                     Button(link.title, action: link.action)
                         .buttonStyle(.link)
                         .font(TypeScale.caption)
-                        .underline()   // UX r1 M10: reads as a link, like the footer's
+                        .underline()   // reads as a link, like the footer's
                         .foregroundStyle(Theme.ink(color))
                         .padding(.top, 2)
                 } else if let note {
@@ -559,7 +559,7 @@ struct FeatureBadge: View {
                 if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
             } label: {
                 // The pill is about 18 pt tall; the click area reaches 4 pt above and below it without
-                // moving anything around it (UX audit #16: small hit targets).
+                // moving anything around it (small hit targets).
                 Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state), links: true)
                     .padding(.vertical, 4).contentShape(Rectangle())
             }
@@ -684,8 +684,8 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Theme.ink(tint)))
                 if let shown = disabled ? disabledCaption : caption {
-                    // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
-                    // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
+                    // A tile that opens its explanation says so with a chevron, tied to the last
+                    // word by a no-break space so it never wraps onto a line of its own.
                     (disabled && explains ? Text("\(Text(shown))\u{00A0}\(Image(systemName: "chevron.forward"))") : Text(shown))
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
@@ -711,7 +711,7 @@ struct ActionTile: View {
         .help(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Click for Hardware & Safety." : "") : title)
         .accessibilityLabel(disabled && explains ? "\(title), unavailable" : (caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title))
         .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Opens Hardware & Safety to show why." : "") : "")
-        // The short reason as the value too, so it's heard with hints off (UX r1 M9).
+        // The short reason as the value too, so it's heard with hints off.
         .accessibilityValue(disabled ? (disabledCaption ?? "") : "")
     }
 }
@@ -766,7 +766,7 @@ struct InfoButton: View {
     var body: some View {
         Button { _shown.wrappedValue.toggle() } label: {
             // The glyph is about 13 pt; the click area reaches 4 pt past it on every side without
-            // moving anything around it (UX audit #16: small hit targets).
+            // moving anything around it (small hit targets).
             Image(systemName: "info.circle").font(TypeScale.footnote)
                 .padding(4).contentShape(Rectangle())
         }
@@ -890,7 +890,7 @@ struct SettingRow<Control: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.s) {
                     // The title and the explanation are heard as one; the badge stays its own element
-                    // after them, so VoiceOver can still press it (UX audit #16).
+                    // after them, so VoiceOver can still press it.
                     Text(title).font(TypeScale.heading)
                         .accessibilityLabel(detail.isEmpty ? title : "\(title). \(detail)")
                     FeatureBadge(status: feature)

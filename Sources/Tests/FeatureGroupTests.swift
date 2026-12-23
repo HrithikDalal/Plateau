@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// Hardware & Safety's grouping (designer #13): each state's meaning and any line every row shares are
-/// said once, above the group. UX audit #5: what's waiting for setup is one group, and key lines live
+/// Hardware & Safety's grouping: each state's meaning and any line every row shares are
+/// said once, above the group. What's waiting for setup is one group, and key lines live
 /// under Technical details, not on the rows.
 @Suite("Hardware & Safety groups")
 struct FeatureGroupTests {

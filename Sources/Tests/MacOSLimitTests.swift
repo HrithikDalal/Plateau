@@ -187,7 +187,7 @@ struct MacOSLimitControllerTests {
         #expect(ctl.restoreMacOSLimit(force: true) == .restored)
     }
 
-    /// B2: a request that fails before writing, or whose own write is undone, never touches an
+    /// A request that fails before writing, or whose own write is undone, never touches an
     /// earlier lift or a limit chosen in System Settings since.
     @Test func aFailedRequestNeverRestoresAnOlderOriginal() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -238,7 +238,7 @@ struct MacOSLimitControllerTests {
         #expect(prefs.writes.count == writes && prefs.values.limit == 90)
     }
 
-    /// Kiln review (minor 6): with no record of what Plateau wrote (undone with "Undo Plateau's change"
+    /// With no record of what Plateau wrote (undone with "Undo Plateau's change"
     /// or `--reset` mid-Top up), there is nothing of Plateau's to put back: a limit switched off in
     /// System Settings since then stays off.
     @Test func thePutBackWithNothingOnRecordWritesNothing() throws {
@@ -712,7 +712,7 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.values == MCLValues(featureState: 0, limit: 80) && !ctl.hasOutstandingChanges)
     }
 
-    /// Review Focus 3: an unplug ends the check restore-first, as the unplug note the setup record
+    /// An unplug ends the check restore-first, as the unplug note the setup record
     /// turns into "plug in the charger".
     @Test func noLimitUnpluggedMidwayRestoresFirst() {
         let (prefs, bat) = noLimitRig()
@@ -731,7 +731,7 @@ struct MacOSLimitVerificationTests {
 
     // MARK: A check's restore is followed to the end (call 3)
 
-    /// Review Focus 4: the helper killed mid-check leaves the raised limit and the marker; start-up
+    /// The helper killed mid-check leaves the raised limit and the marker; start-up
     /// puts back what the check found.
     @Test func startUpRestoresAnInterruptedCheck() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
@@ -953,7 +953,7 @@ struct MacOSLimitVerificationTests {
         #expect(bat.clock - (restoredAt ?? 0) <= 4, "one poll, not the ten-minute cap")
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
         #expect(lines.contains { $0.hasPrefix("Stopped while waiting: the preferences hold 80% again") })
-        // Final review C1: a marker left here re-wrote 80% at every later start, over any limit set since.
+        // A marker left here re-wrote 80% at every later start, over any limit set since.
         #expect(ctl.checkRestore == nil)
     }
 
@@ -963,7 +963,7 @@ struct MacOSLimitVerificationTests {
         let (r, _, ctl) = run(prefs, battery: bat, onWait: { b in if prefs.writes.count >= 2 { b.plugged = false } })
         #expect(r.outcome == .restoreUnconfirmed("the charger was unplugged; macOS still reported 90%") && r.exitCode == 5)
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
-        // Final review I5: as a setup check this is "plug in the charger", tried again later, never a
+        // As a setup check this is "plug in the charger", tried again later, never a
         // failure (on battery macOS reports no limit, so following it would end as "late").
         #expect(SetupCheckOutcome(r) == SetupCheckOutcome.unplugged)
     }
@@ -1756,7 +1756,7 @@ struct MacOSLimitOnBatteryTests {
     }
 }
 
-/// UX r2 R2-1: a scheduled change of macOS's limit is logged with the helper's answer, not "Done" first.
+/// A scheduled change of macOS's limit is logged with the helper's answer, not "Done" first.
 @Suite("Schedule log: macOS's limit is logged with the helper's answer")
 @MainActor
 struct ScheduleMacOSLimitOutcomeTests {

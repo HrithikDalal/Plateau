@@ -187,7 +187,7 @@ final class HelperSetupTests {
     }
 
     /// uninstall-helper.sh exit 1 after --reset: the charger wasn't confirmed back. Its last
-    /// line is only "how to start the service again", so the cause gets its own words (review).
+    /// line is only "how to start the service again", so the cause gets its own words.
     @Test func refusedRemovalForTheChargerSaysSo() {
         let runner = FakeAdminRunner()
         let (mac, model) = start(runner)
@@ -201,7 +201,7 @@ final class HelperSetupTests {
         #expect(result?.offers == [.start])
     }
 
-    /// A Remove that worked isn't "lost contact" a minute later (review).
+    /// A Remove that worked isn't "lost contact" a minute later.
     @Test func removedHelperIsNotLostContact() {
         let runner = FakeAdminRunner()
         let (mac, model) = start(runner)
@@ -214,7 +214,7 @@ final class HelperSetupTests {
     }
 
     /// While the password dialog is open or the script runs, nothing new may start that the helper's
-    /// restart would end halfway (review).
+    /// restart would end halfway.
     @Test func noTaskStartsWhileAHelperActionRuns() {
         let runner = FakeAdminRunner()
         let (_, model) = start(runner)
@@ -228,7 +228,7 @@ final class HelperSetupTests {
         #expect(model.dischargeBlocker?.short != "Helper busy")
     }
 
-    /// Starting the helper only gives control back, so a running task doesn't block it (review).
+    /// Starting the helper only gives control back, so a running task doesn't block it.
     @Test func startIsNotBlockedByATask() {
         let runner = FakeAdminRunner()
         let (mac, model) = start(runner)

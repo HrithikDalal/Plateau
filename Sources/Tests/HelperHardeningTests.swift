@@ -331,7 +331,7 @@ struct HelperSocketHardeningTests {
         #expect(r.ok, "slots come back once the idle callers time out")
     }
 
-    /// Security audit L3: a reply bigger than the socket's buffer, to a caller that never reads it,
+    /// A reply bigger than the socket's buffer, to a caller that never reads it,
     /// gives up after the reply's overall deadline, not only after each write's own timeout.
     @Test func aReplyNobodyReadsGivesUpByItsDeadline() throws {
         var pair: [Int32] = [0, 0]

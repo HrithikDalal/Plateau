@@ -222,7 +222,7 @@ struct HelperBaselineNotificationTests {
 @Suite("Notification switches for events that can't happen")
 @MainActor
 struct NotificationAvailabilityTests {
-    /// UX #10: a switch for an event that can't happen here says so (its setting is kept).
+    /// A switch for an event that can't happen here says so (its setting is kept).
     @Test func eventsThatCantHappenHereSaySo() {
         let mac = FakeMac(policy: WritePolicy())
         let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
