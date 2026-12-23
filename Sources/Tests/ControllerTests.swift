@@ -293,6 +293,31 @@ struct HeatTests {
         #expect(!c.step(snap(25, temp: 37, amps: 3000), settings: s, now: t0 + 60, heatByCharger: true).adapterEnabled)
     }
 
+    /// A battery that stays warm under a heavy load: 1.5% a minute out of it while the charger is off (about
+    /// 90 W from this Mac's battery), 0.5% a minute into it while the charger is on. The charge is read every
+    /// 5 s (the default), every 20 s (the slowest setting) and once a minute (how often the battery gauge
+    /// refreshes it, SAFETY §1). However it's read, no reading is 20% or below.
+    @Test func withoutAPauseSwitchAHeavyLoadNeverTakesTheBatteryTo20() {
+        var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        for every in [5.0, 20, 60] {
+            let c = Harness()
+            var pct = 60.0, chargerOn = true, lowest = 100, seconds = 0.0
+            while seconds < 8 * 3600 {
+                let held = !chargerOn
+                let charging = chargerOn && pct < 80
+                let reading = BatterySnapshot(timestamp: t0, percent: Int(pct), isPluggedIn: !held, isCharging: charging,
+                                              fullyCharged: false, amperageMA: held ? -7000 : (charging ? 2000 : 0),
+                                              temperatureC: 38)
+                lowest = min(lowest, reading.percent)
+                chargerOn = c.step(reading, settings: s, now: t0 + seconds, chargerHeldOff: held, heatByCharger: true).adapterEnabled
+                pct += (chargerOn ? (pct < 80 ? 0.5 : 0) : -1.5) * every / 60
+                seconds += every
+            }
+            #expect(lowest > ChargeController.heatChargerFloor, "read every \(Int(every)) s: lowest reading \(lowest)%")
+        }
+    }
+
     @Test func extendsPauseWhileStillHot() {
         let h = HeatHarness()
         #expect(h.shouldPause(temperature: 40, threshold: 35, enabled: true, now: t0))
