@@ -213,7 +213,7 @@ struct PauseTroubleTests {
         m.run(after)
         m.prefs.values = MCLValues(featureState: 1, limit: 80); m.prefs.notifyChanged(); m.run(65)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage?.contains("was changed to 80%") == true)
+        #expect(m.model.lastActionMessage == "macOS's Charge Limit was set back to 80% outside Plateau, so Plateau left it there.")
     }
 
     /// Charge to Full Now chosen while the helper is away: the battery shows the pause is over.

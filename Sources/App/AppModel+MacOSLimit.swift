@@ -307,7 +307,8 @@ extension AppModel {
     private var limitPrefsHeard: Bool { link.macOSLimitPrefsCount > limitWork.prefsNeededPast }
 
     static func changedWhileLiftedMessage(_ now: Int?, back: Int) -> String {
-        "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it changed, so Plateau left it there instead of putting \(back)% back."
+        if now == back { return "macOS's Charge Limit was set back to \(back)% outside Plateau, so Plateau left it there." }
+        return "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it changed, so Plateau left it there instead of putting \(back)% back."
     }
 
     /// What's under way with macOS's limit. Not saved: the record that must survive is the controller's.
