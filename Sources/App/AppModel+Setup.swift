@@ -63,6 +63,16 @@ extension AppModel {
         for note in SetupNotices.news(from: old, to: new) { notifier.post(note) }
     }
 
+    /// macOS's limit check changes that limit while it runs. Once it has run, read the limit again
+    /// before a Top up or calibration lifts it, so the limit put back afterwards is the person's.
+    private func noteMacOSLimitCheck(from old: SetupStatus?, to new: SetupStatus) {
+        let f = SetupFeature.macOSChargeLimit
+        let running = new.running?.feature == f
+        guard running || old?.running?.feature == f || (old != nil && old?.state(f) != new.state(f)) else { return }
+        macOSLimitCheckSeen = currentDate()
+        if !running { lastSystemLimitRead = .distantPast }
+    }
+
     private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {
         helperSend(request) { [weak self] result in
             guard let self, case .success(let reply) = result else { return }
@@ -71,6 +81,7 @@ extension AppModel {
                 if let new = reply.setup {
                     self.postSetupNews(from: self.setup, to: new)
                     resultsChanged = self.setup.map { $0.features != new.features } ?? false
+                    self.noteMacOSLimitCheck(from: self.setup, to: new)
                 }
                 self.setup = reply.setup
             }

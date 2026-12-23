@@ -395,6 +395,9 @@ final class AppModel {
     var lastSystemLimitRead = Date.distantPast
     /// When a put-back after Top up or calibration asked for a fresh reading of macOS's limit.
     private var putBackReadAfter: Date?
+    /// When the app last saw macOS's limit check running or ending. A reading of macOS's limit from
+    /// before then can show the check's own limit, not the person's: a lift waits for a later one.
+    var macOSLimitCheckSeen: Date?
     private var systemLimitReadInFlight = false
     private var lastPersist = Date()
     /// When the battery was last read; a reading older than `staleReadingGrace` isn't shown.
@@ -1206,6 +1209,7 @@ final class AppModel {
         guard canSetMacOSLimit, pendingMacOSLimit == nil, currentDate() >= liftRetryAfter else { return }
         let needed = controller.topUpActive || controller.calibration != nil
         if needed, controller.macOSLimitLiftedFrom == nil {
+            if let seen = macOSLimitCheckSeen, macOSLimitTracker.lastGood < seen { return }
             let back = limitInForce
             guard back < 100 else { return }                  // nothing to lift
             controller.macOSLimitLiftedFrom = back

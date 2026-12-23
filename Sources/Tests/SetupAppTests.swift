@@ -9,26 +9,31 @@ extension FakeMac {
 /// The app on the helper's real setup code: a `SetupRig` stamped as this Mac (runner, store and service
 /// in a temp folder) answers the app's requests, the battery reads plugged in at `percent`, and
 /// notifications are caught. `setUp` adds records or changes checks before the runner is made.
+/// `macOSLimit`: macOS's limit preferences, which the helper writes and the app reads (unless
+/// `limitReadFails`).
 @MainActor
 final class SetupAppRig {
     let rig = SetupRig(consent: SetupFeature.allCases, identity: .current)
     let notes = FakeNotificationPort()
     var percent = 80
+    let macOSLimit: FakeMacOSLimit?
+    var limitReadFails = false
     private(set) var requests: [HelperRequest] = []
     private var service: HelperService!
     private var lastWatchdog = Date.distantPast
 
-    init(_ setUp: (SetupRig) throws -> Void = { _ in }) rethrows {
+    init(macOSLimit: FakeMacOSLimit? = nil, _ setUp: (SetupRig) throws -> Void = { _ in }) rethrows {
+        self.macOSLimit = macOSLimit
         for f in SetupFeature.allCases { rig.passing(f) }
         try setUp(rig)
         lastWatchdog = rig.now
-        service = rig.service()
+        service = rig.service(prefs: macOSLimit)
         rig.controller?.reloadPolicy()
     }
 
     /// Plateau opens (again).
     func launch() -> AppModel {
-        let hooks = AppHooks(probe: HardwareProber.probe(smc: rig.smc),
+        var hooks = AppHooks(probe: HardwareProber.probe(smc: rig.smc),
                              readBattery: { [unowned self] at in
                                  BatterySnapshot(timestamp: at, percent: percent, isPluggedIn: true, isCharging: false, temperatureC: 30) },
                              helperInstalled: { true },
@@ -38,6 +43,11 @@ final class SetupAppRig {
                              },
                              now: { [unowned self] in rig.now },
                              notifier: notes)
+        if let prefs = macOSLimit {
+            hooks.readSystemLimit = { [unowned self] in
+                limitReadFails ? SystemChargeLimit(.unknown("pmset printed nothing")) : prefs.limitReading
+            }
+        }
         let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
         return model
@@ -274,6 +284,38 @@ struct SetupAppTests {
         #expect(model.controller.calibration?.phase == .chargeToFull && !model.canSetMacOSLimit)
         let asked = mac.setupRequests.filter { $0.command == .runCheck }.compactMap(\.setupFeature)
         #expect(asked == [.macOSChargeLimit], "\(asked)")
+    }
+
+    /// A calibration (or Top up) waiting for the limit check lifts macOS's limit the moment that check
+    /// passes, keeping the limit it found to put back afterwards. The app's last reading could be the
+    /// check's raised limit, read while it ran: Plateau would then put back 90% where the person had 80%.
+    /// So it waits for a reading taken after the check (in the app that read lands a moment later).
+    @Test func aLiftRightAfterTheLimitCheckKeepsThePersonsLimit() async throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let app = try SetupAppRig(macOSLimit: prefs) { rig in
+            for f in SetupFeature.allCases where f != .macOSChargeLimit { try rig.passedEarlier(f) }
+            rig.checks[.macOSChargeLimit] = { _, _ in
+                prefs.values = MCLValues(featureState: 1, limit: 80); prefs.notifyChanged()   // put back as found
+                return .passed(evidence: "limit-on form")
+            }
+            rig.deferStart = true
+        }
+        let model = app.launch()
+        model.controller.startCalibration(now: app.rig.now)
+        app.run(130, model)
+        #expect(model.setupCheckRunning == .macOSChargeLimit)
+        prefs.values = MCLValues(featureState: 1, limit: 90); prefs.notifyChanged()       // the check raises it 10 points
+        app.run(120, model)
+        #expect(model.systemLimit?.effectiveLimit == 90, "read while the check ran")
+        app.limitReadFails = true
+        app.rig.pending.removeFirst()()                                                     // passed, 80% back
+        app.run(10, model)
+        #expect(model.canSetMacOSLimit)
+        #expect(model.controller.macOSLimitLiftedFrom == nil, "not on the reading from during the check")
+        app.limitReadFails = false
+        app.run(70, model)
+        #expect(model.controller.macOSLimitLiftedFrom == 80)
+        #expect(prefs.values.limit == 100, "lifted for the calibration")
     }
 
     /// An automatic discharge (or a heat pause) has the charger off too: the helper would refuse a check
