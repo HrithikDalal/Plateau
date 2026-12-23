@@ -685,14 +685,25 @@ final class SMCController {
     /// again, it's somebody's choice. And back at exactly the recorded original nothing is left to put back, so
     /// the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
     /// Also at start-up and on every watchdog tick, for a helper that died, or couldn't save, right after a write.
-    func settleMacOSLimitRecord() {
+    /// `atStart`: no write can be under way, so if the replaced value (or the original) is still there, the last
+    /// write never happened, and what it would have set isn't Plateau's either.
+    func settleMacOSLimitRecord(atStart: Bool = false) {
         reload()
-        guard state.checkRestore == nil, let written = state.macOSLimitWritten, let now = macOSLimit?.read(),
-              now.featureState == 1 else { return }      // off may be Charge to Full Now: the number comes back
-        if now == written, state.macOSLimitOriginal == written {
-            try? mutate { $0.forgetMacOSLimit() }
-        } else if state.macOSLimitReplaced != nil, now == written || now != state.macOSLimitReplaced {
-            try? mutate { $0.macOSLimitReplaced = nil }
+        guard state.checkRestore == nil, let written = state.macOSLimitWritten,
+              atStart || state.macOSLimitReplaced != nil || state.macOSLimitOriginal == written,
+              let now = macOSLimit?.read(), now.featureState == 1,      // off may be Charge to Full Now: the number comes back
+              state.macOSLimitReplaced != nil || state.macOSLimitOriginal == now else { return }
+        try? mutate { s in
+            // A check, or --reset, may have changed the record since.
+            guard s.checkRestore == nil, s.macOSLimitWritten == written else { return }
+            if s.macOSLimitOriginal == now, atStart || now == written {
+                s.forgetMacOSLimit()
+            } else if now == written || now != s.macOSLimitReplaced {
+                s.macOSLimitReplaced = nil
+            } else if atStart {
+                s.macOSLimitWritten = now
+                s.macOSLimitReplaced = nil
+            }
         }
     }
 
@@ -1015,7 +1026,7 @@ final class SMCController {
         }
         if why == "startup" {
             if let line = reapplyCheckRestore() { restored.append(line) }
-            settleMacOSLimitRecord()
+            settleMacOSLimitRecord(atStart: true)
         }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)

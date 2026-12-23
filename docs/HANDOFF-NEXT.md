@@ -1213,8 +1213,9 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
 - **Known and left:** `--reset` or uninstalling while macOS charges to full during a pause (Charge to Full Now)
   forgets your limit, so the pause's level could stay if macOS goes back to it: see what macOS does first, in the
   live checks. A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
-  Plateau crashing before the helper's next reply: the one from System Settings stays.
-- Results for 0.3.0: 1,155 tests in 153 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
+  Plateau crashing before the helper's next reply: the one from System Settings stays. The helper dying just
+  before it writes a lasting limit over a newer System Settings choice: `--reset` goes back to the older one.
+- Results for 0.3.0: 1,157 tests in 153 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
 
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,

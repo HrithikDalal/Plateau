@@ -23,6 +23,12 @@ struct InterruptedWriteTests {
         prefs.beforeWrite = nil
         try? record?.write(to: file)
     }
+    /// The same, but the helper died just before that write: the preferences go back too.
+    func dyingBeforeTheWrite(_ body: () throws -> Void) rethrows {
+        let before = prefs.values
+        try dyingAfterTheWrite(body)
+        prefs.values = before
+    }
     func restart() -> SMCController {
         let c = helper()
         c.rollBack(why: "startup")
@@ -66,6 +72,28 @@ struct InterruptedWriteTests {
         prefs.values = on(90)
         reset(c)
         #expect(prefs.values == on(90))
+    }
+
+    // MARK: A value Plateau was about to write, and never did
+
+    /// Whoever sets that value later, it isn't Plateau.
+    @Test(arguments: [false, true]) func aLaterChoiceOfAValueNeverWrittenSurvivesReset(firstChange: Bool) throws {
+        let c = helper()
+        if !firstChange { try c.setMacOSLimit(90) }
+        try dyingBeforeTheWrite { try c.setMacOSLimit(100, onlyOver: firstChange ? 80 : 90) }
+        let r = restart()
+        prefs.values = on(100)
+        reset(r)
+        #expect(prefs.values == on(100))
+    }
+
+    /// Plateau's 90% was still in place when the helper died: it goes back to yours.
+    @Test func aChangeNeverWrittenStillGoesBackToYourLimit() throws {
+        let c = helper()
+        try c.setMacOSLimit(90)
+        try dyingBeforeTheWrite { try c.setMacOSLimit(61, onlyOver: 90) }
+        reset(restart())
+        #expect(prefs.values == on(80))
     }
 
     // MARK: A setup check cut short while Plateau holds a limit
