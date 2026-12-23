@@ -1118,7 +1118,9 @@ final class AppModel {
     /// `completion` gets the helper's answer (or `.done` at once when nothing needs sending).
     func setMacOSLimit(_ v: Int, completion: ((MacOSLimitSend) -> Void)? = nil) {
         guard canSetMacOSLimit else { completion?(.failed); return }
-        let value = min(100, max(80, v))
+        // macOS's own steps, as the gauge, the stepper and System Settings offer: a link's 83 is never
+        // written (no other value has been tried on this Mac).
+        let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
         guard value != limitInForce else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
             // Lifted for Top up or calibration: the new limit is the one to put back afterwards.
@@ -1559,7 +1561,9 @@ final class AppModel {
     func pauseChargingNow() {
         guard let p = snapshot?.percent else { return }
         if let why = limitChangeBlocked { say(why); return }
-        setLimit(max(ChargeSettings.limitRange.lowerBound, p))
+        // Under macOS's limit, the step at or below the charge, so charging stops now rather than 2% on.
+        let step = LimitInput.step(macOSLimit: canSetMacOSLimit)
+        setLimit(max(ChargeSettings.limitRange.lowerBound, p / step * step))
     }
 
     /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
@@ -1783,15 +1787,17 @@ final class AppModel {
     /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
     /// will really be set (UX r3 R3-4, UI r4 m11). `byMacOS`: macOS's Charge Limit takes it.
     /// `calibrating`: a calibration is running, which `stop` would end.
-    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, byMacOS: Bool = false,
+    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, step: Int = 1, byMacOS: Bool = false,
                                 calibrating: Bool = false) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
         case "limit":
             return value.map { v in
-                guard let range = limitRange, !range.contains(v) else { return "Set the charge limit to \(v)%" }
-                let set = min(range.upperBound, max(range.lowerBound, v))
+                guard let range = limitRange else { return "Set the charge limit to \(v)%" }
+                let set = LimitInput.snap(Double(v), range: range, step: step)
+                if set == v { return "Set the charge limit to \(v)%" }
                 let whose = byMacOS ? "macOS's Charge Limit" : "the limit"
+                if range.contains(v) { return "Set the charge limit to \(set)% (asked for \(v)%; \(whose) goes in steps of \(step)%)" }
                 return "Set the charge limit to \(set)% (asked for \(v)%; \(whose) goes from \(range.lowerBound)% to \(range.upperBound)%)"
             }
         case "discharge": return value.map { "Discharge the battery to \($0)%" }
@@ -1872,7 +1878,7 @@ final class AppModel {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         // A limit that can't be changed here is said at once, not after asking (UI r4 m11).
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
-        if let what = Self.linkDescription(parts, limitRange: limitInputRange, byMacOS: canSetMacOSLimit,
+        if let what = Self.linkDescription(parts, limitRange: limitInputRange, step: limitInputStep, byMacOS: canSetMacOSLimit,
                                            calibrating: controller.calibration != nil), !confirmed(what) {
             say("Link not followed: \(Self.shortLink(url))")
             return

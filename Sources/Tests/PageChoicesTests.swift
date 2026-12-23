@@ -123,13 +123,13 @@ struct PageChoicesTests {
         defer { withExtendedLifetime(mac) {} }
         #expect(model.canSetMacOSLimit)
         let summary = Dictionary(uniqueKeysWithValues: model.shortcutLinks.map { ($0.link, $0.summary) })
-        #expect(summary["plateau://limit/80"]?.hasSuffix("from 80% to 100%.") == true)
-        #expect(summary["plateau://pause"]?.contains("or to 80% if the charge is lower") == true)
+        #expect(summary["plateau://limit/80"]?.hasSuffix("from 80% to 100%, in steps of 5%.") == true)
+        #expect(summary["plateau://pause"] == "Sets the charge limit to the charge right now, rounded down to a step of 5%, or to 80% if the charge is lower. It stays there until you change it.")
         // Held by macOS, not yet Plateau's to set: still macOS's range, never 20%.
         let (mac2, held) = start(policy: WritePolicy(), helper: false)
         defer { withExtendedLifetime(mac2) {} }
         #expect(held.limitHeldByMacOS && !held.canSetMacOSLimit)
-        #expect(held.shortcutLinks.first { $0.link == "plateau://limit/80" }?.summary.hasSuffix("from 80% to 100%.") == true)
+        #expect(held.shortcutLinks.first { $0.link == "plateau://limit/80" }?.summary.hasSuffix("from 80% to 100%, in steps of 5%.") == true)
         let sim = AppModel(launchMode: .simulationOnly, persist: false)
         #expect(sim.shortcutLinks.first { $0.link == "plateau://limit/80" }?.summary.hasSuffix("from 20% to 100%.") == true)
     }

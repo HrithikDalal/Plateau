@@ -983,6 +983,35 @@ struct MacOSLimitAppWiringTests {
         withExtendedLifetime(mac) {}
     }
 
+    /// plateau://limit/83 reaches macOS's limit: it takes the nearest of macOS's own steps, as the gauge,
+    /// stepper and System Settings offer. 83 has never been written on this Mac.
+    @Test func aLimitBetweenMacOSsStepsIsRoundedToTheNearest() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        let (mac, model) = start(prefs)
+        model.setLimit(83)
+        #expect(prefs.values.limit == 85)
+        withExtendedLifetime(mac) {}
+    }
+
+    /// plateau://pause under macOS's limit: the step at or below the charge, so charging stops now.
+    @Test func pauseUnderMacOSsLimitRoundsDownSoChargingStopsNow() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 100)
+        let (mac, model) = start(prefs)
+        mac.level.percent = 87
+        mac.run(10, model: model)
+        #expect(model.snapshot?.percent == 87)
+        model.pauseChargingNow()
+        #expect(prefs.values.limit == 85)
+    }
+
+    /// The link's question names the limit that will really be set.
+    @Test func aLinkBetweenStepsSaysWhichLimitItSets() {
+        #expect(AppModel.linkDescription(["limit", "83"], limitRange: 80...100, step: 5, byMacOS: true)
+                == "Set the charge limit to 85% (asked for 83%; macOS's Charge Limit goes in steps of 5%)")
+        #expect(AppModel.linkDescription(["limit", "85"], limitRange: 80...100, step: 5, byMacOS: true)
+                == "Set the charge limit to 85%")
+    }
+
     @Test func aLimitMacOSNeverShowsIsReportedAndNotKeptOnScreen() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         prefs.powerAgentFollows = false

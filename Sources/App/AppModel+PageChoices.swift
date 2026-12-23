@@ -104,12 +104,14 @@ struct ShortcutLink: Equatable {
     /// Limit is Plateau's to set), so a summary never promises a limit that would be raised.
     static func all(limitRange: ClosedRange<Int>) -> [ShortcutLink] {
         let low = limitRange.lowerBound, high = limitRange.upperBound
+        // macOS's Charge Limit goes in steps of 5% (`LimitInput`); Plateau's own takes any whole percent.
+        let stepped = limitRange == LimitInput.macOSRange
         return [
-            ShortcutLink(link: "plateau://limit/80", summary: "Sets the charge limit to 80%. Put another number at the end for another limit, from \(low)% to \(high)%.", feature: .chargeLimit),
+            ShortcutLink(link: "plateau://limit/80", summary: "Sets the charge limit to 80%. Put another number at the end for another limit, from \(low)% to \(high)%\(stepped ? ", in steps of 5%" : "").", feature: .chargeLimit),
             ShortcutLink(link: "plateau://discharge/50", summary: "Runs from the battery down to 50%, then goes back to the charger.", feature: .discharge),
             ShortcutLink(link: "plateau://topup", summary: "Charges to 100% once. It ends when you unplug.", feature: .topUp),
             ShortcutLink(link: "plateau://calibrate", summary: "Starts a calibration run, which takes several hours.", feature: .calibration),
-            ShortcutLink(link: "plateau://pause", summary: "Sets the charge limit to the charge right now, or to \(low)% if the charge is lower. It stays there until you change it.", feature: .chargeLimit),
+            ShortcutLink(link: "plateau://pause", summary: "Sets the charge limit to the charge right now\(stepped ? ", rounded down to a step of 5%" : ""), or to \(low)% if the charge is lower. It stays there until you change it.", feature: .chargeLimit),
             ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running.", feature: nil),
             ShortcutLink(link: "plateau://lowpower/1", summary: "Turns Low Power Mode on for the power source in use. Put 0 at the end to turn it off.", feature: .lowPowerMode),
             ShortcutLink(link: "plateau://awake/60", summary: "Keeps the Mac awake for 60 minutes. Put 30, 180 or on (until you turn it off) at the end instead.", feature: nil),
