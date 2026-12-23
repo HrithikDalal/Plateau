@@ -29,7 +29,7 @@ extension AppModel {
         guard let s = snapshot else { return nil }
         let heldOff = chargerHeldOff || chargerMayStillBeOff
         return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn || chargerMayStillBeOff,
-                     charging: s.isCharging || s.amperageMA > 50,
+                     charging: s.chargingNow,
                      drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || heldOff))
     }
 
@@ -57,7 +57,7 @@ extension AppModel {
     var chargerShownOff: Bool {
         guard chargerHeldOff || chargerMayStillBeOff else { return false }
         if requested.adapterEnabled, let s = snapshot, s.isPluggedIn {
-            if s.isCharging || s.amperageMA > 50 { return false }
+            if s.chargingNow { return false }
             if let asked = chargerOnAskedAt, s.timestamp > asked, s.amperageMA > -100 { return false }
         }
         return true
@@ -75,7 +75,7 @@ extension AppModel {
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
         guard let s = snapshot else { return true }
-        return !((s.isCharging || s.amperageMA > 50) && s.percent > limitInForce)
+        return !(s.chargingNow && s.percent > limitInForce)
     }
 
     /// What the battery is doing when Plateau's own mode isn't what's happening. Worded so it claims

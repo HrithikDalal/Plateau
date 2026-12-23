@@ -171,11 +171,7 @@ struct DashboardView: View {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if banner { ModeBannerView(linksToHardware: page != .hardware) }
                                 // A present fault stays in view on every page.
-                                if unreadable {
-                                    // One message, one warning sign.
-                                    WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
-                                               color: Theme.slate, symbol: "exclamationmark.triangle")
-                                }
+                                if unreadable { WarningBox.batteryUnreadable }
                                 if message { ActionMessageBar() }
                             }
                             .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)

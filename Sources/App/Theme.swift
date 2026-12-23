@@ -111,7 +111,7 @@ enum Theme {
         case .works, .approximate: return meadow
         // macOS's own setting does it, not Plateau: a plain fact, not "works".
         case .byMacOS: return slate
-        case .needsHelper, .writeDisabled, .notImplemented: return slate
+        case .needsHelper, .writeDisabled: return slate
         case .unsupported: return stone
         }
     }
@@ -173,7 +173,7 @@ extension BatterySnapshot {
             return MacOSLowering.line(limit: limit, compact: compact)
         }
         if amperageMA < -100 { return "Plugged in, drawing on the battery" }
-        if isCharging || amperageMA > 50 { return "Plugged in and charging" }
+        if chargingNow { return "Plugged in and charging" }
         return "Plugged in, not charging"
     }
 

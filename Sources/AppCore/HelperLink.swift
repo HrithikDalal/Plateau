@@ -141,23 +141,20 @@ public struct HelperLink: Equatable, Sendable {
 
     /// The helper answered in another protocol version: writes count as disabled until it's reinstalled.
     public mutating func markIncompatible(_ helperVersion: Int?) {
-        known = true
-        connection = .incompatible(helperVersion)
-        policy = .disabled
-        policyNote = "Helper from another version of Plateau: it changes nothing until it's updated."
-        lastSent = nil
-        connectedState = nil
-        confirmedOff = false
-        helperProbe = nil
-        macOSLimitPrefs = nil
+        loseHelper(.incompatible(helperVersion), note: "Helper from another version of Plateau: it changes nothing until it's updated.")
     }
 
     /// The socket isn't there at all: the helper is not installed (or not running).
     public mutating func markNotInstalled() {
+        loseHelper(.notInstalled, note: Self.notInstalledNote)
+    }
+
+    /// No helper to work with: nothing it said or was sent counts any more.
+    private mutating func loseHelper(_ now: HelperConnection, note: String) {
         known = true
-        connection = .notInstalled
+        connection = now
         policy = .disabled
-        policyNote = Self.notInstalledNote
+        policyNote = note
         lastSent = nil
         connectedState = nil
         confirmedOff = false

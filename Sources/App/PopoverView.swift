@@ -290,9 +290,7 @@ struct PopoverView: View {
             } else if model.batteryReadFailing {
                 // No reading, and the reads are failing: say so, rather than "Reading the battery…" forever.
                 // A present fault, so solid, not the dashed "can't do right now".
-                // One message, one warning sign.
-                WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
-                           color: Theme.slate, symbol: "exclamationmark.triangle").reportsBlockBottom()
+                WarningBox.batteryUnreadable.reportsBlockBottom()
                 ActionMessageBar().reportsBlockBottom()   // e.g. what was stopped when the reading went
             } else {
                 Text("Reading the battery…").font(TypeScale.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 120)

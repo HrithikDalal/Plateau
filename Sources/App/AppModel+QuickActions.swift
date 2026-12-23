@@ -39,11 +39,11 @@ extension AppModel {
         }
         return nil
     }
-    /// Why a discharge to `target` (Charge Control's own target) can't start now.
+    /// Why a discharge to `target`, rather than to the limit, can't start now.
     func dischargeBlocker(to target: Int) -> (full: String, short: String)? {
         if let why = dischargeUnavailable { return why }
         if let why = helperBusy { return why }
-        if let p = snapshot?.percent, p <= target { return ("The battery is already at \(p)%, at or below \(target)%", "Battery at \(p)%") }
+        if let p = snapshot?.percent, p <= target { return ("Already at or below \(target)%", "Battery at \(p)%") }
         return nil
     }
     var topUpBlocker: (full: String, short: String)? {

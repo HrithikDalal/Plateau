@@ -160,7 +160,7 @@ struct FeatureMatrixTests {
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true, policy: all)
         #expect(state(m, "Charge limit") == .writeDisabled, "macOS's own limit needs no SMC key, only its check")
         #expect(state(m, "Heat protection") == .unsupported)
-        #expect(state(m, "Apps using significant energy") == .notImplemented)
+        #expect(state(m, "Apps using significant energy") == .approximate, "top needs neither a key nor the helper")
     }
 
     @Test func policyPermitFallsBackToDefaults() {

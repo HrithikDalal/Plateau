@@ -31,9 +31,9 @@ struct FeatureGroup: Equatable, Identifiable {
 
 enum FeatureGrouping {
     /// The order groups appear in: what works first, then what switches on once set up, then what this
-    /// Mac can't do, then what isn't built.
+    /// Mac can't do.
     private enum Kind: Int, CaseIterable {
-        case simulated, works, waiting, notPossible, notImplemented
+        case simulated, works, waiting, notPossible
     }
 
     private static func kind(_ f: FeatureStatus, simulated: Bool) -> Kind {
@@ -41,7 +41,6 @@ enum FeatureGrouping {
         case .works, .approximate, .byMacOS: return simulated ? .simulated : .works
         case .writeDisabled, .needsHelper: return .waiting
         case .unsupported: return .notPossible
-        case .notImplemented: return .notImplemented
         }
     }
 
@@ -65,9 +64,6 @@ enum FeatureGrouping {
         case .notPossible:
             return ("Not possible here", .unsupported, FeatureState.unsupported.displayTitle,
                     "This Mac doesn't have what these need. Each row says what's missing.")
-        case .notImplemented:
-            return ("Not implemented", .notImplemented, FeatureState.notImplemented.displayTitle,
-                    "Plateau doesn't do this.")
         }
     }
 

@@ -78,27 +78,25 @@ extension AppModel {
         if case .startCalibration = action, !calibrationBlockers.isEmpty {
             return "Skipped: \(calibrationBlockers.joined(separator: "; "))"
         }
-        let needs: FeatureID?
         switch action {
-        case .setChargeLimit(let v): settings.chargeLimit = v; needs = .chargeLimit
-        case .startCalibration: startCalibration(); needs = .calibration
+        case .setChargeLimit(let v): settings.chargeLimit = v
+        case .startCalibration: startCalibration()
         case .topUp:
             if controller.topUpActive, controller.pausedAt != nil { stopPause() }     // paused: it goes on
             if let why = startTopUp() { return "Skipped: \(why.lowercasedFirst)." }
-            needs = .topUp
         case .pauseCharging: return "Done"      // answered above
         case .dischargeTo(let v):
             if let why = startDischarge(to: v) { return "Skipped: \(why.lowercasedFirst)." }
-            needs = .discharge
         case .lowPowerMode(let on):
             // Through the helper: logged when it answers, not before.
             if !simulation && canSwitchLowPowerMode {
                 setLowPowerMode(on) { why in settle?(why.map { "Failed: Low Power Mode wasn't changed: \($0)" } ?? "Done") }
                 return Self.sentToHelperOutcome
             }
-            setLowPowerMode(on); needs = .lowPowerMode
+            setLowPowerMode(on)
         }
-        if let needs, !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
+        let needs = ScheduleActionKind(action).feature
+        if !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
         return "Done"
     }
 
@@ -134,16 +132,8 @@ extension AppModel {
             return "As things stand this would be skipped: \(unavailableReason(.discharge).full.lowercasedFirst)."
         default: break
         }
-        let needs: FeatureID?
-        switch action {
-        case .setChargeLimit: needs = .chargeLimit
-        case .pauseCharging: needs = .pauseCharging
-        case .startCalibration: needs = .calibration
-        case .topUp: needs = .topUp
-        case .dischargeTo: needs = .discharge
-        case .lowPowerMode: needs = .lowPowerMode
-        }
-        if let needs, !isUsable(needs) {
+        let needs = ScheduleActionKind(action).feature
+        if !isUsable(needs) {
             let state = feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"
             return "This Mac can't carry this out as things stand (\(state)): it would be logged as run but not enforced."
         }

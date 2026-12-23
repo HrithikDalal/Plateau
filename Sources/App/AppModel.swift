@@ -487,18 +487,7 @@ final class AppModel {
     /// Renderer-only: show the honest feature matrix for a recorded probe without touching hardware.
     var previewProbe: HardwareProbe?
 
-    var features: [FeatureStatus] { withSetupWords(Self.withEnergyFeature(matrixFeatures)) }
-
-    /// Energy use per app is read from `top` (app-side); the matrix (AppCore/Capabilities.swift) predates
-    /// it and still says "not implemented". Corrected here; since the Core split it could move into the matrix.
-    static func withEnergyFeature(_ list: [FeatureStatus]) -> [FeatureStatus] {
-        list.map { f in
-            guard f.id == .appEnergy, f.state == .notImplemented else { return f }
-            return FeatureStatus(id: f.id, state: .approximate,
-                                 detail: "Each app's energy impact, the score Activity Monitor shows. A relative number, not watts.",
-                                 technical: "/usr/bin/top -o power (read-only, no privileges)")
-        }
-    }
+    var features: [FeatureStatus] { withSetupWords(matrixFeatures) }
 
     private var matrixFeatures: [FeatureStatus] {
         if let previewProbe {
@@ -507,15 +496,8 @@ final class AppModel {
                                           macOSLimit: previewMacOSLimit)
         }
         if simulation {
-            // The simulator has no Energy Mode of its own, so the High Power rules never act there
-            // (`canSwitchEnergyMode`).
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
-                                          policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)).map { f in
-                guard f.id == .highPowerRules else { return f }
-                return FeatureStatus(id: f.id, state: .unsupported,
-                                     detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
-                                     technical: f.technical, label: "Not in the simulator")
-            }
+                                          policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true), simulated: true)
         }
         return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
     }
@@ -716,44 +698,7 @@ final class AppModel {
             s = sim.snapshot(at: now)
         } else {
             guard let r = hooks?.readBattery(now) ?? reader?.read(now: now) else {
-                // A present fault: a solid warning (`warnings`), not a dashed notice.
-                notices = []
-                batteryReadFailing = true
-                // An old reading isn't shown as live for long. Past the grace it's dropped, so the chip,
-                // gauge and menu bar stop saying "Discharging" while the helper's watchdog (no heartbeats
-                // are sent without a reading) puts the charger back to normal. At least one and a half
-                // update intervals, so one failed read at a slow interval doesn't blank it.
-                let grace = max(Self.staleReadingGrace, updateInterval * 1.5)
-                if let last = lastGoodRead, now.timeIntervalSince(last) >= grace || now < last { snapshot = nil }
-                if snapshot == nil && !readingLost {
-                    // Nothing Plateau asked for stands without a reading, so nothing is shown
-                    // as running: not the last mode, not a charger held off.
-                    readingLost = true
-                    updateSleepAssertion(false)   // nothing to charge towards without a reading
-                    requested = .passthrough
-                    chargerHeldOff = false
-                    chargerReleasedSinceReading = false
-                    // Hand the hardware back now, as on switching to the simulator, so "stopped" is true at
-                    // once rather than when the helper's watchdog acts.
-                    // Owed until a reply confirms it: sent now and every few seconds after.
-                    handBackOwed = true
-                    lastHandBackTry = .distantPast
-                    finishHandBack(now: now)
-                    // Nor does it come back with the reading, switching the charger off unasked.
-                    var stopped: [String] = []
-                    if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
-                    if controller.topUpActive { stopped.append("Top up"); controller.stopTopUp() }
-                    if controller.calibration != nil { stopped.append("the calibration"); controller.stopCalibration() }
-                    if controller.pausedAt != nil { stopped.append("the pause in charging") }
-                    controller.endHolds(now: now)
-                    if !stopped.isEmpty {
-                        say("Plateau stopped \(stopped.joined(separator: " and ")): it can't read the battery. Start it again once the battery reads.")
-                    }
-                }
-                // A limit changed for the Top up, calibration or pause just stopped is put back now, not when
-                // the battery next reads: it would charge to 100%, or not at all, meanwhile.
-                if readingLost { finishHandBack(now: now) }
-                if readingLost && controller.macOSLimitLiftedFrom != nil { refreshHelper(force: false); manageMacOSLimitLift() }
+                batteryUnreadable(now: now)
                 return
             }
             batteryReadFailing = false
@@ -796,7 +741,7 @@ final class AppModel {
         if !canUse(.heatProtection) && !heatHoldStands { inForce.heatProtectionEnabled = false }
         // A saved Automatic discharge doesn't steer where it can't run (the switch shows it off).
         if !canUse(.discharge) { inForce.automaticDischarge = false }
-        let charging = s.isCharging || s.amperageMA > 50
+        let charging = s.chargingNow
         // A pause's limit that macOS has taken doesn't explain a charge past it.
         let plateauExplains = (limitHold == nil && (controller.topUpActive || controller.calibration != nil))
             || (controller.macOSLimitLiftedFrom != nil && !holdTaken) || pendingMacOSLimit != nil
@@ -835,6 +780,49 @@ final class AppModel {
         // The schedule is the real battery's: it waits while simulating (as if the Mac were asleep), so
         // a task never runs against pretend data or changes saved settings from the simulator.
         if !simulation { runSchedule(now: now) }
+    }
+
+    /// A tick without a reading: what was running is stopped, handed back and said once the last reading is
+    /// too old to stand.
+    private func batteryUnreadable(now: Date) {
+        // A present fault: a solid warning (`warnings`), not a dashed notice.
+        notices = []
+        batteryReadFailing = true
+        // An old reading isn't shown as live for long. Past the grace it's dropped, so the chip,
+        // gauge and menu bar stop saying "Discharging" while the helper's watchdog (no heartbeats
+        // are sent without a reading) puts the charger back to normal. At least one and a half
+        // update intervals, so one failed read at a slow interval doesn't blank it.
+        let grace = max(Self.staleReadingGrace, updateInterval * 1.5)
+        if let last = lastGoodRead, now.timeIntervalSince(last) >= grace || now < last { snapshot = nil }
+        if snapshot == nil && !readingLost {
+            // Nothing Plateau asked for stands without a reading, so nothing is shown
+            // as running: not the last mode, not a charger held off.
+            readingLost = true
+            updateSleepAssertion(false)   // nothing to charge towards without a reading
+            requested = .passthrough
+            chargerHeldOff = false
+            chargerReleasedSinceReading = false
+            // Hand the hardware back now, as on switching to the simulator, so "stopped" is true at
+            // once rather than when the helper's watchdog acts.
+            // Owed until a reply confirms it: sent now and every few seconds after.
+            handBackOwed = true
+            lastHandBackTry = .distantPast
+            finishHandBack(now: now)
+            // Nor does it come back with the reading, switching the charger off unasked.
+            var stopped: [String] = []
+            if let t = controller.manualDischargeTarget { stopped.append("the discharge to \(t)%"); controller.stopDischarge() }
+            if controller.topUpActive { stopped.append("Top up"); controller.stopTopUp() }
+            if controller.calibration != nil { stopped.append("the calibration"); controller.stopCalibration() }
+            if controller.pausedAt != nil { stopped.append("the pause in charging") }
+            controller.endHolds(now: now)
+            if !stopped.isEmpty {
+                say("Plateau stopped \(stopped.joined(separator: " and ")): it can't read the battery. Start it again once the battery reads.")
+            }
+        }
+        // A limit changed for the Top up, calibration or pause just stopped is put back now, not when
+        // the battery next reads: it would charge to 100%, or not at all, meanwhile.
+        if readingLost { finishHandBack(now: now) }
+        if readingLost && controller.macOSLimitLiftedFrom != nil { refreshHelper(force: false); manageMacOSLimitLift() }
     }
 
     // MARK: Notifications
@@ -969,16 +957,13 @@ final class AppModel {
     static let readingLostReason = (full: "Plateau can't read the battery right now", short: "Battery unreadable")
 
     /// The helper has had `chargerOffNoticeDelay` to confirm the charger back on.
-    var chargerReturnOverdue: Bool {
-        guard let at = chargerOnAskedAt else { return true }
-        let now = currentDate()
-        return now < at || now.timeIntervalSince(at) >= Self.chargerOffNoticeDelay
-    }
+    var chargerReturnOverdue: Bool { replyOverdue(since: chargerOnAskedAt) }
+    private var chargerOffOverdue: Bool { replyOverdue(since: chargerOffAskedAt) }
 
-    private var chargerOffOverdue: Bool {
-        guard let at = chargerOffAskedAt else { return true }
+    private func replyOverdue(since asked: Date?) -> Bool {
+        guard let asked else { return true }
         let now = currentDate()
-        return now < at || now.timeIntervalSince(at) >= Self.chargerOffNoticeDelay
+        return now < asked || now.timeIntervalSince(asked) >= Self.chargerOffNoticeDelay
     }
 
     private func explainNow(_ out: ControlOutput) -> [String] {
@@ -1001,7 +986,7 @@ final class AppModel {
                  macOSPauses: Bool = false) -> [String] {
         var n: [String] = []
         if macOSFullCharge.active, let limit = macOSLimit {
-            n.append(MacOSFullChargeWatch.notice(limit: limit, charging: snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false))
+            n.append(MacOSFullChargeWatch.notice(limit: limit, charging: batteryCharging))
         }
         if macOSLimitFromEarlierReport, macOSLimitAwaitingNextPercent == nil {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
@@ -1286,11 +1271,7 @@ final class AppModel {
     /// Why a discharge to `target` can't start now, whoever asks: the popover, the menu, a link, the
     /// schedule or Charge Control. The one place this is decided; callers only word it.
     func dischargeRefusal(to target: Int) -> String? {
-        if let why = dischargeUnavailable { return why.full }
-        if let why = helperBusy { return why.full }
-        guard let p = snapshot?.percent else { return "There's no battery reading yet" }
-        if target >= p { return "Already at or below \(target)%" }
-        return nil
+        dischargeBlocker(to: target)?.full ?? (snapshot == nil ? "There's no battery reading yet" : nil)
     }
 
     /// Starts a discharge, or returns why it didn't.

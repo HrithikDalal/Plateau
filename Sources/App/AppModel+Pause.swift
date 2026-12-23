@@ -21,7 +21,7 @@ extension AppModel {
         return reported <= hold
     }
 
-    var batteryCharging: Bool { snapshot.map { $0.isCharging || $0.amperageMA > 50 } ?? false }
+    var batteryCharging: Bool { snapshot?.chargingNow ?? false }
 
     /// The pause is set and the battery still charges up to it: macOS takes a new limit mid-charge only at
     /// the next percent (SAFETY §2).

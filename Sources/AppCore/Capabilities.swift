@@ -9,7 +9,6 @@ public enum FeatureState: String, Sendable {
     case needsHelper = "Needs helper"
     case approximate = "Approximate"
     case unsupported = "Not supported on this Mac"
-    case notImplemented = "Not implemented"
     /// macOS's own Charge Limit is doing this job; Plateau shows it but doesn't set it.
     case byMacOS = "Held by macOS"
 }
@@ -94,8 +93,10 @@ public enum FeatureMatrix {
     /// Honest per-feature status from: what the read-only probe found, whether the policy enables
     /// writing that mechanism, and whether the helper is running.
     /// `macOSLimit`: the charge limit macOS itself is enforcing (System Settings → Battery), if any.
+    /// `simulated`: the simulator's pretend Mac, which has no Energy Mode of its own, so the High Power rules
+    /// never act there.
     public static func evaluate(probe: HardwareProbe, helperConnected: Bool, policy: WritePolicy = .disabled,
-                                macOSLimit: Int? = nil) -> [FeatureStatus] {
+                                macOSLimit: Int? = nil, simulated: Bool = false) -> [FeatureStatus] {
         let adapter = probe.adapterControl != nil
         let temp = !probe.temperatureKeys.isEmpty
 
@@ -172,9 +173,14 @@ public enum FeatureMatrix {
         list.append(FeatureStatus(id: .lowPowerMode, state: gate(policy.powerMode),
                                   detail: "Switches Low Power Mode, which is Energy Mode's Low Power setting. The current state always shows.",
                                   technical: "pmset -b or -c powermode 1 (on) or 0 (off), one power source, run by the helper"))
-        list.append(FeatureStatus(id: .highPowerRules, state: gate(policy.powerMode),
-                                  detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
-                                  technical: "pmset -c powermode 0 or 2 (the charger only), run by the helper"))
+        let highPower = "pmset -c powermode 0 or 2 (the charger only), run by the helper"
+        list.append(simulated
+            ? FeatureStatus(id: .highPowerRules, state: .unsupported,
+                            detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
+                            technical: highPower, label: "Not in the simulator")
+            : FeatureStatus(id: .highPowerRules, state: gate(policy.powerMode),
+                            detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
+                            technical: highPower))
         list.append(FeatureStatus(id: .schedule, state: .works,
                                   detail: "Runs while Plateau is open and the Mac is awake. A task that needs something switched off here is logged as skipped."))
         list.append(FeatureStatus(id: .powerFlow, state: .approximate,
@@ -188,7 +194,9 @@ public enum FeatureMatrix {
                                   state: !helperConnected ? .needsHelper : (policy.powerMetrics ? .approximate : .writeDisabled),
                                   detail: "CPU, GPU and Neural Engine power, sampled by the helper about every 10 seconds while Overview shows it. Display and USB aren't covered.",
                                   technical: "/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist, run by the helper (read-only)"))
-        list.append(FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "macOS has no public way to read each app's energy use."))
+        list.append(FeatureStatus(id: .appEnergy, state: .approximate,
+                                  detail: "Each app's energy impact, the score Activity Monitor shows. A relative number, not watts.",
+                                  technical: "/usr/bin/top -o power (read-only, no privileges)"))
         list.append(FeatureStatus(id: .shortcuts, state: .works,
                                   detail: "No Shortcuts actions of its own (they need full Xcode). Shortcuts can open plateau:// links instead.",
                                   technical: "No App Intents; Open URL"))

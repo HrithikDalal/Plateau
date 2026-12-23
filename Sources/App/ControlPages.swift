@@ -86,7 +86,7 @@ struct ChargeControlPage: View {
                             // a silent dashed button.
                             let why = model.dischargeBlocker(to: dischargeTarget)
                             // The row's chip already names a feature-level reason ("Needs helper"); the
-                            // caption is for the moment's reason only ("At or below 60%", "Plug in first").
+                            // caption is for the moment's reason only ("Battery at 58%", "Plug in first").
                             if let why, model.canUse(.discharge) { BlockerCaption(text: why.short) }
                             Button("Discharge") {
                                 if let why = model.startDischarge(to: dischargeTarget) { model.say("Discharge didn't start: \(why.lowercasedFirst).") }

@@ -447,6 +447,12 @@ struct ActionMessageBar: View {
 /// Real conditions that need attention. Solid, in the colour of the state they describe (a weak
 /// charger means the battery is spending stored energy: ochre), unlike the dashed `NoticeBox`.
 struct WarningBox: View {
+    /// The battery can't be read, and what to do about it: one message, one warning sign.
+    @MainActor static var batteryUnreadable: WarningBox {
+        WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
+                   color: Theme.slate, symbol: "exclamationmark.triangle")
+    }
+
     let lines: [String]
     var color: Color = Theme.ochre
     var symbol = "powerplug"
