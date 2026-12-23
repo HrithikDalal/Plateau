@@ -171,7 +171,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    (`getpeereid` and group lookup). At most 8 connections are served at once; more are closed
    unanswered. Each request must arrive within 2 s in all, and each reply gives up 2 s after it
    starts, however slowly the caller reads it, so a slow reader can't keep one of the 8 places.
-   Malformed requests and requests over 64 KB are rejected. **Accepted (security audit M1):** the
+   Malformed requests, requests over 64 KB and ones with more than 16 opening brackets (far more
+   than a real one, and deep nesting can crash Apple's JSON decoder) are rejected. **Accepted (security audit M1):** the
    helper checks the caller's user, not the program. It doesn't check the connecting program's code
    signature or audit token: Plateau is ad hoc signed and its code hash changes with every build, so
    there's no stable identity to check. So any program running as an admin user can talk to the helper
@@ -340,9 +341,10 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
 - `plateau://` links (for Shortcuts) can be opened by any app or web page; browsers ask before opening
   them. They can only do what the buttons do: discharge targets stay at 10% or more, and nothing runs
   that the policy doesn't allow. Plateau asks Allow or Cancel before a link that changes charging or
-  Low Power Mode, keeps the Mac awake until turned off, or stops a running calibration. Cancel is the
-  default, so Return never allows a link. `plateau://resume` doesn't ask, so a page
-  could end your pause: that only goes back to your own limit.
+  Low Power Mode, keeps the Mac awake until turned off, stops a running calibration, or stops an automatic
+  discharge (which switches that setting off). Cancel is the default, so Return never allows a link.
+  `plateau://resume` doesn't ask, nor does `plateau://stop` for a discharge or Top up you started, so a page
+  could end those or your pause: that only goes back to your own limit.
 - Low Power Mode is Energy Mode's Low Power. When the policy allows Energy Mode (`powerMode`), Plateau
   sets it with `pmset -b|-c powermode 1` for one power source, never `-a`: the other source's Energy
   Mode is yours. Turning it off sets Automatic, and only over Low Power: a source in High Power stays as
@@ -642,7 +644,7 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
 | Also remove the logs | `sudo scripts/uninstall-helper.sh --purge-logs` |
 | Also remove app data | `sudo scripts/uninstall-helper.sh --user-data` |
 | Remove the app | Quit it, delete `build/Plateau.app` (or wherever you copied it) |
-| Put macOS's Charge Limit back as it was | **Undo Plateau's change** in Charge Control (formerly Put back original), or `--reset` (above). Or set it by hand in System Settings → Battery |
+| Put macOS's Charge Limit back as it was | **Undo Plateau's change** in Charge Control (formerly Put back original; hidden while a pause, Top up or calibration has the limit changed, since ending that puts yours back), or `--reset` (above). Or set it by hand in System Settings → Battery |
 | Last resort | Restart the Mac. With the helper installed, its startup rollback runs; without it, SMC behaviour after reboot is firmware-defined (unverified). |
 
 ### 5a. The app's password prompt

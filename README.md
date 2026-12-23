@@ -244,7 +244,8 @@ proven. Plateau shows the limit as **Off**, with a **Battery Settings…** butto
 - **Helper:** if the new Plateau carries a different helper, **Hardware & Safety** says **Installed, from a
   different version of Plateau**. Click **Update helper…** and enter your password. You're asked only when the
   helper's own code has changed: an update that changes only the app keeps the helper you have. When the two
-  no longer fit together, Plateau only reads the battery until you update the helper. Features
+  no longer fit together, Plateau only reads the battery until you update the helper: going from 0.2.0 to
+  0.3.0 needs this once. Features
   that passed their checks stay on. If the new helper checks one of them differently, Plateau checks
   that one again by itself.
 
@@ -278,7 +279,8 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | macOS says Plateau can't be opened | **System Settings → Privacy & Security → Open Anyway** (see [Download the app](#option-1-download-the-app)) |
 | Another battery app is running | Quit it and remove it from your login items |
 | A feature shows **Needs helper**, **Waiting for … check** or **Didn't pass** | Click the badge. It opens **Hardware & Safety** at the helper or at the check the feature waits for, which says what's missing |
-| The popover's footer doesn't say **Helper connected** | Check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
+| The popover's footer says **Update helper** | Click **Update helper…** in **Hardware & Safety** and enter your password (see [Updating](#updating)) |
+| The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
 | The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. macOS applies a lower limit at the next percent change while charging, so give it a minute |
 | Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
 | You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |

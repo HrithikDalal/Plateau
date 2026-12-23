@@ -1,9 +1,9 @@
 import Foundation
 import Testing
 
-/// Any app or web page can open a `plateau://` link. One that keeps the Mac awake with
-/// no end time, or ends a calibration that is running, asks first, and Return never allows a link.
-@Suite("Links that keep the Mac awake or end a calibration ask first")
+/// Any app or web page can open a `plateau://` link. One that keeps the Mac awake with no end time, ends a
+/// running calibration or switches a setting off asks first, and Return never allows a link.
+@Suite("Links that keep the Mac awake, end a calibration or switch a setting off ask first")
 @MainActor
 struct LinkQuestionTests {
     /// The fake Mac must outlive the model: its hooks hold it unowned.
@@ -46,6 +46,24 @@ struct LinkQuestionTests {
         try open("plateau://stop", in: model)
         #expect(asked.count == 2)
         #expect(model.controller.calibration == nil, "allowed: stopped")
+    }
+
+    /// Stopping an automatic discharge switches its setting off for good.
+    @Test func aStopLinkSwitchesAutomaticDischargeOffOnlyWhenAllowed() throws {
+        let (mac, model) = start()
+        defer { withExtendedLifetime(mac) {} }
+        mac.level.percent = 95
+        model.settings.automaticDischarge = true
+        mac.run(20, model: model)
+        try #require(model.automaticDischargeRunning)
+        var asked: [String] = []
+        model.confirmLink = { asked.append($0); return false }
+        try open("plateau://stop", in: model)
+        #expect(asked == ["Stop the discharge and switch Automatic discharge off"])
+        #expect(model.settings.automaticDischarge && model.automaticDischargeRunning)
+        model.confirmLink = { _ in true }
+        try open("plateau://stop", in: model)
+        #expect(!model.settings.automaticDischarge)
     }
 
     /// The link is acted on by its first words, whatever follows them, so it asks by its first words too.

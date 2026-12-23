@@ -15,8 +15,7 @@ public enum HelperConnection: Equatable, Sendable {
         case .notInstalled: return "Helper not installed"
         case .connected: return "Helper connected"
         case .error(let e): return e
-        case .incompatible(let v):
-            return "The installed helper (protocol \(v.map(String.init) ?? "unknown")) doesn't match this app (protocol \(HelperIPC.protocolVersion)). Reinstall the helper from the same build."
+        case .incompatible: return "The helper is from another version of Plateau. Click Update helper… in Hardware & Safety."
         }
     }
 }

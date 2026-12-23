@@ -381,6 +381,14 @@ struct HelperSocketTests {
         #expect(handled == 0)
     }
 
+    /// Ending in the 513th open bracket, with no newline, crashes Foundation's JSON decoder (macOS 27.3) and
+    /// would take the helper down.
+    @Test func deepNestingIsRefusedBeforeItIsDecoded() {
+        for depth in [17, 512, 513, 514, 5000] {
+            #expect(IncomingRequest.decode(Data(repeating: UInt8(ascii: "["), count: depth)) == .malformed)
+        }
+    }
+
     /// The version is checked before anything else, so another version's request is named as
     /// that, even when it wouldn't decode, and is never handled.
     @Test func aRequestFromAnotherProtocolVersionIsRefusedAsSuch() throws {
@@ -391,7 +399,7 @@ struct HelperSocketTests {
                      "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"status\"}",
                      "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"somethingNew\",\"state\":{\"x\":1}}"] {
             let resp = try rawRequest(body)
-            #expect(!resp.ok && resp.error?.contains("reinstall the helper") == true, "\(body)")
+            #expect(!resp.ok && resp.error?.contains("Click Update helper") == true, "\(body)")
             #expect(resp.protocolVersion == HelperIPC.protocolVersion)
         }
         #expect(handled == 0)
@@ -698,6 +706,16 @@ struct AppHelperWiringTests {
         #expect(prefs.values.limit == 85)
         let set = logs.lines.filter { $0.hasPrefix("macOS charge limit set to") }
         #expect(set == [85, 90, 95, 90, 85].map { "macOS charge limit set to \($0)%" }, "\(set)")
+    }
+
+    /// Refusals with a different number each time can't fill the log.
+    @Test func limitsOutOfRangeAreLoggedAsOneLine() {
+        let logs = LogBox()
+        let service = HelperService(controller: makeController(FakeSMC.thisMac(), policy: WritePolicy(macOSChargeLimit: true), level: BatteryLevel(),
+                                                               dir: tempDir(), macOSLimit: FakeMacOSLimit(state: 1, limit: 80)),
+                                    now: t0, log: { logs.lines.append($0) })
+        for v in 101...200 { #expect(!service.process(HelperRequest(command: .setMacOSLimit, macOSLimit: v), now: t0).ok) }
+        #expect(logs.lines.filter { $0.contains("macOS charge limit") }.count == 1)
     }
 
     /// Seen on 2026-12-21: 85% and back to the original 80% left "outstanding changes: macoslimit".

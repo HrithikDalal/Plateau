@@ -397,7 +397,7 @@ struct PopoverView: View {
                 .accessibilityHidden(true)
             Text(model.pauseTitle).font(TypeScale.heading).lineLimit(1)
             Spacer(minLength: Space.s)
-            if let why, !explains { BlockerCaption(text: why.short) }
+            if let caption = why?.short ?? model.pauseHint, !explains { BlockerCaption(text: caption) }
             PauseButton(blocker: why, explains: explains) { tap(paused == nil ? .pause : .resume) }
         }
     }
@@ -507,7 +507,8 @@ struct PopoverView: View {
         if model.helperShownConnected { return "Helper connected" }
         switch model.helper {
         case .notInstalled, .connected: return "No helper"
-        case .error, .incompatible: return "Helper problem"
+        case .error: return "Helper problem"
+        case .incompatible: return "Update helper"
         }
     }
 

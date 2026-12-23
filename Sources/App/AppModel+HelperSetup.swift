@@ -154,7 +154,7 @@ extension AppModel {
                 isProblem: true, offers: [.remove(acceptLeftovers: true, forget: action.forgets), .start], offersIssueLink: false, details: output)
         case .finished(status: 4, let output) where action.isRemove:
             return HelperActionResult(
-                text: "The helper wasn't removed: the charger key reads \"off\" but Plateau recorded no change. Plateau won't override this.",
+                text: "The helper wasn't removed: the charger reads as switched off, and Plateau has no record of doing that. Your Mac may not be charging. Quit any other battery app, restart the Mac, then try again.",
                 isProblem: true, offers: [.start], offersIssueLink: true, details: output)
         case .finished(status: 1, let output) where action.isRemove:
             return HelperActionResult(

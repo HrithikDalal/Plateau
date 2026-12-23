@@ -179,6 +179,8 @@ final class AppModel {
     }
     /// The helper has changed macOS's Charge Limit and not put it back.
     var macOSLimitChangedByPlateau: Bool { previewProbe != nil ? previewMacOSLimitWritable : link.macOSLimitChanged }
+    /// Not while it's changed for a pause, Top up or calibration: ending that puts the limit back.
+    var canUndoLimitChange: Bool { macOSLimitChangedByPlateau && controller.macOSLimitLiftedFrom == nil }
     /// A limit sent to macOS and not yet seen in `battlimit`, with when it was sent.
     var pendingMacOSLimit: (value: Int, sentAt: Date)? {
         get { macOSLimitTracker.pending.map { ($0.value, $0.sentAt) } }

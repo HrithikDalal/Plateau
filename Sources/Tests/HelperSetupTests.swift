@@ -157,7 +157,7 @@ final class HelperSetupTests {
         model.performHelperAction(.remove(acceptLeftovers: false))
         runner.answer(.finished(status: 4, output: ""))
         let result = model.helperActionResult
-        #expect(result?.text == "The helper wasn't removed: the charger key reads \"off\" but Plateau recorded no change. Plateau won't override this.")
+        #expect(result?.text == "The helper wasn't removed: the charger reads as switched off, and Plateau has no record of doing that. Your Mac may not be charging. Quit any other battery app, restart the Mac, then try again.")
         #expect(result?.offers == [.start])
         #expect(result?.offersIssueLink == true)
     }

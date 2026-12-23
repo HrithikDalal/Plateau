@@ -57,6 +57,14 @@ struct NotificationPlannerTests {
         #expect(kinds(st(.holding, 80, helper: .lostContact), st(.holding, 80, helper: .protocolMismatch), settings: d) == [.helperProblem])
     }
 
+    /// Everywhere the same instruction, naming the button that does it.
+    @Test func aHelperFromAnotherVersionSaysWhatToClick() {
+        var p = NotificationPlanner()
+        let what = "The helper is from another version of Plateau. Click Update helper… in Hardware & Safety."
+        let posted = p.plan(previous: st(.holding, 80), current: st(.holding, 80, helper: .protocolMismatch), settings: NotificationSettings(), isSimulation: false, now: n0)
+        #expect(posted.first?.body == what && HelperConnection.incompatible(6).label == what)
+    }
+
     @Test func eachKindIsRateLimitedOnItsOwn() {
         var p = NotificationPlanner()
         let s = NotificationSettings()

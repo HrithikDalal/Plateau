@@ -4,13 +4,14 @@ import AppKit
 /// changes charging asks first.
 extension AppModel {
     /// What a `plateau://` link would do, in words, or nil when it runs without asking: one that only
-    /// puts things back to normal (stop with no calibration running, resume, keep awake off), or keeps the Mac
-    /// awake for a set time.
+    /// puts things back to normal (resume, keep awake off, stopping a discharge or Top up you started), or keeps
+    /// the Mac awake for a set time.
     /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
     /// will really be set. `byMacOS`: macOS's Charge Limit takes it.
     /// `calibrating`: a calibration is running, which `stop` would end.
+    /// `automaticDischarge`: one is running, and `stop` would switch the setting off.
     static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, step: Int = 1, byMacOS: Bool = false,
-                                calibrating: Bool = false) -> String? {
+                                calibrating: Bool = false, automaticDischarge: Bool = false) -> String? {
         let value = parts.count > 1 ? Int(parts[1]) : nil
         switch parts.first ?? "" {
         case "limit":
@@ -28,7 +29,9 @@ extension AppModel {
         case "pause": return "Pause charging \(pauseLasts)"
         case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
         // Matched the way `handle` acts on them, so the same link with more after these words asks too.
-        case "stop": return calibrating ? "Stop the calibration that is running (it can't be resumed)" : nil
+        case "stop":
+            if calibrating { return "Stop the calibration that is running (it can't be resumed)" }
+            return automaticDischarge ? "Stop the discharge and switch Automatic discharge off" : nil
         case "awake":
             return parts.count > 1 && parts[1] == "on" ? "Keep the Mac awake until turned off (it won't sleep when idle, on battery too)" : nil
         default: return nil
@@ -78,7 +81,7 @@ extension AppModel {
             if let why = pauseBlocker?.full { sayPauseRefused(why); return }
         }
         if let what = Self.linkDescription(parts, limitRange: limitInputRange, step: limitInputStep, byMacOS: canSetMacOSLimit,
-                                           calibrating: controller.calibration != nil), !confirmed(what) {
+                                           calibrating: controller.calibration != nil, automaticDischarge: automaticDischargeRunning), !confirmed(what) {
             say("Link not followed: \(Self.shortLink(url))")
             return
         }

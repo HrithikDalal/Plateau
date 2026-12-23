@@ -14,7 +14,7 @@ public enum HelperIPC {
     /// If the app goes quiet for this long, the helper restores safe defaults.
     public static let heartbeatTimeout: TimeInterval = 90
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
-    /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
+    /// installed separately, so a mismatch must show as "update the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
     /// (`AppliedState.led`, `confirmLED`). 6 (0.2.0): Low Power Mode through Energy Mode, and the pause key
     /// went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`). 7: a limit
@@ -129,7 +129,7 @@ public struct ProtocolEnvelope: Decodable, Sendable {
 
     /// The helper's reply to a request from a different protocol version.
     public static func mismatchMessage(app: Int?, helper: Int) -> String {
-        "The app (protocol \(app.map(String.init) ?? "unknown")) and the helper (protocol \(helper)) don't match: reinstall the helper from the same build as the app."
+        "The app (protocol \(app.map(String.init) ?? "unknown")) and the helper (protocol \(helper)) are from different versions of Plateau. Click Update helper… in Hardware & Safety."
     }
 }
 
@@ -189,7 +189,12 @@ public enum IncomingRequest: Equatable, Sendable {
     case otherVersion(app: Int?)
     case malformed
 
+    /// A request nests two deep. Far deeper, Foundation's decoder can crash rather than throw, so more
+    /// opening brackets than this are refused undecoded.
+    static let mostOpenBrackets = 16
+
     public static func decode(_ data: Data) -> IncomingRequest {
+        guard data.count(where: { $0 == UInt8(ascii: "[") || $0 == UInt8(ascii: "{") }) <= mostOpenBrackets else { return .malformed }
         // The version first: a request from another version may not decode at all.
         if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
            env.protocolVersion != HelperIPC.protocolVersion {

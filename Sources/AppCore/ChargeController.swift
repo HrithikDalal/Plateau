@@ -213,7 +213,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
         if let at = pausedAt {
             if at < limit {
                 return ControlOutput(allowCharging: false, adapterEnabled: true, mode: .pausedByUser,
-                                     reason: "Charging is paused until you resume it", limitHold: at)
+                                     reason: "Paused until you resume, unplug or quit", limitHold: at)
             }
             pausedAt = nil
         }

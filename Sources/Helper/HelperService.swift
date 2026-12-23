@@ -205,7 +205,9 @@ final class HelperService {
                 return r
             } catch {
                 // setMacOSLimit has already undone its own write, if it made one; nothing older is touched.
-                log("setting macOS charge limit to \(percent)% failed: \(error)")
+                // A number out of range isn't logged: a new one each time would never count as a repeat.
+                let value = MCLValues.allowedRange.contains(percent) ? "\(percent)%" : "a value out of range"
+                log("setting macOS charge limit to \(value) failed: \(error)")
                 return reply(ok: false, error: "\(error)")
             }
         case .setEnergyMode:

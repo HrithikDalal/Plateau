@@ -104,7 +104,7 @@ struct ShortcutLink: Equatable {
             ShortcutLink(link: "plateau://calibrate", summary: "Starts a calibration run, which takes several hours.", feature: .calibration),
             ShortcutLink(link: "plateau://pause", summary: "Pauses charging \(AppModel.pauseLasts).", feature: .pauseCharging),
             ShortcutLink(link: "plateau://resume", summary: "Resumes charging to your limit after a pause.", feature: .pauseCharging),
-            ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running.", feature: nil),
+            ShortcutLink(link: "plateau://stop", summary: "Stops a discharge, Top up or calibration that's running. Stopping an automatic discharge switches that setting off.", feature: nil),
             ShortcutLink(link: "plateau://lowpower/1", summary: "Turns Low Power Mode on for the power source in use. Put 0 at the end to turn it off.", feature: .lowPowerMode),
             ShortcutLink(link: "plateau://awake/60", summary: "Keeps the Mac awake for 60 minutes. Put 30, 180 or on (until you turn it off) at the end instead.", feature: nil),
             ShortcutLink(link: "plateau://awake/off", summary: "Lets the Mac sleep again.", feature: nil),

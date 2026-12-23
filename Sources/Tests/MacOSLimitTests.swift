@@ -890,7 +890,7 @@ struct MacOSLimitAppWiringTests {
         #expect(prefs.values == MCLValues(featureState: 1, limit: 90))
         #expect(model.limitInForce == 90, "shown straight away as pending")
         #expect(model.settings.chargeLimit == 90, "Plateau's own setting follows")
-        #expect(model.macOSLimitChangedByPlateau)
+        #expect(model.canUndoLimitChange)
         prefs.reported = 90                           // macOS's power agent catches up
         mac.run(5, model: model)
         #expect(model.macOSLimit == 90 && model.pendingMacOSLimit == nil)

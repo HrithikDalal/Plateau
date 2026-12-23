@@ -109,6 +109,9 @@ extension AppModel {
         return controller.holdLanded(at: at) ? "Charging pauses at \(at)%" : "Pausing charging…"
     }
 
+    /// During a heat pause: what pausing by hand adds to it.
+    var pauseHint: String? { requested.mode == .heatPaused ? "Until you resume" : nil }
+
     /// Why the helper can't be replaced or removed while a pause holds macOS's limit: yours goes back
     /// through it. Nil when this helper couldn't put it back anyway.
     var pauseHelperBlocker: String? {
