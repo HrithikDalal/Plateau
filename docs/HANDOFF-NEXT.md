@@ -823,8 +823,8 @@ means heat.
   with `docs/brand/kiln-badge.svg` (the white wordmark on a Charcoal tile, so it shows on light and dark
   pages). Of the kit's other logo files only `kiln-mark-white.svg` stays, for the banner's badge (2026-12-23).
 - **Still to do (you):**
-  - Upload `docs/brand/plateau-banner.png` as the repository's social preview (GitHub's Settings,
-    General, Social preview). GitHub has no API for it.
+  - Done 2026-12-23: `docs/brand/plateau-banner.png` is the repository's social preview (uploaded by
+    you; GitHub's `openGraphImageUrl` serves the same file).
   - Done 2026-12-23: release v0.2.0 "Plateau 0.2.0, by Kiln" (tag at fee6390, `Plateau-0.2.0.zip`
     SHA-256 `4f572a63…3d21`, built from a clean clone of the tag: 995 tests, admin 32, bundled helper
     `d24383df…` = the one installed here). The notes show the banner from the tag.
