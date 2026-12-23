@@ -100,4 +100,10 @@ struct StatusLineTests {
         #expect(LimitInput.snap(5, range: ChargeSettings.limitRange, step: 1) == ChargeSettings.limitRange.lowerBound)
         #expect(LimitInput.snap(63.4, range: ChargeSettings.limitRange, step: 1) == 63)
     }
+
+    /// The app's name keeps its capital.
+    @Test func namesKeepTheirCapital() {
+        #expect("Plateau can't read the battery".lowercasedFirst == "Plateau can't read the battery")
+        #expect("Plug in first".lowercasedFirst == "plug in first")
+    }
 }

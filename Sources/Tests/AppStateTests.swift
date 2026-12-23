@@ -115,6 +115,27 @@ struct SimulatorSeparationTests {
         #expect(mac.energyModeCalls.isEmpty, "\(mac.energyModeCalls)")
         #expect(!model.sim.lowPowerMode, "nor applied to the pretend battery after leaving it")
     }
+
+    /// Quitting while simulating sends the helper nothing from the simulator: only a reset.
+    @Test func quittingWhileSimulatingKeepsNothing() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 40
+        var requests: [HelperRequest] = []
+        var hooks = mac.hooks
+        let send = hooks.sendToHelper
+        hooks.sendToHelper = { r, done in requests.append(r); send(r, done) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
+        model.simulation = true
+        mac.run(10, model: model)
+        #expect(!model.requested.allowCharging, "the simulator holds its limit")
+        requests.removeAll()
+        model.shutdown()
+        #expect(requests.last?.command == .reset, "nothing from the simulator is kept")
+        #expect(!requests.contains { $0.state?.adapterEnabled == false })
+    }
 }
 
 @Suite("Top up: macOS reports 100% as no limit")

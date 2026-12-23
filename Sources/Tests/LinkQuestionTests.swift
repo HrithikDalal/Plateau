@@ -116,3 +116,66 @@ struct LinkQuestionTests {
         #expect(model.controller.calibration?.startedAt == mac.now, "allowed: a new run, from the first step")
     }
 }
+
+@Suite("What a link's question and answer say")
+@MainActor
+struct LinkWordingTests {
+    /// The question names the limit that will be set.
+    @Test func aLinkBelowMacOSsRangeNamesTheLimitThatWillBeSet() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 90)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        #expect(model.canSetMacOSLimit)
+        var asked: String?
+        model.confirmLink = { asked = $0; return true }
+        model.handle(url: try #require(URL(string: "plateau://limit/40")))
+        #expect(asked?.hasPrefix("Set the charge limit to 50% (asked for 40%") == true, "\(asked ?? "nil")")
+        #expect(AppModel.linkDescription(["limit", "70"]) == "Set the charge limit to 70%", "Plateau's own limit takes 70")
+    }
+
+    @Test func aLinkBelowPlateausRangeNamesTheLimitSet() throws {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.simulation = true
+        var asked: String?
+        model.confirmLink = { asked = $0; return true }
+        model.handle(url: try #require(URL(string: "plateau://limit/5")))
+        let low = model.limitInputRange.lowerBound
+        #expect(asked?.hasPrefix("Set the charge limit to \(low)% (asked for 5%") == true, "\(asked ?? "nil")")
+    }
+
+    @Test func aBlockedLimitLinkIsntAskedAbout() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        var asked = false
+        model.confirmLink = { _ in asked = true; return true }
+        model.handle(url: try #require(URL(string: "plateau://limit/90")))
+        #expect(!asked)
+        #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
+    }
+
+    @Test func aLongUnknownLinkIsShortenedInTheMessage() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        let long = "plateau://" + String(repeating: "x", count: 3000)
+        model.handle(url: URL(string: long)!)
+        let message = model.lastActionMessage ?? ""
+        #expect(message.hasPrefix("Unknown link: plateau://xxx"))
+        #expect(message.count <= "Unknown link: ".count + 60)
+        #expect(message.hasSuffix("\u{2026}"))
+        model.handle(url: URL(string: "plateau://awake/" + String(repeating: "9", count: 500))!)
+        #expect((model.lastActionMessage ?? "").count <= "Keep-awake links take 30, 60, 180, on or off: ".count + 60)
+        #expect(AppModel.shortLink(URL(string: "plateau://topup")!) == "plateau://topup")
+        withExtendedLifetime(mac) {}
+    }
+}

@@ -135,8 +135,8 @@ struct HelperReportingTests {
     }
 }
 
-@Suite("Helper hardening: from the independent review")
-struct HelperReviewFixTests {
+@Suite("Rollback: what the record says and what this process did")
+struct RollbackAndRecordTests {
     /// A switch-on whose write reports an error while the key already reads "on" clears the record;
     /// otherwise --reset and uninstall would fail forever.
     @Test func aFailingSwitchOnThatAlreadyReadsOnClearsTheRecord() throws {

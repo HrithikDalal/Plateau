@@ -30,7 +30,7 @@ private func recordedOffThenUnreadableAtStart(_ smc: FakeSMC, _ store: HelperSta
     return c
 }
 
-@Suite("Helper batch: rollback probes again before giving up")
+@Suite("Rollback probes again before giving up")
 struct RollbackReprobeTests {
     @Test func aKeyThatReadsAgainIsRestoredThroughTheFreshProbe() throws {
         let smc = FakeSMC.thisMac(); let store = batchStore()
@@ -63,7 +63,7 @@ struct RollbackReprobeTests {
     }
 }
 
-@Suite("Helper batch: floor failures are logged, not silent")
+@Suite("Floor failures are logged, not silent")
 struct FloorLoggingTests {
     @Test func failuresAreLoggedFirstThenEveryFiveMinutesAndRecoveryIsLogged() throws {
         let smc = FakeSMC.thisMac(); let store = batchStore(); let logs = LogBox()
@@ -85,7 +85,7 @@ struct FloorLoggingTests {
     }
 }
 
-@Suite("Helper batch: an unreadable charger key is reported")
+@Suite("An unreadable charger key is reported")
 struct UnreadableChargerKeyTests {
     @Test func anUnreadableChargerKeyIsReportedAndBlocksAPlainReset() {
         let smc = FakeSMC.thisMac(); let store = batchStore()
@@ -117,7 +117,7 @@ struct UnreadableChargerKeyTests {
     }
 }
 
-@Suite("Helper batch: a record is said to be cleared only once it's saved")
+@Suite("A record is said to be cleared only once it's saved")
 struct RecordSavedTests {
     @Test func confirmRestoredSaysWhenTheRecordCouldNotBeSaved() throws {
         let smc = FakeSMC.thisMac(); let store = batchStore()

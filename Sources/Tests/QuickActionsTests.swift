@@ -171,6 +171,57 @@ struct QuickActionsTests {
         #expect(!model.controller.topUpActive)
         withExtendedLifetime(mac) {}
     }
+
+    /// Top up works through macOS's limit, so it waits for that check, and says so.
+    @Test func topUpSaysWhichCheckItWaitsFor() {
+        let (_, model) = start(policy: WritePolicy(adapterControl: true))
+        #expect(model.feature(.topUp)?.state == .writeDisabled)
+        #expect(model.topUpBlocker?.full.hasPrefix("Waiting for the macOS Charge Limit check") == true)
+    }
+
+    @Test func anAutomaticDischargeCanBeStoppedFromThePopover() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 95)
+        model.settings.automaticDischarge = true
+        mac.run(20, model: model)
+        #expect(model.automaticDischargeRunning && mac.chargerOff)
+        #expect(model.quickItems.first == AppModel.QuickItem(title: "Stop discharge", action: .stopDischarge))
+        model.run(.stopDischarge)
+        mac.run(10, model: model)
+        #expect(!model.settings.automaticDischarge && !mac.chargerOff)
+        #expect(model.lastActionMessage == "Automatic discharge is off now. Switch it on again in Charge Control.")
+    }
+
+    /// No Top up or Discharge alongside a calibration.
+    @Test func noTopUpOrDischargeDuringACalibration() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.simulation = true
+        model.sim.charge = 70
+        model.tick(advanceSimulation: false)
+        model.startCalibration()
+        #expect(model.controller.calibration != nil)
+        #expect(model.topUpBlocker?.short == "Calibrating")
+        #expect(model.dischargeBlocker?.short == "Calibrating")
+        #expect(model.startDischarge(to: 50) != nil)
+        model.toggleTopUp()
+        #expect(!model.controller.topUpActive)
+    }
+
+    /// A saved Automatic discharge doesn't steer where it can't run.
+    @Test func aSavedAutomaticDischargeIsIgnoredWithoutTheHelper() {
+        let mac = FakeMac()
+        mac.installed = false
+        mac.level.percent = 95
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(model.requested.adapterEnabled, "nothing asks for the charger off")
+        #expect(!model.automaticDischargeRunning)
+        #expect(!model.quickItems.contains { $0.action == .stopDischarge })
+        #expect(!model.notices.contains { $0.contains("Discharge needs the helper") })
+    }
 }
 
 /// Overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
@@ -220,6 +271,29 @@ struct ActionMessageTests {
         model.startCalibration()
         model.dismissActionMessage()
         #expect(model.lastActionMessage == nil && model.lastActionMessageAt == nil)
+    }
+
+    @Test func theSameRefusalTwiceRenewsItsTimeAndCounts() {
+        let mac = FakeMac()
+        mac.cablePluggedIn = false
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.toggleTopUp()
+        let first = model.lastActionMessageAt
+        #expect(model.lastActionMessage?.hasPrefix("Top up didn't start") == true)
+        mac.run(60, model: model)
+        model.toggleTopUp()
+        #expect(model.actionMessageRepeats == 1)
+        #expect((model.lastActionMessageAt ?? .distantPast) > (first ?? .distantFuture), "the five minutes start again")
+    }
+
+    @Test func aMessageFromReadingsIsntCountedAsARepeat() {
+        let mac = FakeMac()
+        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
+        model.start()
+        model.lastActionMessage = "x"
+        model.lastActionMessage = "x"
+        #expect(model.actionMessageRepeats == 0)
     }
 }
 

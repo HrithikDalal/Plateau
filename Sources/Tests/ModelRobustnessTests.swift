@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Suite("App model: robustness (review 2026-12-20)")
+@Suite("App model: a kill, damaged tasks and the simulator")
 @MainActor
 struct ModelRobustnessTests {
     func storage() -> AppModel.Storage {
