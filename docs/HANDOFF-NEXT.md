@@ -825,7 +825,9 @@ means heat.
 - **Still to do (you):**
   - Upload `docs/brand/plateau-banner.png` as the repository's social preview (GitHub's Settings,
     General, Social preview). GitHub has no API for it.
-  - At the draft release (step 6 above), title it "Plateau 0.2.0, by Kiln" and attach the banner.
+  - Done 2026-12-23: release v0.2.0 "Plateau 0.2.0, by Kiln" (tag at fee6390, `Plateau-0.2.0.zip`
+    SHA-256 `4f572a63…3d21`, built from a clean clone of the tag: 995 tests, admin 32, bundled helper
+    `d24383df…` = the one installed here). The notes show the banner from the tag.
   - Decide whose name goes on the licence. LICENSE still names you as the copyright holder, and the
     kit's rule is that your name never appears in the brand. A licence holder has legal
     meaning, so this is yours to choose.
