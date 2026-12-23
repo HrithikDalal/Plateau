@@ -278,13 +278,17 @@ struct EnergyModeRecoveryTests {
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         let low = EnergyModeReading(battery: .automatic, charger: .low)
         let high = EnergyModeReading(battery: .automatic, charger: .high)
-        #expect(AppModel.highPutBack(low, startedAt: t, changedAt: t + 1, wantedSince: t) == .waitForReading,
+        #expect(AppModel.putBack(.high, on: .charger, low, startedAt: t, changedAt: t + 1, wantedSince: t) == .waitForReading,
                 "read before Plateau's High was confirmed: it can't say the High is gone")
-        #expect(AppModel.highPutBack(low, startedAt: t + 5, changedAt: t, wantedSince: t + 10) == .waitForReading)
-        #expect(AppModel.highPutBack(nil, startedAt: nil, changedAt: .distantPast, wantedSince: t) == .waitForReading)
-        #expect(AppModel.highPutBack(low, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .dropMark)
-        #expect(AppModel.highPutBack(high, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .send)
-        #expect(AppModel.highPutBack(EnergyModeReading(), startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
-        #expect(AppModel.highPutBack(nil, startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
+        #expect(AppModel.putBack(.high, on: .charger, low, startedAt: t + 5, changedAt: t, wantedSince: t + 10) == .waitForReading)
+        #expect(AppModel.putBack(.high, on: .charger, nil, startedAt: nil, changedAt: .distantPast, wantedSince: t) == .waitForReading)
+        #expect(AppModel.putBack(.high, on: .charger, low, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .dropMark)
+        #expect(AppModel.putBack(.high, on: .charger, high, startedAt: t + 10, changedAt: t, wantedSince: t + 10) == .send)
+        #expect(AppModel.putBack(.high, on: .charger, EnergyModeReading(), startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
+        #expect(AppModel.putBack(.high, on: .charger, nil, startedAt: t + 10, changedAt: t, wantedSince: t) == .send)
+        let battery = EnergyModeReading(battery: .low, charger: .high)
+        #expect(AppModel.putBack(.low, on: .battery, battery, startedAt: t + 10, changedAt: t, wantedSince: t) == .send,
+                "the low-battery rule's Low is judged on the battery's reading")
+        #expect(AppModel.putBack(.low, on: .battery, high, startedAt: t + 10, changedAt: t, wantedSince: t) == .dropMark)
     }
 }

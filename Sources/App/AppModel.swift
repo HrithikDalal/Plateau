@@ -279,6 +279,20 @@ final class AppModel {
     /// A change the rules want that the helper hasn't confirmed yet, and when it was last sent.
     var energyModePending: EnergyModeChange?
     var energyModeLastAttempt = Date.distantPast
+    /// The low-battery rule turned the battery's Low Power on and it hasn't been put back: what the battery
+    /// had before (saved: a relaunch, or the Mac restarting, mustn't leave it for the next unplug). Nil
+    /// otherwise. See `stepLowPowerRules` in AppModel+EnergyMode.swift.
+    var lowRuleBatteryBefore: EnergyMode? {
+        didSet {
+            guard lowRuleBatteryBefore != oldValue else { return }
+            if lowRuleBatteryBefore == nil { lowRulePutBackGaveUpAt = nil }
+            save()
+        }
+    }
+    /// Since when putting it back has been wanted (nil: not wanted), and when it was last given up after
+    /// five failed tries (it's then tried every five minutes).
+    var lowRulePutBackSince: Date?
+    var lowRulePutBackGaveUpAt: Date?
     /// Low Power rule changes the helper hasn't confirmed yet (AppModel+EnergyMode.swift), and when they
     /// were last sent.
     var lowPowerPending: [LowPowerWaiting] = []
@@ -710,7 +724,7 @@ final class AppModel {
             let changes = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode)
                 .filter { !(energyModeRulesActive && $0.source == .charger) }
             if !simulation {
-                stepLowPowerRules(changes, situationChanged: lowPowerEngine.lastSituation != before)
+                stepLowPowerRules(changes, situation: lowPowerEngine.lastSituation, situationChanged: lowPowerEngine.lastSituation != before)
             } else if !changes.isEmpty {
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
@@ -1571,8 +1585,10 @@ final class AppModel {
     /// `completion` gets the helper's answer: nil when it changed, else why not (a scheduled task logs it).
     /// `byRule`: a Low Power rule's change (AppModel+EnergyMode.swift). Any other call is the user's (a
     /// switch, a scheduled task, a link): their newest choice for that source, so a rule's change still
-    /// waiting there is dropped.
-    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, byRule: Bool = false, completion: ((String?) -> Void)? = nil) {
+    /// waiting there is dropped, and so is the low-battery rule's Low Power to put back on battery.
+    /// `offMode`: the mode "off" sets (Automatic but for the low-battery rule's put-back).
+    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, byRule: Bool = false, offMode: EnergyMode = .automatic,
+                         completion: ((String?) -> Void)? = nil) {
         // Without a reading the power source in use isn't known (UI r5 M2).
         if source == nil && !simulation && snapshot == nil {
             say("Low Power Mode wasn't changed: Plateau can't read the battery, so it doesn't know which power source is in use.")
@@ -1581,7 +1597,10 @@ final class AppModel {
         }
         let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
         let source = source ?? inUse
-        if !byRule && !simulation { lowPowerPending.removeAll { $0.change.source == source } }
+        if !byRule && !simulation {
+            lowPowerPending.removeAll { $0.change.source == source }
+            if source == .battery { lowRuleBatteryBefore = nil }
+        }
         if simulation {
             // The simulator keeps one setting: only a change for the source in use shows.
             if source == inUse { sim.lowPowerMode = on }
@@ -1604,7 +1623,7 @@ final class AppModel {
             completion?(nil)
             return
         }
-        let mode: EnergyMode = on ? .low : .automatic
+        let mode: EnergyMode = on ? .low : offMode
         helperSend(HelperRequest(command: .setEnergyMode, energyMode: mode, energyModeSource: source)) { [weak self] r in
             var why: String?
             switch r {
@@ -1931,6 +1950,9 @@ final class AppModel {
         /// True while Plateau has set the charger's Energy Mode to High; nil otherwise (so older state
         /// and state that never used it encode as before).
         var energyModeSetHigh: Bool?
+        /// What the battery had before the low-battery rule's Low Power, while that's still to put back;
+        /// nil otherwise (so older state and state that never used it encode as before).
+        var lowRuleBatteryBefore: EnergyMode?
         /// True once the first-launch helper offer was answered (or a helper was found); nil before.
         var helperPromptAnswered: Bool?
         /// 1 from 2026-12-20. Absent in state saved before then.
@@ -1978,6 +2000,7 @@ final class AppModel {
             notificationPlanner = s.notificationPlanner ?? NotificationPlanner()
             energyModeRules = s.energyModeRules ?? EnergyModeRules()
             energyModeSetHigh = s.energyModeSetHigh ?? false
+            lowRuleBatteryBefore = s.lowRuleBatteryBefore
             helperPromptAnswered = s.helperPromptAnswered ?? false
         }
         if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
@@ -1995,6 +2018,7 @@ final class AppModel {
                        notificationSettings: notificationSettings, notificationPlanner: notificationPlanner,
                        energyModeRules: energyModeRules == EnergyModeRules() ? nil : energyModeRules,
                        energyModeSetHigh: energyModeSetHigh ? true : nil,
+                       lowRuleBatteryBefore: lowRuleBatteryBefore,
                        helperPromptAnswered: helperPromptAnswered ? true : nil,
                        schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
@@ -2055,6 +2079,7 @@ extension AppModel.Stored {
         notificationPlanner = (try? c.decodeIfPresent(NotificationPlanner.self, forKey: .notificationPlanner)) ?? nil
         energyModeRules = (try? c.decodeIfPresent(EnergyModeRules.self, forKey: .energyModeRules)) ?? nil
         energyModeSetHigh = (try? c.decodeIfPresent(Bool.self, forKey: .energyModeSetHigh)) ?? nil
+        lowRuleBatteryBefore = (try? c.decodeIfPresent(EnergyMode.self, forKey: .lowRuleBatteryBefore)) ?? nil
         helperPromptAnswered = (try? c.decodeIfPresent(Bool.self, forKey: .helperPromptAnswered)) ?? nil
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
     }

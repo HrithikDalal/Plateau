@@ -30,7 +30,7 @@ extension AppModel {
     /// - High that Plateau set is put back to Automatic whenever the rules no longer want High (too warm,
     ///   a weak charger) or are switched off, even with no transition (after a relaunch, say): it's saved.
     ///   Only Plateau's own High, though: macOS is read again first, and a charger it shows in another
-    ///   mode (chosen in System Settings, or Low Power from Plateau) is left as it is (`highPutBack`).
+    ///   mode (chosen in System Settings, or Low Power from Plateau) is left as it is (`putBack`).
     func stepEnergyModeRules(_ s: BatterySnapshot) {
         guard canSwitchEnergyMode else { return }
         let now = currentDate()
@@ -50,8 +50,8 @@ extension AppModel {
         } else if putBackWanted, energyModePending == nil,
                   energyModeFailures < Self.energyModeMaxTries
                     || now.timeIntervalSince(energyModeLastAttempt) >= Self.energyModePutBackSlowRetry || now < energyModeLastAttempt {
-            switch Self.highPutBack(energyModeReading, startedAt: energyModeReadingStartedAt, changedAt: energyModeChangedAt,
-                                    wantedSince: energyModePutBackSince ?? now) {
+            switch Self.putBack(.high, on: .charger, energyModeReading, startedAt: energyModeReadingStartedAt,
+                                changedAt: energyModeChangedAt, wantedSince: energyModePutBackSince ?? now) {
             case .send:
                 energyModePending = EnergyModeChange(.automatic, .charger)
                 fresh = true
@@ -75,6 +75,10 @@ extension AppModel {
     struct LowPowerWaiting: Equatable {
         var change: LowPowerChange
         var failures = 0
+        /// The low-battery rule's Low Power: what the battery had before it, kept once it's confirmed.
+        var lowRuleBefore: EnergyMode?
+        /// Putting back the low-battery rule's Low Power, to this mode.
+        var putBackTo: EnergyMode?
     }
 
     /// The Low Power rules' changes on the real Mac (the simulator's go straight to the pretend battery).
@@ -82,33 +86,81 @@ extension AppModel {
     /// Mode change keeps failing"): sent again every 30 s until the helper confirms, each at most five
     /// times, and only while the situation they were made for lasts. While a setup check runs the helper
     /// refuses them all (a check can take 15 minutes), so they wait without using up tries.
-    func stepLowPowerRules(_ changes: [LowPowerChange], situationChanged: Bool) {
+    ///
+    /// The low-battery rule's Low Power is Plateau's to put back, like the High Power rules' High: what the
+    /// battery had before is saved (`lowRuleBatteryBefore`) and put back whenever the battery is above the
+    /// low level or on the charger, even with no change of situation (after a relaunch, say). Only if
+    /// macOS still shows the battery in Low Power, though (`putBack`): a mode chosen since is left.
+    func stepLowPowerRules(_ changes: [LowPowerChange], situation: LowPowerRules.Situation?, situationChanged: Bool) {
         let now = currentDate()
         if situationChanged { lowPowerPending = [] }
-        for c in changes {
+        if !lowPowerRules.enabled { lowRuleBatteryBefore = nil }   // the rules forget what they did when switched off
+        var fresh = false
+        for c in changes where !(lowRuleBatteryBefore != nil && c == LowPowerChange(false, .battery)) {   // put back below
+            var w = LowPowerWaiting(change: c)
+            if c == LowPowerChange(true, .battery), situation == .batteryLow {
+                let current = energyModeReadingStartedAt.map { $0 >= energyModeChangedAt } == true
+                let read = current ? energyModeReading?.battery : nil
+                w.lowRuleBefore = read.flatMap { $0 == .low ? nil : $0 } ?? lowRuleBatteryBefore ?? .automatic
+            }
             lowPowerPending.removeAll { $0.change.source == c.source }
-            lowPowerPending.append(LowPowerWaiting(change: c))
+            lowPowerPending.append(w)
+            fresh = true
+        }
+        let putBackWanted = lowRuleBatteryBefore != nil && situation != nil && situation != .batteryLow
+        if !putBackWanted { lowRulePutBackSince = nil }
+        else if lowRulePutBackSince.map({ now < $0 }) ?? true { lowRulePutBackSince = now }
+        if putBackWanted, let before = lowRuleBatteryBefore, !lowPowerPending.contains(where: { $0.change.source == .battery }) {
+            if lowPowerRules.wanted(in: .battery) == true {
+                lowRuleBatteryBefore = nil   // the battery rule wants Low Power there: it's that rule's now
+            } else if lowRulePutBackGaveUpAt.map({ now.timeIntervalSince($0) >= Self.energyModePutBackSlowRetry || now < $0 }) ?? true {
+                switch Self.putBack(.low, on: .battery, energyModeReading, startedAt: energyModeReadingStartedAt,
+                                    changedAt: energyModeChangedAt, wantedSince: lowRulePutBackSince ?? now) {
+                case .send:
+                    // After giving up, one try each time.
+                    let failures = lowRulePutBackGaveUpAt == nil ? 0 : Self.energyModeMaxTries - 1
+                    lowPowerPending.append(LowPowerWaiting(change: LowPowerChange(false, .battery), failures: failures, putBackTo: before))
+                    fresh = true
+                case .dropMark:
+                    lowRuleBatteryBefore = nil   // another mode was chosen since: that choice stays
+                case .waitForReading:
+                    if !energyModeReadInFlight { lastEnergyModeRead = .distantPast }   // read at the next tick
+                }
+            }
         }
         guard !lowPowerPending.isEmpty,
-              !changes.isEmpty || now.timeIntervalSince(lowPowerLastAttempt) >= Self.energyModeRetryInterval || now < lowPowerLastAttempt,
+              fresh || now.timeIntervalSince(lowPowerLastAttempt) >= Self.energyModeRetryInterval || now < lowPowerLastAttempt,
               !setupCheckInProgress(now: now) else { return }
         lowPowerLastAttempt = now
         let waiting = lowPowerPending
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.simulation else { return }
-                for w in waiting { self.sendLowPowerRule(w.change) }
+                for w in waiting { self.sendLowPowerRule(w) }
             }
         }
     }
 
-    private func sendLowPowerRule(_ change: LowPowerChange) {
-        setLowPowerMode(change.on, source: change.source, byRule: true) { [weak self] why in
-            guard let self, let i = self.lowPowerPending.firstIndex(where: { $0.change == change }) else { return }
-            guard let why else { self.lowPowerPending.remove(at: i); return }
+    private func sendLowPowerRule(_ w: LowPowerWaiting) {
+        setLowPowerMode(w.change.on, source: w.change.source, byRule: true, offMode: w.putBackTo ?? .automatic) { [weak self] why in
+            guard let self, let i = self.lowPowerPending.firstIndex(where: { $0.change == w.change }) else { return }
+            guard let why else {
+                self.lowPowerPending.remove(at: i)
+                // The low-battery rule's Low is now Plateau's to put back; any other rule change on battery
+                // replaces it.
+                if let before = w.lowRuleBefore { self.lowRuleBatteryBefore = before }
+                else if w.change.source == .battery { self.lowRuleBatteryBefore = nil }
+                return
+            }
             self.lowPowerPending[i].failures += 1
             if self.lowPowerPending[i].failures >= Self.energyModeMaxTries {
                 self.lowPowerPending.remove(at: i)
+                if w.putBackTo != nil {
+                    self.lowRulePutBackGaveUpAt = self.currentDate()
+                    let minutes = Int(Self.energyModePutBackSlowRetry / 60)
+                    self.lastActionMessage = "Low Power Mode wasn't turned off on battery: \(why). Plateau tries again every \(minutes) minutes."
+                    return
+                }
                 self.lastActionMessage = "Low Power Mode wasn't changed after \(Self.energyModeMaxTries) tries: \(why). Plateau stops trying until you plug in, unplug or the battery reaches the low level."
             } else {
                 self.lastActionMessage = "Low Power Mode wasn't changed: \(why). Plateau tries again."
@@ -116,16 +168,18 @@ extension AppModel {
         }
     }
 
-    enum HighPutBack: Equatable { case send, dropMark, waitForReading }
+    enum PutBack: Equatable { case send, dropMark, waitForReading }
 
-    /// Whether to put back a High that Plateau set, by macOS's reading. It counts only if its read started
-    /// after Plateau's last confirmed change (an older one can't tell that the High is gone) and since the
-    /// put-back was wanted (so a mode chosen a moment ago is seen). A charger read in another mode isn't
-    /// Plateau's any more. Read with nothing reported for the charger: put back, as before readings existed.
-    static func highPutBack(_ reading: EnergyModeReading?, startedAt: Date?, changedAt: Date, wantedSince: Date) -> HighPutBack {
+    /// Whether to put back a mode Plateau set on `source` (the High Power rules' High on the charger, the
+    /// low-battery rule's Low on battery), by macOS's reading. It counts only if its read started after
+    /// Plateau's last confirmed change (an older one can't tell that the mode is gone) and since the
+    /// put-back was wanted (so a mode chosen a moment ago is seen). A source read in another mode isn't
+    /// Plateau's any more. Read with nothing reported for the source: put back, as before readings existed.
+    static func putBack(_ set: EnergyMode, on source: PowerSourceScope, _ reading: EnergyModeReading?,
+                        startedAt: Date?, changedAt: Date, wantedSince: Date) -> PutBack {
         guard let startedAt, startedAt >= changedAt, startedAt >= wantedSince else { return .waitForReading }
-        guard let mode = reading?.charger else { return .send }
-        return mode == .high ? .send : .dropMark
+        guard let mode = reading?.mode(for: source) else { return .send }
+        return mode == set ? .send : .dropMark
     }
 
     /// A change the helper confirmed. Anything but High on the charger replaces whatever High was there,

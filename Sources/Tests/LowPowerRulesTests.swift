@@ -137,8 +137,10 @@ struct LowPowerRulesModelTests {
     /// The daemon refuses every Energy Mode change while a setup check runs.
     final class CheckRunning { var now = false; var refused = 0 }
 
-    func start(_ mac: FakeMac, check: CheckRunning? = nil) -> AppModel {
+    /// `reads`: macOS's Energy Mode is read from the fake (`pmset -g custom`), as the app reads it.
+    func start(_ mac: FakeMac, check: CheckRunning? = nil, storage: AppModel.Storage? = nil, reads: Bool = false) -> AppModel {
         var hooks = mac.hooks
+        if reads { hooks.readEnergyModes = { [unowned mac] in EnergyModeReading(battery: mac.energyMode[.battery], charger: mac.energyMode[.charger]) } }
         if let check {
             let send = hooks.sendToHelper
             hooks.sendToHelper = { req, done in
@@ -150,9 +152,27 @@ struct LowPowerRulesModelTests {
                 send(req, done)
             }
         }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        let model = storage.map { AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: $0) }
+            ?? AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
         return model
+    }
+
+    func storage() -> AppModel.Storage {
+        AppModel.Storage(defaults: MemoryStateStore(),
+                         historyDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("plateau-lowpower-\(UUID().uuidString)"))
+    }
+
+    /// On battery at 25%, then the low level: the rule turns the battery's Low Power on.
+    func reachTheLowLevel(_ mac: FakeMac, _ model: AppModel) async {
+        mac.cablePluggedIn = false
+        mac.level.percent = 25
+        model.lowPowerRules = rules()
+        mac.run(10, model: model)
+        mac.level.percent = 20
+        mac.run(10, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .low, "the rule turned it on")
     }
 
     func rules(charger: LowPowerRules.Action = .leave, battery: LowPowerRules.Action = .leave, low: Int? = 20) -> LowPowerRules {
@@ -280,5 +300,124 @@ struct LowPowerRulesModelTests {
         mac.setupStatus = SetupStatus()
         mac.run(40, model: model); await drainMain()
         #expect(mac.energyMode[.charger] == .high, "\(mac.energyModeCalls)")
+    }
+
+    // MARK: The low-battery rule's Low Power is Plateau's to put back
+
+    /// It's saved: Plateau quitting or the Mac restarting on battery doesn't leave it for the next unplug.
+    @Test func theLowRulesLowPowerIsPutBackAfterARelaunch() async throws {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let saved = storage()
+        let first = start(mac, storage: saved)
+        await reachTheLowLevel(mac, first)
+        let second = start(mac, storage: saved)
+        mac.run(10, model: second)
+        mac.cablePluggedIn = true
+        mac.run(20, model: second)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .automatic, "\(mac.energyModeCalls)")
+        second.save()
+        let text = String(decoding: try #require(saved.defaults.data(forKey: "plateau.state")), as: UTF8.self)
+        #expect(!text.contains("lowRuleBatteryBefore"), "nothing of Plateau's left: nothing written")
+    }
+
+    /// The Mac ran flat at the low level and opens Plateau already on the charger: there's no plug-in to
+    /// see, and it's still put back.
+    @Test func theLowRulesLowPowerIsPutBackWhenPlateauOpensOnTheCharger() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let saved = storage()
+        let first = start(mac, storage: saved)
+        await reachTheLowLevel(mac, first)
+        mac.cablePluggedIn = true
+        mac.level.percent = 40
+        let second = start(mac, storage: saved)
+        mac.run(20, model: second)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .automatic, "\(mac.energyModeCalls)")
+    }
+
+    /// What the battery had before the rule (High Power, chosen in System Settings) is what comes back.
+    @Test func theLowRulePutsBackWhatTheBatteryHadBefore() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .high, .charger: .automatic]
+        let model = start(mac, reads: true)
+        await reachTheLowLevel(mac, model)
+        mac.cablePluggedIn = true
+        mac.run(20, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .high, "\(mac.energyModeCalls)")
+    }
+
+    /// Changed in System Settings since (here to High Power): not Plateau's any more, so left as it is.
+    @Test func aBatteryModeChosenSinceIsLeft() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac, reads: true)
+        await reachTheLowLevel(mac, model)
+        mac.energyMode[.battery] = .high
+        mac.cablePluggedIn = true
+        mac.run(30, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .high, "\(mac.energyModeCalls)")
+        #expect(model.lowRuleBatteryBefore == nil)
+    }
+
+    /// While Energy Mode can't be switched (the helper down, or its switch off) it waits, and is put back
+    /// once it can be.
+    @Test func theLowRulesLowPowerWaitsWhileItCantBeSwitched() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac)
+        await reachTheLowLevel(mac, model)
+        mac.helperDown = true
+        mac.run(40, model: model)
+        mac.cablePluggedIn = true
+        mac.run(60, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .low)
+        mac.helperDown = false
+        mac.run(60, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .automatic, "\(mac.energyModeCalls)")
+    }
+
+    /// A put-back that keeps failing is given up after five tries, as the High Power rules' is, and then
+    /// tried every five minutes rather than every 30 seconds.
+    @Test func aPutBackThatKeepsFailingIsTriedEveryFiveMinutes() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac)
+        await reachTheLowLevel(mac, model)
+        let tries = { mac.energyModeCalls.filter { $0 == EnergyModeChange(.automatic, .battery) }.count }
+        mac.energyModeExitStatus = 1
+        mac.cablePluggedIn = true
+        for _ in 0..<6 { mac.run(30, model: model); await drainMain() }
+        #expect(tries() == 5, "\(mac.energyModeCalls)")
+        #expect(model.lastActionMessage?.hasSuffix("Plateau tries again every 5 minutes.") == true, "\(model.lastActionMessage ?? "")")
+        for _ in 0..<7 { mac.run(30, model: model); await drainMain() }
+        #expect(tries() == 5, "nothing for five minutes")
+        for _ in 0..<4 { mac.run(30, model: model); await drainMain() }
+        #expect(tries() == 6, "then one try")
+        mac.energyModeExitStatus = 0
+        for _ in 0..<12 { mac.run(30, model: model); await drainMain() }
+        #expect(mac.energyMode[.battery] == .automatic && model.lowRuleBatteryBefore == nil, "\(mac.energyModeCalls)")
+    }
+
+    /// Turning the rules off forgets what they did (`turningTheRulesOffForgetsWhatTheyDid`): the battery's
+    /// Low Power is left as it is, as every other rule's setting is.
+    @Test func switchingTheRulesOffLeavesTheirLowPower() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = start(mac)
+        await reachTheLowLevel(mac, model)
+        model.lowPowerRules.enabled = false
+        mac.run(10, model: model)
+        mac.cablePluggedIn = true
+        mac.run(30, model: model)
+        await drainMain()
+        #expect(mac.energyMode[.battery] == .low)
+        #expect(model.lowRuleBatteryBefore == nil)
     }
 }
