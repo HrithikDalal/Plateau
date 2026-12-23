@@ -92,6 +92,11 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   stopped there, holding 75% at 0 mA with the charger connected (watched for 10 minutes). So Plateau offers 50–100% in steps of 5. 50–70% aren't checked
   here (other projects report 50% and 55% on macOS 27.0–27.2), nor is what System Settings then shows.
   Plateau reads `battlimit` after every change and says so if macOS doesn't take it.
+- **An exact limit set mid-charge, checked on this Mac (2026-12-23).** Typed by hand by the owner: 85%
+  from the 75% hold (charging began within about 16 s of macOS listing it), then 77% while charging at
+  5.4 A. macOS took 77% as the battery reached 76%, and charging stopped at 77%: 0 mA for 5 minutes with
+  the charger connected. So limits off the 5% steps work, and a limit near the current charge acts as a
+  pause. Plateau itself still sets steps of 5.
 
 ## 2. Write controls (defence in depth)
 
