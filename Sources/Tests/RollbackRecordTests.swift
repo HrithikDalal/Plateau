@@ -264,7 +264,9 @@ struct OlderHelperLockTests {
     /// the record afresh, so both entries are kept.
     @Test func anOlderBuildThatFinishesInTimeKeepsBothEntries() throws {
         let dir = folder()
-        let store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        var waiting = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        waiting.oldLockTimeout = 3                                       // well past the older build's 0.1 s
+        let store = waiting
         try store.save(HelperState())
         let old = holdOldLock(store.path + ".lock")
         let stale = store.read().state
