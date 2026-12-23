@@ -58,12 +58,13 @@ is saved with the app's state first, and put back when the pause ends.
   least 5 minutes. It's put back before sleep: nothing is awake to end it then.
 - The lowest pause is 50%, the lowest limit Plateau sets. One percent from the limit or closer, there's
   nothing to pause.
-- If macOS doesn't take the limit, or it's changed elsewhere (System Settings), the pause ends with a
-  message, and a limit set elsewhere stays.
+- If macOS doesn't take the limit or charges past it, or it's changed or switched off elsewhere (System
+  Settings, Charge to Full Now), the pause ends with a message. A limit set elsewhere stays.
 - **The helper doesn't end a pause by itself.** It leaves macOS's limit alone at start-up, at sleep and when
   the app goes silent (§2). So after a crash or a force quit, macOS holds the paused limit until Plateau is
   next opened, which puts yours back and ends the pause. `--reset` also undoes it.
-- Pauses need a helper built from the same code as the app: only that one can put back a limit it is told to expect.
+- Pauses need a helper built from the same code as the app: only that one is sure to say what macOS's
+  preferences hold, which every step goes by (§2).
 - **Evidence:** a limit 2 points above the charge, set by hand while charging, was taken and held (77% at
   75%, §1a). One point above, which is what Plateau sends, hasn't been tried, nor whether macOS starts
   charging again after a raise of less than 5 points.
@@ -308,8 +309,8 @@ doesn't ask for it, and the app says it can't check this yet on a Mac with no li
 | Rollback record from a helper that had the MagSafe light | The light's entry (`led`) and its saved byte (`ledOriginal`) are dropped as the record loads: they aren't outstanding, they don't block `--reset` or uninstalling, and the light is never written. Every other entry loads and restores as before (`LightRemovalTests`). |
 | Files from before the pause key went (2026-12-23) | Saved settings and state that still hold Sailing, Stop charging when sleeping, Keep the limit after quitting or Stay awake until the limit load with those switches ignored, and the next save drops them. A policy that names `chargeInhibit` loads with that key ignored. A rollback record that lists the pause key (`inhibit`) loads without it: it isn't outstanding, doesn't block `--reset` or uninstalling, and no pause key is written; a charger entry beside it is still restored. An unreadable record is taken to list only the charger (`PauseKeyRemovalTests`). |
 | macOS Charge Limit set by Plateau | Before the first change, the two preference values (or their absence) are saved in `helper-state.json`, with the value about to be written; if that can't be saved, nothing is written. Every write is read back. A write that fails or doesn't read back is undone by the same request, back to what the preferences held just before it, and the record goes back with it; a request refused before writing changes nothing. So a failed request never restores an older original over an earlier lift or a limit chosen in System Settings since. **Start-up, the watchdog, sleep, quitting the app and switching to simulation leave it alone** (quitting does put back a limit changed for a Top up, calibration or pause, and a heat pause is put back before sleep: next rows): it is a lasting setting like the one in System Settings, and leaving it can't harm the battery. Only `--reset` (which uninstalling runs) or the app's **Put back original** restores the recorded values exactly, read back again; if the limit was changed elsewhere since (System Settings, another app), they leave the newer choice alone and clear the record. A corrupt record never writes these preferences; an untrusted one is cleared without writing its values. |
-| Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state, so a relaunch still puts it back. Before putting it back the app reads macOS's limit again, then asks the helper, which writes only if the preferences still hold the 100% Plateau wrote; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. A failed lift stops Top up or calibration and says so; a failed put-back is retried every 30 s, never in a tight loop. Quitting Plateau puts the limit back too, also when you quit from the simulator after a real lift. If that put-back is refused or fails, or Plateau crashes or is killed during Top up, macOS stays at 100% until Plateau, run again on the real battery, puts it back, `--reset` is run, or the limit is set in System Settings. A lift that would come right after macOS's limit check waits for a reading taken after the check ended, so the value put back later is yours, not the check's raised limit. While the limit is lifted for a Top up or calibration that can run, or waits to be put back, Plateau asks for no setup check (§2a). |
-| A pause that holds macOS's limit (yours, or heat protection's) | The same way as a Top up, with the pause's own percentage in place of 100%: your limit is saved with the app's state before anything is sent, and the put-back names the value it expects, so the helper writes only if the preferences still hold exactly that. A refused pause ends at once, with a message. Plateau crashing or being killed leaves the paused limit in macOS until Plateau is next opened (it ends the pause and puts yours back), `--reset` is run, or the limit is set in System Settings: the battery stays lower than your limit, never higher. The helper isn't updated or removed from the app while a pause holds the limit. |
+| Top up or calibration with macOS's limit | The app lifts the limit to 100% while either runs and puts the previous value back when it ends (unplugging ends Top up). The previous value is saved with the app's state before anything is sent, so a relaunch still puts it back. Every reply from the helper says what macOS's two preferences hold (not while a setup check has its own limit there), and the app goes by that alone: an answer that got lost is settled by the next reply, never by assuming the change was or wasn't made. Every change names the value it replaces, and the helper writes only if the preferences still hold it; a limit changed elsewhere meanwhile (System Settings, another app) is left as it is, with a message. With macOS's limit switched off, or set aside for Charge to Full Now, nothing is written and the saved limit waits until it's on again. A refused lift stops Top up or calibration and says so; a refused put-back is tried again after 30 s, one without an answer after 10 s, never in a tight loop. Quitting Plateau puts the limit back too, also when you quit from the simulator after a real lift. If that put-back is refused or fails, or Plateau crashes or is killed during Top up, macOS stays at 100% until Plateau, run again on the real battery, puts it back, `--reset` is run, or the limit is set in System Settings. A lift that would come right after macOS's limit check waits for a reading taken after the check ended, so the value put back later is yours, not the check's raised limit. While the limit is lifted for a Top up or calibration that can run, or waits to be put back, Plateau asks for no setup check (§2a). |
+| A pause that holds macOS's limit (yours, or heat protection's) | The same way as a Top up, with the pause's own percentage in place of 100%. A refused pause ends at once, with a message; one macOS doesn't take, or charges past, ends once that shows, and your limit goes back. A heat pause holds through a moment without the helper, and if macOS doesn't hold it, the charger switch does the job until the next unplug. Quitting, sleep (for a heat pause) and switching to the simulator put your limit back at once, behind any request still waiting, and wait for the helper's answer. Plateau crashing or being killed leaves the paused limit in macOS until Plateau is next opened (it ends the pause and puts yours back), `--reset` is run, or the limit is set in System Settings: the battery stays lower than your limit, never higher. The helper isn't updated or removed from the app while a pause holds the limit. |
 | `--verify-adapter` stopped (Ctrl-C, `kill`, closing the Terminal) | SIGINT/SIGTERM/SIGHUP only set a stop flag (dispatch source, not signal context). The test loop checks it 4 times a second, restores `CHIE` to `00`, reads it back and exits 130. |
 | `--verify-adapter`: Mac told to sleep (lid, Apple menu) | Idle sleep is refused and a no-idle-sleep assertion is held for the test. On forced sleep the test stops, restores and confirms `CHIE`, and only then lets the Mac sleep (waits up to 10 s). |
 | `--verify-adapter`: restore doesn't take | `CHIE` is read back after the restore; if it isn't `00` the restore is retried once. If it still isn't, the test prints **RESTORE FAILED** with the `--reset` command and exits 3, and the record stays on disk. |
@@ -340,7 +341,8 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   them. They can only do what the buttons do: discharge targets stay at 10% or more, and nothing runs
   that the policy doesn't allow. Plateau asks Allow or Cancel before a link that changes charging or
   Low Power Mode, keeps the Mac awake until turned off, or stops a running calibration. Cancel is the
-  default, so Return never allows a link.
+  default, so Return never allows a link. `plateau://resume` doesn't ask, so a page
+  could end your pause: that only goes back to your own limit.
 - Low Power Mode is Energy Mode's Low Power. When the policy allows Energy Mode (`powerMode`), Plateau
   sets it with `pmset -b|-c powermode 1` for one power source, never `-a`: the other source's Energy
   Mode is yours. Turning it off sets Automatic, and only over Low Power: a source in High Power stays as
@@ -360,6 +362,8 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   Plateau's own High back to Automatic. The simulator never changes the real Mac's Energy Mode: its
   Low Power rules keep their own memory, and a change decided on one side is dropped if Plateau
   switches sides before it is sent.
+- During a pause, choosing in System Settings exactly the percentage the pause holds can't be told from
+  Plateau's own change, so your earlier limit is put back when the pause ends.
 - Keep awake holds a standard idle-sleep (or display-sleep) assertion while it's on. macOS releases it
   when Plateau quits or crashes. It doesn't stop a forced sleep (lid closed, Apple menu → Sleep).
 - SIGKILL, a crash, a kernel panic or power loss during the off phase (usually about 60 s, about 120 s without a charger-input reading, at most 150 s) can't be caught. Without
@@ -462,8 +466,11 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
   protection's floor margin and charging window (`HeatTests`, `MacOSLimitAppWiringTests`); the
   macOS-limit put-back at quit (`MacOSLimitLiftTests`); the app's setup-check rules (`SetupAppTests`);
   the link questions (`LinkQuestionTests`); the pause key's removal and files from before it
-  (`PauseKeyRemovalTests`); pauses and heat protection on macOS's limit (`ChargingPauseTests`). None of
-  it has run on this Mac yet.
+  (`PauseKeyRemovalTests`); pauses and heat protection on macOS's limit (`ChargingPauseTests`); the one step that
+  decides every temporary change of the limit (`MacOSLimitMoveTests`); and lost, late and refused replies,
+  quitting, sleep and changes in System Settings during a pause, in chosen and in random order
+  (`PauseSequenceTests`; `PLATEAU_SEQUENCES=40` runs 12,000 random sequences). None of it has run on this
+  Mac yet.
 - **Not tested by any automated test:** the keep-awake power assertion and the idle-sleep assertion
   (real IOKit calls), the real `NSWorkspace` sleep and wake notifications (the tests call the same
   methods directly), and the real `pmset` call (tests inject a stand-in; they never reach `pmset`).
@@ -666,8 +673,8 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   it again itself. This doesn't protect against a program that can already change the app bundle's
   scripts (above).
 - **Nothing else starts meanwhile.** While an install, update, start or removal runs, including while
-  the password dialog is open, Plateau refuses to start a discharge, Top up or calibration, by hand or
-  on a schedule, because restarting the helper would end it halfway.
+  the password dialog is open, Plateau refuses to start a discharge, Top up, calibration or pause, by hand
+  or on a schedule, because restarting the helper would end it halfway.
 - **Fixed arguments.** The app passes only a fixed action (`install`, `remove`, `start`), the 64-hex
   checksum it was built with, and the fixed flags `--accept-leftovers` and `--forget` (remove, each at
   most once). The script refuses anything else, and adds `--consent` itself when it installs.
@@ -719,7 +726,8 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
     pass again before Energy Mode is back on, and the no-limit form of macOS's limit check.
   - The app's Start and Remove buttons.
   - Heat protection, Pause charging, calibration and keep awake. For pauses: a limit one point above the
-    charge, whether charging starts again after a raise of less than 5 points, and holds from 50% to 70%.
+    charge, whether charging starts again after a raise of less than 5 points, holds from 50% to 70%,
+    Charge to Full Now during a pause, and a limit chosen in System Settings during one.
   - A real "has powered on" message, `--reset` typed by hand or asking a running service, the daemon's
     exit when a check holds its lock, its SMC retry loop, its exit status 3 after an incomplete SIGTERM
     rollback, the idle-sleep refusal, the refusal to switch off without sleep notifications, and the

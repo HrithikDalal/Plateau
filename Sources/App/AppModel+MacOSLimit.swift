@@ -106,12 +106,6 @@ extension AppModel {
     /// The pause's limit is in the preferences; whether macOS follows it shows in `battlimit` and the battery.
     private func watchHold(_ hold: Int) {
         guard snapshot?.isPluggedIn == true else { return }
-        if limitWork.watching != hold {
-            // Plateau was opened again during the pause: macOS gets the same time to take the limit.
-            limitWork.watching = hold
-            if !holdTaken { macOSLimitTracker.sent(hold, at: currentDate()) }
-            return
-        }
         let settled = pendingMacOSLimit == nil && macOSLimitAwaitingNextPercent == nil
         let above = settled && (macOSLimit ?? 0) > hold
         guard limitWork.holdNotTaken || above || macOSFullCharge.active else { return }
@@ -135,7 +129,7 @@ extension AppModel {
     // MARK: Requests
 
     private func sendTemporaryLimit(_ value: Int, over: Int) {
-        if value == limitHold { limitWork.watching = value; limitWork.holdNotTaken = false }
+        if value == limitHold { limitWork.holdNotTaken = false }
         requestLimit(value, over: over) { [weak self] outcome, _ in
             guard let self else { return }
             switch outcome {
@@ -266,8 +260,7 @@ extension AppModel {
         /// `HelperLink.macOSLimitPrefsCount` must be past this before the preferences count as known.
         var prefsNeededPast = 0
         var retryAfter = Date.distantPast
-        /// The pause's limit being watched, and `battlimit` never showed it in the time macOS gets.
-        var watching: Int?
+        /// `battlimit` never showed the pause's limit in the time macOS gets.
         var holdNotTaken = false
         /// A limit the person set that macOS takes only at the next percent, or never took: until it's the
         /// one in force, the limit shown is the one macOS reports.

@@ -68,6 +68,18 @@ struct MacOSLimitTrackerTests {
         #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + MacOSLimitTracker.awaitingCap + 1).message != nil)
     }
 
+    /// One "not charging" reading in the middle of a charge isn't the end of it: macOS still waits for the
+    /// next percent, so nothing is reported as not taken.
+    @Test func oneOddNotChargingReadingDoesntStartTheGrace() {
+        var t = MacOSLimitTracker()
+        t.awaiting = .init(value: 61, fromPercent: 60, sentAt: t0)
+        _ = t.absorb(limit(80), battery: plugged(60), now: t0 + 60)
+        #expect(t.awaiting?.triggeredAt == t0 + 60)
+        _ = t.absorb(limit(80), battery: plugged(60, charging: true), now: t0 + 65)
+        #expect(t.absorb(limit(80), battery: plugged(60, charging: true), now: t0 + 61 + MacOSLimitTracker.awaitingGrace).message == nil)
+        #expect(t.awaiting?.value == 61)
+    }
+
     @Test func silenceOnBatteryKeepsTheLastReport() {
         var t = MacOSLimitTracker()
         _ = t.absorb(limit(80), battery: plugged(), now: t0)

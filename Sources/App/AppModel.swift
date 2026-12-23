@@ -1182,7 +1182,9 @@ final class AppModel {
         // Steps of 5, as the gauge, the stepper and System Settings offer: a link's 83 is never
         // written. Only a pause uses values in between.
         let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
-        guard value != limitInForce else { completion?(.done); return }
+        // Measured against the limit chosen last, not the one still in force: mid-charge macOS keeps the old one
+        // for minutes, and choosing that one again is a real change. One macOS never took is sent again.
+        guard value != limitChosen || limitWork.neverTaken == value else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
             if !limitPrefsOff {
                 // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.

@@ -52,7 +52,7 @@ follows the other app. Hard requirements from the owner:
   plain slider.
 - Limit range 20–100% where the limit isn't macOS's (the simulator's pretend battery holds it; on a real
   Mac nothing can, and the notice says so); where the limit is macOS's own Charge Limit,
-  the gauge, stepper and VoiceOver offer only 80–100% in steps of 5 (what macOS accepts); heat threshold 25–50 °C (default 35); a 5-minute heat hold
+  the gauge, stepper and VoiceOver offer 50–100% in steps of 5 (80–100% until 2026-12-23); heat threshold 25–50 °C (default 35); a 5-minute heat hold
   as the other app documents. (The sailing band, 1–20%, went with sailing on 2026-12-23.)
 - Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
 - Schedule grace window 10 min; catch-up off by default; 200-entry log.
@@ -65,6 +65,6 @@ follows the other app. Hard requirements from the owner:
 - Not yet run on this Mac: heat protection, calibration and keep awake, and protocol 6 (its Energy Mode
   version 2 check and the no-limit form of the macOS Charge Limit check). SAFETY §6 lists what has run.
 - This Mac has no SMC key that pauses charging. Its limit is macOS's own Charge Limit, which Plateau sets
-  through the helper within 80–100% once the macOS Charge Limit check passes (SAFETY §1, §1a). `CHIE`
+  through the helper within 50–100% once the macOS Charge Limit check passes (SAFETY §1, §1a). `CHIE`
   (the charger switch) is the only SMC key Plateau writes. The MagSafe light (`ACLC`) failed its check on
   2026-12-22 and was removed.

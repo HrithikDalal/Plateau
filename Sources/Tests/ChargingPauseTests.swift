@@ -173,6 +173,26 @@ struct HeatHoldRuleTests {
         #expect(step(&d, reading(61, temp: 33, charging: false), s, 660).limitHold == nil)
     }
 
+    /// Resuming within the five minutes a heat pause lasts: charging starts, it doesn't stay paused for them.
+    @Test func resumingAPauseTakenOverFromHeatProtectionCharges() {
+        var c = ChargeController(); let s = settings(heat: true)
+        _ = step(&c, reading(60, temp: 37), s, 0)
+        c.startPause(at: 61)
+        _ = step(&c, reading(61, temp: 33, charging: false), s, 60)
+        c.stopPause()
+        let out = step(&c, reading(61, temp: 33, charging: false), s, 120)
+        #expect(out.limitHold == nil && out.allowCharging && out.adapterEnabled)
+    }
+
+    /// The limit can't be held any more: that pause ends. The charger isn't switched off on top of a limit
+    /// that may still be there.
+    @Test func aHoldThatCantGoOnDoesntSwitchTheChargerOff() {
+        var c = ChargeController(); let s = settings(heat: true)
+        #expect(step(&c, reading(60, temp: 37), s, 0).limitHold == 61)
+        let out = step(&c, reading(60, temp: 37), s, 60, hold: false)
+        #expect(out.limitHold == nil && out.adapterEnabled)
+    }
+
     @Test func aHoldMacOSDoesntTakeEndsWithAChargingWindow() {
         var c = ChargeController(); let s = settings(heat: true)
         _ = step(&c, reading(60, temp: 37), s, 0)

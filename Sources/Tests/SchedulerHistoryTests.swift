@@ -124,6 +124,10 @@ struct FeatureMatrixTests {
         let noCharger = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
                                                policy: WritePolicy(macOSChargeLimit: true), macOSLimit: 80)
         #expect(state(noCharger, "Heat protection") == .works, "it holds macOS's limit at the charge; the charger switch is its fallback")
+        // Another build's helper can't hold the limit for a pause: with no charger switch either, heat doesn't work.
+        let otherBuild = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
+                                                policy: WritePolicy(macOSChargeLimit: true), macOSLimit: 80, canHoldLimit: false)
+        #expect(otherBuild.first { $0.id == .heatProtection }?.state != .works)
         let noLimit = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true,
                                              policy: WritePolicy(adapterControl: true), macOSLimit: 80)
         #expect(state(noLimit, "Heat protection") == .works, "the charger switch alone does it too")

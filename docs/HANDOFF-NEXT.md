@@ -460,7 +460,8 @@ reinstall from the latest commit.
   minutes.
 - Wording: "Needs helper" comes before "Off until checked" when the helper isn't installed; Discharge
   says "Below the limit" vs "At the limit" and its tile names the target ("To 80%"); calibration gives
-  one reason; "Pause charging" is now "Set limit to the current charge" (what it always did) and never
+  one reason; "Pause charging" is now "Set limit to the current charge" (what it did then; since 2026-12-23
+  "Pause charging" is a real pause) and never
   changes a saved limit that has no effect; the schedule form says what a task would really do here
   before it's added, and its limit stepper offers only 80–100% where macOS sets the limit.
 - VoiceOver: keep-awake menu named with its state; segmented controls in rows named; calibration steps
@@ -1185,14 +1186,22 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
 - **Rules** (`ChargeController`): one temporary limit serves Top up, calibration, a pause and heat
   protection. `macOSLimitLiftedFrom` is the user's limit to put back, `macOSLimitLiftedTo` the temporary
   one (nil means 100). `pausedAt` and `heatHoldAt` are fixed when they start.
-- **Helper:** a put-back names the temporary value it expects (`HelperRequest.macOSLimitExpected`). Still
-  protocol 6, which hasn't shipped. Pauses need a helper from this app's own code.
+- **Helper:** every reply says what macOS's preferences hold (`HelperResponse.macOSLimitPrefs`), and a
+  temporary change names the value it replaces (`HelperRequest.macOSLimitOnlyOver`). Still protocol 6, which
+  hasn't shipped. Pauses need a helper from this app's own code.
+- **One decision step:** `ChargeController.reconcileMacOSLimit` (`MacOSLimitLift.swift`) compares the record
+  with those preferences and takes one step. `AppModel+MacOSLimit.swift` sends it. A request's outcome only
+  decides messages and when to try again. The first version judged by outcomes; its review found lost and
+  late answers that left the pause's limit in place or saved the wrong limit as the user's.
 - **App:** `AppModel+Pause.swift`; the row under the popover's tiles, Charge Control, the right-click menu,
   the schedule action, `plateau://pause` and `plateau://resume`. `pause` used to set the limit to the
   current charge, and saved schedules that did so now pause.
+- **Also fixed (in 0.2.0 too):** choosing the old limit again before macOS had switched to the new one was
+  ignored, because it was compared with the limit still in force.
 
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
+Charge to Full Now during a pause, another limit in System Settings during a pause,
 and heat protection with its threshold set just under the battery's temperature.
 
 ### What's installed on this Mac now (read 2026-12-23)

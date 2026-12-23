@@ -86,7 +86,8 @@ macOS's own limit, so Plateau works with that limit rather than around it:
 - **Pause charging** holds macOS's limit at the charge the battery has now, or one point higher if it's
   charging. macOS takes a lower limit only when the percentage next changes, so a pause can take a few
   minutes to start, and Plateau says it's waiting. macOS takes no limit under 50%, so neither does a pause.
-  A pause stays on while the Mac sleeps.
+  A pause stays on while the Mac sleeps. If macOS doesn't hold it, Plateau ends the pause, puts your limit
+  back and says so. Choosing another limit in System Settings also ends it, and that limit stays.
 - **Heat protection** pauses charging the same way, and puts your limit back before the Mac sleeps. Under
   50% it switches the charger off for 5 minutes at a time instead, so the Mac runs from the battery. It
   does that only at 25% or more, never takes the battery to 20% or below, and the charger comes back on before

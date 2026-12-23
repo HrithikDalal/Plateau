@@ -63,6 +63,22 @@ struct HelperLinkTests {
         #expect(!link.statusPollDue(lastCheck: t0 + 20, now: t0 + 22), "not faster: a hung helper would collect a queue")
     }
 
+    /// What macOS's preferences held is still the best answer after one lost reply. A helper that's gone or
+    /// of another version says nothing about them: whoever comes next has to be asked first.
+    @Test func theLimitPreferencesAreForgottenWithTheHelperNotWithAReply() {
+        let held = MCLValues(featureState: 1, limit: 61)
+        var link = HelperLink()
+        func hear() {
+            link.absorb(HelperResponse(ok: true, applied: .safeDefault, policy: .disabled, macOSLimitPrefs: held), now: t0)
+        }
+        hear(); link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.macOSLimitPrefs == held && link.macOSLimitPrefsCount == 1)
+        link.markNotInstalled()
+        #expect(link.macOSLimitPrefs == nil)
+        hear(); link.markIncompatible(5)
+        #expect(link.macOSLimitPrefs == nil && link.macOSLimitPrefsCount == 2)
+    }
+
     @Test func heldOffOnlyWhenTheHelperConfirmsIt() {
         var link = HelperLink()
         link.absorb(reply(adapterEnabled: true), now: t0)

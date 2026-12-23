@@ -57,6 +57,20 @@ struct PauseSequenceTests {
         m.run(5); m.reach(61); m.mac.temperatureC = 30; m.run(900)
         #expect(m.prefs.values.limit == 80 && m.model.limitInForce == 80)
     }
+    /// The helper can't be reached for a moment: the heat pause stays, on the limit that's still there.
+    @Test func aHeatPauseGoesOnThroughALostReply() {
+        let m = PausingMac(); hot(m)
+        m.run(5); m.reach(61); m.run(60)
+        #expect(m.model.controller.heatHoldAt == 61 && m.prefs.values.limit == 61)
+        let writes = m.prefs.writes.count
+        m.gate.losesReply = { _ in true }
+        for _ in 0..<12 where m.model.helper == .connected { m.run(5) }
+        guard case .error = m.model.helper else { Issue.record("the link never failed"); return }
+        m.run(5)
+        #expect(m.model.controller.heatHoldAt == 61)
+        m.gate.losesReply = nil; m.run(60)
+        #expect(m.model.controller.heatHoldAt == 61 && m.prefs.values.limit == 61 && m.prefs.writes.count == writes)
+    }
     @Test func aTopUpWhoseReplyWasLostIsPutBack() {
         let m = PausingMac()
         m.gate.losesReply = { $0.command == .setMacOSLimit }
@@ -155,6 +169,118 @@ struct PauseSequenceTests {
             }
             #expect((runs.first ?? 0) >= 290, "a heat pause lasts 5 minutes; limit policy \(both)")
         }
+    }
+
+    /// macOS charges past the limit a pause holds: the pause doesn't claim to be one, it ends and says so.
+    @Test func aPauseMacOSChargesPastEndsAndSaysSo() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(60)
+        #expect(m.model.macOSHoldsPause)
+        for p in [62, 63] { m.mac.level.percent = p; m.mac.charging = true; m.mac.amperageMA = 3000; m.run(60) }
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+    }
+
+    /// macOS had the pause's limit and then reports a higher one again (its own service restarted, say).
+    @Test func aPauseWhoseLimitMacOSDropsAgainEnds() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.prefs.reported = 80; m.run(90)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+    }
+
+    /// macOS never takes the pause's limit and reports none at all, so there's no higher one to see either.
+    @Test func aPauseMacOSNeverReportsEnds() {
+        let m = PausingMac()
+        m.prefs.dropsPending = true
+        m.model.startPause(); m.run(60)
+        m.prefs.reported = nil
+        m.reach(61); m.run(200)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        #expect(m.model.lastActionMessage == "Charging isn't paused: macOS didn't hold the limit at 61%. Your 80% limit is back.")
+    }
+
+    /// Another limit is chosen in System Settings before macOS took the pause's: the pause's isn't waited
+    /// for any more, so nothing says later that macOS didn't take it.
+    @Test func aPauseReplacedInSystemSettingsIsntReportedAsNotTaken() {
+        let m = PausingMac()
+        m.model.startPause(); m.run(60)
+        m.prefs.values = MCLValues(featureState: 1, limit: 90); m.prefs.notifyChanged()
+        m.run(30)
+        #expect(m.model.controller.pausedAt == nil && m.model.lastActionMessage?.contains("changed to 90%") == true)
+        m.model.dismissActionMessage()
+        m.reach(61)
+        for _ in 0..<60 { m.run(10); #expect(m.model.lastActionMessage == nil) }
+        #expect(m.prefs.values.limit == 90 && m.model.limitInForce == 90)
+    }
+
+    /// The answer got lost though the change was made: Plateau asks again within seconds, not at the next
+    /// 30-second heartbeat.
+    @Test func afterALostReplyThePauseIsConfirmedWithinSeconds() {
+        let m = PausingMac()
+        m.gate.losesReply = { $0.command == .setMacOSLimit }
+        m.model.startPause(); m.gate.losesReply = nil
+        #expect(m.model.pauseTitle == "Pausing charging…")
+        m.run(10)
+        #expect(m.model.controller.holdLanded(at: 61) && m.model.pauseTitle == "Charging pauses at 61%")
+    }
+
+    /// Holding the limit failed for heat protection: the charger switch does it, until the next unplug.
+    @Test func unpluggingGivesTheHeatHoldAnotherChance() {
+        let m = PausingMac(); hot(m)
+        m.prefs.failWrites = true; m.run(10)
+        #expect(m.mac.chargerOff && m.prefs.values.limit == 80)
+        m.prefs.failWrites = false; m.mac.temperatureC = 30; m.run(400)
+        #expect(!m.mac.chargerOff)
+        m.mac.cablePluggedIn = false; m.mac.charging = false; m.mac.amperageMA = -2000; m.run(400)
+        m.mac.cablePluggedIn = true; m.mac.charging = true; m.mac.amperageMA = 3000; m.mac.temperatureC = 37; m.run(10)
+        #expect(!m.mac.chargerOff && m.prefs.values.limit == 61)
+    }
+
+    /// macOS charged past a heat pause's limit, so the charger switch took over: the next pause uses it
+    /// straight away instead of trying the limit again.
+    @Test func afterTheSwitchTookOverTheNextHeatPauseUsesItToo() {
+        let m = PausingMac(); hot(m)
+        m.run(5); m.reach(61); m.run(60)
+        m.mac.level.percent = 62; m.mac.charging = true; m.mac.amperageMA = 3000; m.run(10)
+        #expect(m.mac.chargerOff && m.prefs.values.limit == 80)
+        let writes = m.prefs.writes.count
+        m.mac.run(1500, model: m.model) { m.mac.amperageMA = m.mac.chargerOff ? -2000 : 3000 }
+        #expect(m.prefs.writes.count == writes)
+    }
+
+    /// An answer that was overtaken by a newer one says what the preferences held before it.
+    @Test func anOvertakenAnswerDoesntBringThePausesLimitBack() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.mac.replyDelay = 1.5; m.model.refreshHelper(force: true)
+        m.mac.replyDelay = 0; m.model.stopPause()
+        #expect(m.prefs.values.limit == 80 && m.model.limitInForce == 80)
+        m.run(5)
+        #expect(m.model.link.macOSLimitPrefs?.limit == 80 && m.model.limitInForce == 80)
+    }
+
+    /// macOS's limit switched off during a pause: a limit chosen in Plateau then switches it on at once, and
+    /// checks aren't held up by the limit that waits to be put back.
+    @Test func withTheLimitSwitchedOffDuringAPauseAChosenLimitIsSet() {
+        let m = PausingMac()
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.notifyChanged(); m.run(40)
+        #expect(m.model.controller.pausedAt == nil && m.model.controller.macOSLimitLiftedFrom == 80)
+        #expect(!m.model.macOSLimitLiftInUse)
+        #expect(m.model.pauseBlocker?.short == "Limit is off")
+        m.model.setLimit(90); m.run(10)
+        #expect(m.prefs.values == MCLValues(featureState: 1, limit: 90) && m.model.controller.macOSLimitLiftedFrom == nil)
+    }
+
+    /// Asking again after a refusal is tried at once.
+    @Test func aPauseAskedForAgainAfterARefusalIsSentAtOnce() {
+        let m = PausingMac()
+        m.prefs.failWrites = true; m.model.startPause()
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
+        m.prefs.failWrites = false; m.model.startPause()
+        #expect(m.prefs.values.limit == 61)
     }
 
     @Test func enteringTheSimulatorPutsYourLimitBack() {
@@ -320,6 +446,19 @@ struct PauseSequenceTests {
             m.mac.temperatureC = 30; m.reach(62); m.run(400); m.model.stopPause(); m.model.stopTopUp(); m.reach(63); m.run(60)
             #expect(m.prefs.values.limit == 90)
         }
+    }
+    /// The limit still in force is shown until macOS takes the new one; choosing it again is a real choice.
+    @Test func goingBackToTheOldLimitBeforeMacOSSwitchesIsSent() {
+        let m = PausingMac(limit: 90)
+        m.model.setLimit(70); m.run(60)
+        #expect(m.prefs.values.limit == 70 && m.model.limitInForce == 90)
+        m.model.setLimit(90)
+        #expect(m.prefs.values.limit == 90)
+        m.reach(61); m.run(60)
+        #expect(m.prefs.reported == 90 && m.model.limitInForce == 90 && m.model.lastActionMessage == nil)
+        let writes = m.prefs.writes.count
+        m.model.setLimit(90); m.run(10)
+        #expect(m.prefs.writes.count == writes, "already so: nothing to send")
     }
     // quit during a Top up, open again, pause.
     @Test func pausingAfterATopUpEndedByQuittingKeepsYourLimit() {

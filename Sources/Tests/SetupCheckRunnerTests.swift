@@ -448,6 +448,22 @@ struct SetupCheckSafetyTests {
         #expect(rig.store.record(.adapterControl)?.detail == "not stopped")
     }
 
+    /// A limit check has its own limit in the preferences for a while: the app never takes that for one
+    /// somebody chose.
+    @Test func thePreferencesArentReportedWhileACheckRuns() {
+        let rig = SetupRig(consent: [.macOSChargeLimit])
+        rig.passing(.macOSChargeLimit)
+        rig.deferStart = true
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let svc = rig.service(prefs: prefs)
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs?.limit == 80)
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
+        prefs.values = MCLValues(featureState: 1, limit: 90)
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs == nil)
+        rig.pending.removeFirst()()
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs?.limit == 90)
+    }
+
     /// Kiln review (minor 1): with no check running, setup requests (a script polling checkStatus) must
     /// not keep a dead app's charger-off alive; only `apply` counts then, as SAFETY §3 says.
     @Test func setupPollsWithNoCheckRunningDontKeepADischargeAlive() throws {
