@@ -1,0 +1,115 @@
+import AppKit
+
+/// `plateau://` links, which Shortcuts' "Open URL" can use. Any app or web page can open one, so a link that
+/// changes charging asks first.
+extension AppModel {
+    /// What a `plateau://` link would do, in words, or nil when it runs without asking: one that only
+    /// puts things back to normal (stop with no calibration running, resume, keep awake off), or keeps the Mac
+    /// awake for a set time.
+    /// `limitRange`: the limits that can be set (`limitInputRange`), so the question names the limit that
+    /// will really be set. `byMacOS`: macOS's Charge Limit takes it.
+    /// `calibrating`: a calibration is running, which `stop` would end.
+    static func linkDescription(_ parts: [String], limitRange: ClosedRange<Int>? = nil, step: Int = 1, byMacOS: Bool = false,
+                                calibrating: Bool = false) -> String? {
+        let value = parts.count > 1 ? Int(parts[1]) : nil
+        switch parts.first ?? "" {
+        case "limit":
+            return value.map { v in
+                guard let range = limitRange else { return "Set the charge limit to \(v)%" }
+                let set = LimitInput.snap(Double(v), range: range, step: step)
+                if set == v { return "Set the charge limit to \(v)%" }
+                let whose = byMacOS ? "macOS's Charge Limit" : "the limit"
+                if range.contains(v) { return "Set the charge limit to \(set)% (asked for \(v)%; \(whose) goes in steps of \(step)%)" }
+                return "Set the charge limit to \(set)% (asked for \(v)%; \(whose) goes from \(range.lowerBound)% to \(range.upperBound)%)"
+            }
+        case "discharge": return value.map { "Discharge the battery to \($0)%" }
+        case "topup": return "Top up to 100%"
+        case "calibrate": return "Start a calibration run (charge to 100%, discharge, charge again)"
+        case "pause": return "Pause charging \(pauseLasts)"
+        case "lowpower": return value == 1 ? "Turn Low Power Mode on" : "Turn Low Power Mode off"
+        // Matched the way `handle` acts on them, so the same link with more after these words asks too.
+        case "stop": return calibrating ? "Stop the calibration that is running (it can't be resumed)" : nil
+        case "awake":
+            return parts.count > 1 && parts[1] == "on" ? "Keep the Mac awake until turned off (it won't sleep when idle, on battery too)" : nil
+        default: return nil
+        }
+    }
+
+    /// The question a link asks, as plain values. The alert is built from this and nothing else, so a
+    /// test can read the question without a window on screen.
+    struct LinkQuestion: Equatable {
+        var title: String
+        var text: String
+        /// In the alert's order. The first one allows the link.
+        var buttons: [String]
+        /// The button Return presses.
+        var defaultButton: String
+        /// The key a button answers to: Return for the default one, none for any other. Set on every
+        /// button, because an alert left to itself gives Return to the first one.
+        func key(for button: String) -> String { button == defaultButton ? "\r" : "" }
+    }
+
+    /// Cancel is the default: a link can arrive while you're typing, and Return must never allow it.
+    static func linkQuestion(_ what: String) -> LinkQuestion {
+        LinkQuestion(title: "\(what)?", text: "Another app or a web page opened a Plateau link asking for this.",
+                     buttons: ["Allow", "Cancel"], defaultButton: "Cancel")
+    }
+
+    private func confirmed(_ what: String) -> Bool {
+        if let confirmLink { return confirmLink(what) }
+        guard hooks == nil else { return false }          // tests that don't answer get "no"
+        NSApp.activate(ignoringOtherApps: true)
+        let question = Self.linkQuestion(what)
+        let alert = NSAlert()
+        alert.messageText = question.title
+        alert.informativeText = question.text
+        for title in question.buttons { alert.addButton(withTitle: title).keyEquivalent = question.key(for: title) }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func handle(url: URL) {
+        guard url.scheme == "plateau" else { return }
+        let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
+        let value = parts.count > 1 ? Int(parts[1]) : nil
+        // A limit that can't be changed here is said at once, not after asking.
+        if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
+        if parts[0] == "pause" {
+            if controller.pausedAt != nil { return }
+            if let why = pauseBlocker?.full { sayPauseRefused(why); return }
+        }
+        if let what = Self.linkDescription(parts, limitRange: limitInputRange, step: limitInputStep, byMacOS: canSetMacOSLimit,
+                                           calibrating: controller.calibration != nil), !confirmed(what) {
+            say("Link not followed: \(Self.shortLink(url))")
+            return
+        }
+        switch parts[0] {
+        case "limit":
+            // Asked, then nothing changed, with no word. Say why instead.
+            if let why = limitChangeBlocked { say(why) } else if let v = value { setLimit(v) }
+        // The same checks as the buttons: a link can't start what the button wouldn't.
+        case "discharge":
+            guard let v = value else { break }
+            if let why = startDischarge(to: v) { say("Discharge didn't start: \(why.lowercasedFirst).") }
+        case "topup":
+            if let why = startTopUp() { say("Top up didn't start: \(why.lowercasedFirst).") }
+        case "calibrate": startCalibration()
+        case "pause": if let why = startPause() { sayPauseRefused(why) }
+        case "resume": stopPause()
+        case "stop": stopDischarge(); controller.stopTopUp(); stopCalibration()
+        case "lowpower": setLowPowerMode(value == 1)
+        case "awake":
+            let arg = parts.count > 1 ? parts[1] : ""
+            if arg == "off" { sleepControl.stop() }
+            else if arg == "on" { sleepControl.start(.untilTurnedOff, now: currentDate()) }
+            else if let d = value.flatMap(SleepControl.Duration.init(minutes:)) { sleepControl.start(d, now: currentDate()) }
+            else { say("Keep-awake links take 30, 60, 180, on or off: \(Self.shortLink(url))") }
+        default: say("Unknown link: \(Self.shortLink(url))")
+        }
+    }
+
+    /// A link as echoed in a message: at most 60 characters, so a long one can't fill the window.
+    nonisolated static func shortLink(_ url: URL, limit: Int = 60) -> String {
+        let text = url.absoluteString
+        return text.count <= limit ? text : String(text.prefix(limit - 1)) + "\u{2026}"
+    }
+}

@@ -300,4 +300,69 @@ extension AppModel {
             lastActionMessage = "Energy Mode wasn't changed: \(why). Plateau tries again."
         }
     }
+
+    /// Turns Low Power Mode on or off for one power source. macOS keeps Energy Mode per source, and the
+    /// other source's setting (High Power on the charger, say) is the user's. No source: the one in use,
+    /// as macOS reports it (not counting a charger Plateau has switched off as connected).
+    /// `completion` gets the helper's answer: nil when it changed, else why not (a scheduled task logs it).
+    /// `byRule`: a Low Power rule's change (AppModel+EnergyMode.swift). Any other call is the user's (a
+    /// switch, a scheduled task, a link): their newest choice for that source, so a rule's change still
+    /// waiting there is dropped, and so is the low-battery rule's Low Power to put back on battery.
+    /// `offMode`: the mode "off" sets (Automatic but for the low-battery rule's put-back).
+    func setLowPowerMode(_ on: Bool, source: PowerSourceScope? = nil, byRule: Bool = false, offMode: EnergyMode = .automatic,
+                         completion: ((String?) -> Void)? = nil) {
+        // Without a reading the power source in use isn't known.
+        if source == nil && !simulation && snapshot == nil {
+            say("Low Power Mode wasn't changed: Plateau can't read the battery, so it doesn't know which power source is in use.")
+            completion?("the battery can't be read")
+            return
+        }
+        let inUse: PowerSourceScope = (snapshot?.isPluggedIn ?? false) ? .charger : .battery
+        let source = source ?? inUse
+        if !byRule && !simulation {
+            lowPowerPending.removeAll { $0.change.source == source }
+            if source == .battery { lowRuleBatteryBefore = nil }
+        }
+        if simulation {
+            // The simulator keeps one setting: only a change for the source in use shows.
+            if source == inUse { sim.lowPowerMode = on }
+            tick(advanceSimulation: false); completion?(nil); return
+        }
+        guard canSwitchEnergyMode else {
+            let why = unavailableReason(.lowPowerMode).full.lowercasedFirst
+            say("Low Power Mode wasn't changed: \(why).")
+            completion?(why)
+            return
+        }
+        // Low Power Mode is Energy Mode's Low Power. Off means Automatic, but only over Low Power: a
+        // source that already has it off (High Power, say) stays as it is. Two signals say whether it's
+        // on: macOS's live flag, for the source in use, and the Energy Mode reading, up to a minute old.
+        // Either one saying "on" is enough to send; nothing is sent only when the reading says it's off
+        // and the flag doesn't disagree, or with no reading when the flag says off.
+        let flagLow: Bool? = source == inUse ? snapshot?.lowPowerMode : nil
+        let readingLow: Bool? = energyModeReading?.mode(for: source).map { $0 == .low }
+        let alreadyOff = flagLow != true && (readingLow == false || (readingLow == nil && flagLow == false))
+        if !on, alreadyOff {
+            completion?(nil)
+            return
+        }
+        let mode: EnergyMode = on ? .low : offMode
+        helperSend(HelperRequest(command: .setEnergyMode, energyMode: mode, energyModeSource: source)) { [weak self] r in
+            var why: String?
+            switch r {
+            case .success(let resp) where !resp.ok: why = resp.error ?? "the helper refused"
+            case .failure: why = "the helper didn't answer"
+            default: break
+            }
+            if let why { self?.lastActionMessage = "Low Power Mode wasn't changed: \(why)." }
+            else {
+                self?.energyModeChanged(source)
+                // The newest choice for this source: a High Power rule's change still being retried there
+                // (a put-back, say) gives way to it.
+                if self?.energyModePending?.source == source { self?.energyModePending = nil }
+            }
+            self?.tick(advanceSimulation: false)
+            completion?(why)
+        }
+    }
 }
