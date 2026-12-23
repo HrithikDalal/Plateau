@@ -68,7 +68,7 @@ final class HelperDaemon {
                                     }
                                 },
                                 setEnergyMode: Self.runPmsetEnergyMode,
-                                setup: Self.makeSetupRunner(),
+                                setup: Self.makeSetupRunner(log: helperLog),
                                 readLimit: { SystemChargeLimitReader.read() })
         queue.sync { service.start() }
         installSignalHandlers()
@@ -102,7 +102,9 @@ final class HelperDaemon {
     /// The four setup checks, each run on its own thread with its own controller (its own SMC
     /// connection, the same rollback record on disk), as the supervised CLI checks run in their own
     /// process. The Mac is kept from idle sleep while one runs; a forced sleep stops it (HelperService).
-    private static func makeSetupRunner() -> SetupCheckRunner {
+    /// Each check's controller logs through the daemon's one writer, as the daemon's own does: a line
+    /// written beside it straight to stderr could be lost to a trim.
+    private static func makeSetupRunner(log helperLog: HelperLog) -> SetupCheckRunner {
         func awake<T>(_ why: String, _ body: () -> T) -> T {
             let release = Verification.holdAwake("Plateau setup check: \(why)")
             defer { release() }
@@ -112,6 +114,7 @@ final class HelperDaemon {
         let checks: [SetupFeature: SetupCheck] = [
             .adapterControl: { stop, log in
                 guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
+                ctl.logSink = { helperLog.line($0) }
                 let reader = BatteryReader(smc: ctl.smc, probe: ctl.probe)
                 let env = AdapterVerification.Environment(
                     smc: ctl.smc, controller: ctl, read: { reader.read() }, wait: sleep, stop: stop, log: log,
@@ -120,6 +123,7 @@ final class HelperDaemon {
             },
             .macOSChargeLimit: { stop, log in
                 guard let ctl = try? SMCController.live() else { return .failed("The SMC couldn't be opened for the check.") }
+                ctl.logSink = { helperLog.line($0) }
                 let reader = BatteryReader(smc: ctl.smc, probe: ctl.probe)
                 let env = MacOSLimitVerification.Environment(
                     controller: ctl, readLimit: { SystemChargeLimitReader.read() }, wait: sleep, stop: stop, log: log,
