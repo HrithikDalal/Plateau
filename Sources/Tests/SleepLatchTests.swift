@@ -1,9 +1,9 @@
 import Foundation
 import Testing
 
-/// Engineer E6: a "going to sleep" latch in the helper. Between macOS's "will sleep" and "has powered on"
-/// no request may switch the charger off: an `apply` queued behind the sleep notification used to be
-/// honoured, undoing the switch-on just made, with nothing awake to supervise the discharge.
+/// Between macOS's "will sleep" and "has powered on" no request may switch the charger off: an `apply`
+/// queued behind the sleep notification would undo the switch-on just made, with nothing awake to
+/// supervise the discharge.
 @Suite("Helper sleep latch: nothing switches the charger off on the way to sleep")
 struct SleepLatchTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)

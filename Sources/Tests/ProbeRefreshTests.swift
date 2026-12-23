@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// Engineer E5: the helper's probe can be refreshed. A key that couldn't be read when the helper started
-/// (or that only a rollback's fresh probe found) used to refuse every later write until a restart.
+/// The helper's probe is refreshed when a write needs it, so a key that couldn't be read when the helper
+/// started (or that only a rollback's fresh probe found) doesn't refuse every later write until a restart.
 @Suite("Helper probe: refreshed when a write needs a key it couldn't read")
 struct ProbeRefreshTests {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-probe-\(UUID().uuidString)").path
@@ -53,7 +53,7 @@ struct ProbeRefreshTests {
         #expect(smc.writes.isEmpty)
     }
 
-    /// The case E5 names: the charger off on record, its key unreadable when the helper restarted, so the
+    /// The charger off on record, its key unreadable when the helper restarted, so the
     /// start-up rollback left it on record. Once the key reads again, sleep (and the floor) switch it on.
     @Test func sleepAndTheFloorReachAKeyThatWasUnreadableAtStart() throws {
         let smc = FakeSMC.thisMac()
@@ -79,7 +79,7 @@ struct ProbeRefreshTests {
         #expect(smc.keys["CHIE"]!.bytes == [0x00])
     }
 
-    /// The other case E5 names: a rollback's fresh probe found the key and restored the charger; later
+    /// A rollback's fresh probe found the key and restored the charger; later
     /// writes now use that key instead of refusing until a restart.
     @Test func whatARollbacksFreshProbeFoundIsKept() throws {
         let smc = FakeSMC.thisMac()

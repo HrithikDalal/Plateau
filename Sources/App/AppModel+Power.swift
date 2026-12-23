@@ -1,8 +1,8 @@
 import Foundation
 
 /// Power by component (CPU, GPU, ANE), read by the helper from `powermetrics` (protocol 3). Only while
-/// the helper's policy allows it (`powerMetrics`, off by default). No views yet: the UI sets `wanted`
-/// while it shows the breakdown, and reads `currentPowerSample`.
+/// the helper's policy allows it (`powerMetrics`, off by default). Overview sets `wanted` while it
+/// shows the breakdown, and reads `currentPowerSample`.
 struct PowerBreakdownState: Equatable {
     /// Something on screen shows the breakdown: ask for it on each tick (rate-limited).
     var wanted = false

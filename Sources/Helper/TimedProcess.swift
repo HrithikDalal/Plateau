@@ -98,8 +98,6 @@ enum MonotonicClock {
 /// The daemon's time limits, kept here so the tests can check them (the daemon itself isn't compiled
 /// into the tests).
 enum HelperDaemonLimits {
-    /// How long the app waits for a reply (`HelperClient.send`'s default).
-    static let clientTimeout = 2
-    /// Under `clientTimeout`, so the app gets "pmset didn't finish" rather than a timeout.
+    /// Under `HelperClient.defaultTimeout`, so the app gets "pmset didn't finish" rather than a timeout.
     static let pmsetTimeout: TimeInterval = 1.5
 }

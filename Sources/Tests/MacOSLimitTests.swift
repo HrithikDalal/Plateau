@@ -101,13 +101,13 @@ struct MacOSLimitControllerTests {
         let ctl = limitController(prefs, dir: dir)
         let store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
         var onDiskAtWrite: HelperState?
-        prefs.beforeWrite = { onDiskAtWrite = store.load().0 }
+        prefs.beforeWrite = { onDiskAtWrite = store.read().state }
         try ctl.setMacOSLimit(85)
         #expect(onDiskAtWrite?.dirty.contains("macoslimit") == true)
         #expect(onDiskAtWrite?.macOSLimitOriginal == MCLValues(featureState: 1, limit: 80))
         #expect(prefs.values == MCLValues(featureState: 1, limit: 85) && prefs.notifications == 1)
         try ctl.setMacOSLimit(90)
-        #expect(store.load().0.macOSLimitOriginal == MCLValues(featureState: 1, limit: 80), "the second change keeps the first original")
+        #expect(store.read().state.macOSLimitOriginal == MCLValues(featureState: 1, limit: 80), "the second change keeps the first original")
     }
 
     @Test func restorePutsBackExactlyWhatWasThereIncludingAbsentKeys() throws {
@@ -463,7 +463,7 @@ struct MacOSLimitVerificationTests {
         #expect(lines.contains("not charging: 0 mA on a fresh gauge reading"))
     }
 
-    /// A1: an unplug while the check waits for charging to stop reads as −800 mA, which is "not
+    /// An unplug while the check waits for charging to stop reads as −800 mA, which is "not
     /// charging". Every reading in the phase must have the charger connected.
     @Test func anUnplugWhileWaitingForChargingToStopIsInconclusive() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -607,7 +607,7 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges)
     }
 
-    /// Call 1: a check run while Plateau holds macOS's limit starts from that limit, puts exactly it
+    /// A check run while Plateau holds macOS's limit starts from that limit, puts exactly it
     /// back, and keeps the person's own original on record for a later put-back.
     @Test func checkFromPlateausLimitKeepsThePersonsOriginal() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 85)
@@ -729,7 +729,7 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.writes.isEmpty)
     }
 
-    // MARK: A check's restore is followed to the end (call 3)
+    // MARK: A check's restore is followed to the end
 
     /// The helper killed mid-check leaves the raised limit and the marker; start-up
     /// puts back what the check found.
@@ -759,7 +759,7 @@ struct MacOSLimitVerificationTests {
         #expect(prefs.writes.isEmpty && ctl.checkRestore == nil)
     }
 
-    /// The follow-up (call 3) runs from the check's `.restoring` record, not a marker: it waits until
+    /// The follow-up runs from the check's `.restoring` record, not a marker: it waits until
     /// macOS reports what the preferences hold.
     @Test func followNeedsNoMarker() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -882,7 +882,7 @@ struct MacOSLimitVerificationTests {
         // A state folder under /dev/null can't be created, so the record can't be saved.
         let (r, _, _) = run(prefs, dir: "/dev/null/plateau")
         #expect(prefs.writes.isEmpty)
-        // Call 3: the check's restore marker is the first thing saved, so it stops there, before any write.
+        // The check's restore marker is the first thing saved, so it stops there, before any write.
         guard case .refused(let why) = r.outcome else { Issue.record("expected refused, got \(r.outcome)"); return }
         #expect(why.hasPrefix("the check's restore couldn't be recorded"))
         #expect(r.exitCode == 1, "not RESTORE FAILED: nothing was changed")

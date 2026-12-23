@@ -63,8 +63,8 @@ final class AppModel {
     /// When Plateau last asked for the charger back on; "asked back on" waits as long, so an ordinary
     /// Stop doesn't flash it before the reply.
     private(set) var chargerOnAskedAt: Date?
-    /// The last state actually sent to the helper asked for the charger on (a reset counts). A status
-    /// poll sends no state, so on a build whose link-error retry is a poll, nothing new has been asked.
+    /// The last state sent to the helper asked for the charger on (a reset counts; a status poll sends
+    /// no state).
     private(set) var lastSentAsksChargerOn = true
     /// When a request asking for the charger off last went out (nil once one asks for it on).
     private(set) var chargerOffLastSentAt: Date?
@@ -116,18 +116,16 @@ final class AppModel {
         get { launchMode == .normal ? localProbe.preferringControls(of: link.probeFromHelper) : localProbe }
         set { localProbe = newValue }
     }
-    /// macOS's limit as read, and what a limit Plateau sent is waiting for (Core).
+    /// macOS's limit as read, and what a limit Plateau sent is waiting for.
     var macOSLimitTracker = MacOSLimitTracker()
     /// macOS's own charge limit (read-only, refreshed about once a minute in normal mode).
     var systemLimit: SystemChargeLimit? {
         get { macOSLimitTracker.reading }
         set { macOSLimitTracker.reading = newValue }
     }
-    /// True while on battery, when `systemLimit` is an earlier report kept through macOS's silence. macOS doesn't
-    /// always report its Charge Limit on battery: `pmset -g battlimit` can say "No battery level limits
-    /// set" although the limit is still set. Seen on this Mac on 2026-12-19: silent from 00:40 to 20:20
-    /// after a night unplugged and asleep, 80% again as soon as the charger went in. Unplugged while
-    /// awake at 20:58 the same day, it kept reporting 80%. What starts the silence isn't known.
+    /// True while on battery, when `systemLimit` is an earlier report. On battery `pmset -g battlimit` can
+    /// say "No battery level limits set" for hours although the limit is still set, and reports it again
+    /// once the charger is in. What starts the silence isn't known.
     var macOSLimitFromEarlierReport: Bool { macOSLimitTracker.fromEarlierReport }
     /// The last limit macOS reported, saved with Plateau's state (`MacOSLimitTracker.ReportedLimit`).
     typealias ReportedLimit = MacOSLimitTracker.ReportedLimit
@@ -186,8 +184,6 @@ final class AppModel {
         get { macOSLimitTracker.pending.map { ($0.value, $0.sentAt) } }
         set { macOSLimitTracker.pending = newValue.map { MacOSLimitTracker.Pending(value: $0.value, sentAt: $0.sentAt) } }
     }
-    /// How long a sent limit is shown before `battlimit` must confirm it.
-    static let pendingMacOSLimitWindow = MacOSLimitTracker.pendingWindow
     /// A limit sent mid-charge that macOS hasn't taken yet (`MacOSLimitTracker.Awaiting`).
     typealias MacOSLimitAwaiting = MacOSLimitTracker.Awaiting
     var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting? {
@@ -326,7 +322,6 @@ final class AppModel {
     var menuBarStyle: MenuBarStyle = .iconAndPercent { didSet { if menuBarStyle != oldValue { save() } } }
     /// Which popover sections show, in what order. The banner, notices and readout always show.
     var popoverLayout = PopoverLayout() { didSet { if popoverLayout != oldValue { save() } } }
-    /// Use the synthetic battery instead of the real one (always on in simulation-only mode).
     /// Energy use per app: the real one reads `top`; the simulator's is pretend; tests use their hook.
     @ObservationIgnored private lazy var realEnergy: EnergyMonitor = {
         if let hooks { return EnergyMonitor(read: hooks.readEnergy ?? { .rows([]) }, nameFor: { ($0.command, false) }) }
@@ -335,6 +330,7 @@ final class AppModel {
     @ObservationIgnored private lazy var simulatedEnergy = EnergyMonitor.simulated()
     var energy: EnergyMonitor { simulation || launchMode == .simulationOnly ? simulatedEnergy : realEnergy }
 
+    /// Use the synthetic battery instead of the real one (always on in simulation-only mode).
     var simulation = false {
         didSet {
             guard simulation != oldValue else { return }
@@ -447,7 +443,7 @@ final class AppModel {
     /// Whether the helper's launchd file is installed, whether or not it's answering.
     func helperFilesInstalled() -> Bool {
         hooks.map { $0.helperFilesInstalled?() ?? false }
-            ?? FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/com.plateau.helper.plist")
+            ?? FileManager.default.fileExists(atPath: HelperIPC.launchDaemonPlist)
     }
 
     /// Where saved state lives. Tests pass a temporary suite and folder, never the real ones.
@@ -506,7 +502,7 @@ final class AppModel {
         }
         if simulation {
             // The simulator has no Energy Mode of its own, so the High Power rules never act there
-            // (`canSwitchEnergyMode`): not listed as simulated. Changed here; since the Core split it could move into the matrix.
+            // (`canSwitchEnergyMode`).
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
                                           policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true)).map { f in
                 guard f.id == .highPowerRules else { return f }
@@ -926,9 +922,6 @@ final class AppModel {
             }
         }
     }
-
-    /// How long a good reading of macOS's limit stands in for failed re-reads.
-    static let systemLimitGrace = MacOSLimitTracker.grace
 
     /// Takes in a reading of macOS's limit (decisions: `MacOSLimitTracker.absorb`).
     func absorbSystemLimit(_ reading: SystemChargeLimit, now: Date) {
@@ -1377,9 +1370,6 @@ final class AppModel {
 
     // MARK: Quick actions (the popover's buttons and the menu-bar icon's right-click menu)
 
-    /// A feature's state as shown on screen ("Needs helper", "Off: write unverified" …).
-    func stateTitle(_ id: FeatureID) -> String? { feature(id).map { $0.title } }
-
     /// Why a feature that needs the helper can't run here, from its state: a sentence and a tile caption.
     func unavailableReason(_ id: FeatureID) -> (full: String, short: String) {
         // Which check it waits for, and how that check went (AppModel+FeatureGroups.swift).
@@ -1739,7 +1729,7 @@ final class AppModel {
 
     // MARK: URL scheme (usable from Shortcuts' "Open URL")
 
-    /// Asks before a link changes anything. Set by tests; nil in the app, which shows an alert.
+    /// Links can be opened by any app or web page, so one that changes charging asks first. Set by tests; nil in the app, which shows an alert.
     var confirmLink: ((String) -> Bool)?
 
     /// What a `plateau://` link would do, in words, or nil when it runs without asking: one that only
@@ -1774,7 +1764,6 @@ final class AppModel {
         }
     }
 
-    /// Links can be opened by any app or web page, so one that changes charging asks first.
     /// Answers "Start calibration?" in tests and screenshots; nil in the app, which asks with an alert.
     var confirmCalibration: (() -> Bool)?
 

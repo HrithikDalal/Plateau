@@ -78,7 +78,7 @@ struct HelperSafetyTests {
         let smc = FakeSMC.thisMac()
         let st = store
         var recordedAtWrite: Set<String>?
-        smc.beforeWrite = { key in if key == "CHIE" { recordedAtWrite = st.load().0.dirty } }
+        smc.beforeWrite = { key in if key == "CHIE" { recordedAtWrite = st.read().state.dirty } }
         let ctl = make(smc, policy: WritePolicy(adapterControl: true))
         try ctl.apply(AppliedState(adapterEnabled: false))
         #expect(recordedAtWrite?.contains("adapter") == true)
@@ -157,7 +157,7 @@ struct HelperSafetyTests {
         try ctl.apply(AppliedState(adapterEnabled: false))
         smc.failingKeys = ["CHIE"]
         #expect(ctl.rollBack(why: "manual --reset").isEmpty)
-        #expect(ctl.hasOutstandingChanges)
+        #expect(ctl.hasOutstandingChanges && !ctl.current.adapterEnabled)
         smc.failingKeys = []
         #expect(ctl.rollBack(why: "manual --reset") == ["adapter re-enabled"])
         #expect(!ctl.hasOutstandingChanges)

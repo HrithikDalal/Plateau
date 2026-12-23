@@ -11,7 +11,7 @@ import SwiftUI
 // 4. Colour always means a state, never decoration.
 
 enum Theme {
-    // MARK: Palette (semantic). The numbers live in `Palette` (Core), where ContrastTests checks them.
+    // MARK: Palette (semantic). The numbers live in `Palette` (AppCore), where ContrastTests checks them.
     /// Brand; holding at the limit; control tint.                        #1F8A84
     static let plateau = color(Palette.plateau)
     /// Charging.                                                          #4E9F5A
@@ -24,7 +24,7 @@ enum Theme {
     static let dusk = color(Palette.dusk)
     /// On battery; idle; inactive or not enforced.                        #6E7B88
     static let slate = color(Palette.slate)
-    /// Unavailable: Plateau has no verified way to do it on this Mac.     #8A7968
+    /// Unavailable: this Mac can't do it.                                  #8A7968
     static let stone = color(Palette.stone)
     /// Time: History and Schedule.                                        #2F7FC1
     static let sky = color(Palette.sky)
@@ -121,7 +121,7 @@ enum Theme {
 
     static func title(_ state: FeatureState) -> String { state.displayTitle }
 
-    /// A symbol for states that colour alone shouldn't carry: "no verified way here" gets a no-entry sign.
+    /// A symbol for states that colour alone shouldn't carry: "Not on this Mac" gets a no-entry sign.
     static func symbol(_ state: FeatureState) -> String? { state == .unsupported ? "nosign" : nil }
 
     /// Possible but switched off: its badge leads with a dashed circle (`Chip.dashed`).

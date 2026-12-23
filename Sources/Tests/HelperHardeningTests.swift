@@ -1,9 +1,8 @@
 import Foundation
 import Testing
 
-// The 2026-12-18 audit of the root helper, before its first install: recovery that retries, refusals
-// that keep the charger on, exit codes the scripts rely on, and how the root-owned files are opened.
-// Everything runs on a fake SMC in a temporary folder.
+// The root helper: recovery that retries, refusals that keep the charger on, exit codes the scripts rely
+// on, and how the root-owned files are opened. A fake SMC in a temporary folder.
 
 private let h0 = Date(timeIntervalSince1970: 1_800_000_000)
 private let offState = AppliedState(adapterEnabled: false)

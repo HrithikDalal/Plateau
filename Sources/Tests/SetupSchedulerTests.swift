@@ -82,7 +82,7 @@ struct SetupSchedulerTests {
         }
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(88, ma: 300), macOSLimit: limit(nil))
                 == "Waiting: Plateau can't check this yet on a Mac with no limit set")
-        // Once the form is approved (plan Task 15), the same moment qualifies.
+        // Once the form is approved, the same moment qualifies.
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(88, ma: 300), macOSLimit: limit(nil), noLimitApproved: true) == nil)
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(84, ma: 300), macOSLimit: limit(nil), noLimitApproved: true)
                 == "Waiting: the battery needs to be at 85% or more and charging")

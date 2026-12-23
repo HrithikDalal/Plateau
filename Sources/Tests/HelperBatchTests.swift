@@ -97,7 +97,7 @@ struct UnreadableChargerKeyTests {
         #expect(smc.writes.isEmpty)
     }
 
-    /// E4: unreadable at start-up, the key looks like "no charger control": still reported.
+    /// Unreadable at start-up, the key looks like "no charger control": still reported.
     @Test func aChargerKeyUnreadableAtStartUpIsReportedNotTakenAsAbsent() {
         let smc = FakeSMC.thisMac(); let store = batchStore()
         smc.unreadableKeys = ["CHIE"]

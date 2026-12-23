@@ -29,7 +29,7 @@ public struct SetupScheduler: Sendable {
     private struct Offer: Sendable { var at: Date; var stamp: String }
     private var conditionsSince: [SetupFeature: Date] = [:]
     private var offered: [SetupFeature: Offer] = [:]
-    /// Whether the no-limit form of the limit check may be offered (plan Task 15 approves it).
+    /// Whether the no-limit form of the limit check may be offered.
     public var noLimitApproved = SetupFeature.noLimitFormApproved
 
     public init() {}

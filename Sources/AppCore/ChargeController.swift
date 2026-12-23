@@ -149,6 +149,10 @@ public struct ChargeController: Codable, Equatable, Sendable {
 
     // MARK: Decision
 
+    /// Where the limit can't be held, heat protection stops the charge by switching the charger off (the
+    /// Mac runs from the battery): only on a real charge, never at `heatChargerFloor` or below (it ends
+    /// `heatChargerFloorMargin` above it), and the guard below brings the charger back for sleep.
+    ///
     /// - Parameter chargerHeldOff: true when Plateau has the charger switched off right now, as confirmed
     ///   by the helper (or the simulator), not merely requested. On some Macs (Mac16,7, seen 2026-12-17)
     ///   macOS then reports the charger as unplugged, which is indistinguishable from a real unplug. So
@@ -158,14 +162,9 @@ public struct ChargeController: Codable, Equatable, Sendable {
     ///   battery to its target (never below the floor), then the charger is switched back on.
     /// - Parameter macOSChargingToFull: macOS is charging past its own limit on purpose
     ///   (`MacOSFullChargeWatch`). Automatic discharge waits instead of undoing it, and the reason says so.
-    ///
     /// - Parameter canHoldLimit: Plateau can set macOS's limit, so a heat pause holds it at the charge and
     ///   the Mac goes on running from the charger.
     /// - Parameter canSwitchCharger: the charger switch works here.
-    ///
-    /// Where the limit can't be held, heat protection stops the charge by switching the charger off (the
-    /// Mac runs from the battery): only on a real charge, never at `heatChargerFloor` or below (it ends
-    /// `heatChargerFloorMargin` above it), and the guard below brings the charger back for sleep.
     public mutating func step(_ reading: BatterySnapshot, settings: ChargeSettings, now: Date,
                               chargerHeldOff: Bool = false, macOSChargingToFull: Bool = false,
                               canHoldLimit: Bool = false, canSwitchCharger: Bool = true) -> ControlOutput {

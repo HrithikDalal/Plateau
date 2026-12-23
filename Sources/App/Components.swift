@@ -216,7 +216,7 @@ struct HeroSurface<Content: View>: View {
     }
 }
 
-/// The readout's signature (bold pass): contour lines of a plateau, as on a topographic map, rising
+/// The readout's signature: contour lines of a plateau, as on a topographic map, rising
 /// from the top trailing corner in the state colour. Every fourth line is an index contour, drawn
 /// heavier. Decoration only: hidden from VoiceOver, faint enough that text over it keeps its contrast,
 /// fading out under the numbers, and left out with Increase Contrast.

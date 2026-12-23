@@ -16,8 +16,8 @@ public enum SetupFeature: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// The no-limit form of the macOS limit check may run automatically only after it has passed a
-    /// supervised run on the owner's Mac (plan Task 15).
+    /// The no-limit form of the macOS limit check may run by itself only once it has passed a supervised
+    /// run.
     public static let noLimitFormApproved = false
 }
 

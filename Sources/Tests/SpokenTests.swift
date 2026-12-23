@@ -6,7 +6,7 @@ struct SpokenTests {
     @Test func unitsAreWords() {
         #expect(Spoken.percent(80) == "80 percent")
         #expect(Spoken.watts(9) == "9 watts" && Spoken.watts(4.5) == "4.5 watts" && Spoken.watts(-1) == "1 watt")
-        // E9: a signed figure keeps its sign, hyphen or true minus.
+        // A signed figure keeps its sign, hyphen or true minus.
         #expect(Spoken.words("-4.2 W") == "minus 4.2 watts")
         #expect(Spoken.words("\u{2212}4.2 W") == "minus 4.2 watts")
         #expect(Spoken.words("4.2 W") == "4.2 watts")

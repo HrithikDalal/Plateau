@@ -396,7 +396,7 @@ struct HelperSocketTests {
         #expect(handled == 0)
     }
 
-    /// A6: the version is checked before anything else, so another version's request is named as
+    /// The version is checked before anything else, so another version's request is named as
     /// that, even when it wouldn't decode, and is never handled.
     @Test func aRequestFromAnotherProtocolVersionIsRefusedAsSuch() throws {
         var handled = 0
@@ -514,11 +514,10 @@ final class FakeMac {
     var temperatureC: Double? = nil
     /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
     var adapterWatts: Double? = nil
-    /// How long a reply takes to reach the app (0: at once, as before). The helper acts
-    /// when the request arrives; the app hears `replyDelay` later. Past the real client's 2 s socket
+    /// How long a reply takes to reach the app (0: at once). The helper acts when the request arrives; the app hears `replyDelay` later. Past the real client's 2 s socket
     /// timeout the app gets a timeout error instead, though the helper has already acted.
     var replyDelay: TimeInterval = 0
-    static let clientTimeout: TimeInterval = 2
+    static let clientTimeout = TimeInterval(HelperClient.defaultTimeout)
     /// Replies on their way, in the order sent (the real client's queue is serial).
     private var inTransit: [(due: Date, deliver: () -> Void)] = []
     /// Replies the app has received.
@@ -667,7 +666,7 @@ struct AppHelperWiringTests {
         return model
     }
 
-    /// E1/E13: the low-battery rule's battery setting is put back at the next plug-in, through the
+    /// The low-battery rule's battery setting is put back at the next plug-in, through the
     /// helper, battery first, and the charger's own setting is only touched by the charger rule.
     @Test func lowPowerRulesReachTheHelperForTheRightSource() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
@@ -904,6 +903,7 @@ struct AppHelperWiringTests {
         #expect(mac.chargerOff)
         model.shutdown()
         #expect(!mac.chargerOff)
+        #expect(mac.sent.last == .reset)
     }
 
     @Test func switchingToTheSimulatorHandsTheHardwareBack() {

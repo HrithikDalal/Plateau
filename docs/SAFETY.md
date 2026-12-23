@@ -135,7 +135,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    (`MCLFeatureState` = 1, `mclLimitValue` = 50–100) and post `com.apple.smartcharging.defaultschanged`
    (`Sources/Helper/MacOSLimitControl.swift`). It never deletes that domain or touches its other keys.
    There's no command to write an arbitrary key or preference or run an arbitrary program.
-   Protocol 3 (branch `helper-next`) adds two programs, each with fixed arguments and only behind its
+   Protocol 3 added two programs, each with fixed arguments and only behind its
    own switch: `/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist` (read-only: one
    sample of about 1 s; 5 s limit, 512 KB output cap, at most once every 10 s, the cached sample
    otherwise) and `/usr/bin/pmset -b|-c powermode 0|1|2` (Energy Mode for one named source, never
@@ -447,7 +447,7 @@ automatic discharge and calibration would have switched `CHIE` off and on with e
     now asked once, and an unknown caller is refused access, and refused control while someone holds it.
   - `uninstall-helper.sh --purge-logs` would have aborted when there were no logs (zsh "no matches
     found"); `install-helper.sh` gave no advice when launchd refused to start the helper.
-- **Tested (fakes, branch `helper-next`, protocol 3):** the late-reply retry (`LateReplyTests`,
+- **Tested (fakes, protocol 3):** the late-reply retry (`LateReplyTests`,
   `HelperIntegrationTests`); probe refresh (`ProbeRefreshTests`); the sleep latch (`SleepLatchTests`);
   guessed record entries (`AssumedRecordTests`); the rollback record's encoding frozen
   (`RollbackRecordGoldenTests`); the app's use of the helper's probe (`HelperProbeTests`); macOS's-limit

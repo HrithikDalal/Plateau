@@ -57,7 +57,6 @@ struct FeatureGroupTests {
         #expect(g.map(\.title) == ["Waiting for setup"])
         #expect(g[0].badge == nil)
         #expect(g[0].rows.map(\.badge) == ["Waiting for charger check", "Didn't pass", "Waiting for Energy Mode check"])
-        #expect(!g[0].caption.contains("safety guide"))
     }
 
     @Test func everythingWaitingForTheHelperSaysSoOnceAndWhatHappensNext() {

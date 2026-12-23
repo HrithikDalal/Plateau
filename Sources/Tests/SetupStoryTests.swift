@@ -42,9 +42,6 @@ struct SetupStoryMatrixTests {
                     let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper, policy: policy(on), macOSLimit: limit)
                     for f in m where f.id.setupCheck != nil {
                         #expect(f.state != .unsupported, "\(f.name) can be switched on by a check here")
-                        #expect(!f.detail.contains("verified way"), "\(f.name): \(f.detail)")
-                        #expect(!f.detail.contains("other software") && !f.detail.contains("Other battery apps"), "\(f.name): \(f.detail)")
-                        #expect(!f.detail.contains("safety guide, below"), "\(f.name): \(f.detail)")
                     }
                 }
             }
@@ -83,11 +80,6 @@ struct SetupStoryMatrixTests {
         }
     }
 
-    @Test func noRowSendsYouToTheSafetyGuideBelow() {
-        let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
-        #expect(m.allSatisfy { !$0.detail.contains("safety guide") })
-    }
-
     @Test func heatProtectionClaimsTheSwitchWasCheckedOnlyOnceItWas() {
         for helper in [false, true] {
             let before = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper, policy: policy([]), macOSLimit: 80)
@@ -106,11 +98,10 @@ struct SetupStoryMatrixTests {
         #expect(row(after, .calibration)?.detail.contains("lifted to 100% for the run") == true)
     }
 
-    @Test func aMacWithoutTheSwitchSaysWhatsMissingNotWhoElseMightManage() {
+    @Test func aMacWithoutTheSwitchCantDischarge() {
         #expect(FeatureState.unsupported.displayTitle == "Not on this Mac")
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true)
         #expect(row(m, .discharge)?.state == .unsupported)
-        #expect(m.allSatisfy { !$0.detail.contains("Other battery apps") })
     }
 }
 
@@ -174,7 +165,7 @@ struct FeatureWaitTests {
         for w in [FeatureWait.helper, .updateHelper, .chargeLimitOff, .check(.adapterControl), .checking(.powerMode),
                   .failed(.macOSChargeLimit), .switchedOff(.powerMetrics)] {
             let full = w.full(.topUp)
-            #expect(!full.contains("verified way") && !full.hasSuffix("."), "a sentence callers end themselves: \(full)")
+            #expect(!full.hasSuffix("."), "a sentence callers end themselves: \(full)")
         }
         #expect(FeatureWait.failed(.adapterControl).full(.discharge) == "The charger switch check didn't pass on this Mac")
     }

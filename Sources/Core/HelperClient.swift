@@ -23,6 +23,9 @@ public enum HelperConnection: Equatable, Sendable {
 
 /// Talks to the root helper over its Unix socket. One request per connection.
 public enum HelperClient {
+    /// How long the app waits for a reply, in seconds.
+    public static let defaultTimeout = 2
+
     public enum ClientError: Error, CustomStringConvertible, Equatable {
         case notInstalled
         case connectFailed(Int32)
@@ -50,7 +53,7 @@ public enum HelperClient {
     }
 
     public static func send(_ request: HelperRequest, socketPath: String = HelperIPC.socketPath,
-                            timeout: Int = 2) throws -> HelperResponse {
+                            timeout: Int = defaultTimeout) throws -> HelperResponse {
         guard isInstalled(socketPath: socketPath) else { throw ClientError.notInstalled }
         var addr: sockaddr_un
         do { addr = try UnixSocket.address(socketPath) } catch { throw ClientError.io("\(error)") }

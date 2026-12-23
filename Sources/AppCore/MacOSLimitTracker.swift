@@ -1,8 +1,7 @@
 import Foundation
 
-/// What Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit`
-/// readings, and what a limit Plateau sent is still waiting for. Pure decisions, moved out of AppModel
-/// unchanged: no I/O and no clock of its own. AppModel reads macOS, sends to the helper and saves.
+/// What Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit` readings, and what a
+/// limit Plateau sent is still waiting for. Pure decisions: no I/O and no clock of its own. AppModel reads macOS, sends to the helper and saves.
 public struct MacOSLimitTracker: Equatable, Sendable {
     /// The last limit macOS reported, saved with Plateau's state, so a launch on battery while macOS is
     /// silent still knows the limit. Replaced by macOS's next report.

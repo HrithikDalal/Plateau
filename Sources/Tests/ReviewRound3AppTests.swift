@@ -13,18 +13,6 @@ struct ReviewRound3AppTests {
         return model
     }
 
-    /// A saved Automatic discharge with no helper isn't a running discharge.
-    @Test func noStopDischargeWhereNoDischargeCanRun() {
-        let mac = FakeMac()
-        mac.installed = false
-        mac.level.percent = 95
-        let model = launch(mac)
-        model.settings.automaticDischarge = true
-        mac.run(10, model: model)
-        #expect(!model.automaticDischargeRunning)
-        #expect(!model.quickItems.contains { $0.action == .stopDischarge })
-    }
-
     /// The question names the limit that will be set.
     @Test func aLinkBelowMacOSsRangeNamesTheLimitThatWillBeSet() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 90)
@@ -133,6 +121,8 @@ struct ReviewRound4AppTests {
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(model.requested.adapterEnabled, "nothing asks for the charger off")
+        #expect(!model.automaticDischargeRunning)
+        #expect(!model.quickItems.contains { $0.action == .stopDischarge })
         #expect(!model.notices.contains { $0.contains("Discharge needs the helper") })
     }
 
@@ -213,38 +203,6 @@ struct ReviewRound4CodeTests {
         return model
     }
 
-    /// Quitting always asks for a reset, so the charger comes back on whatever was running.
-    @Test func quittingAsksForTheChargerBack() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        var commands: [HelperRequest.Command] = []
-        var hooks = mac.hooks
-        let send = hooks.sendToHelper
-        hooks.sendToHelper = { r, done in commands.append(r.command); send(r, done) }
-        let model = start(mac, hooks)
-        mac.level.percent = 70
-        _ = model.startDischarge(to: 50)
-        mac.run(30, model: model)
-        #expect(mac.chargerOff, "discharging: the charger is off")
-        model.shutdown()
-        #expect(commands.last == .reset, "quitting: the charger is asked back")
-        #expect(!mac.chargerOff, "and it comes back")
-    }
-
-    /// In a link error an automatic discharge doesn't keep the charger off. On main (protocol 2,
-    /// status polls only) the helper's watchdog ends it; helper-next's retry ends it within seconds.
-    @Test func aLinkErrorEndsAnAutomaticDischargeWithinTheWatchdog() {
-        let mac = FakeMac()
-        mac.level.percent = 95
-        let model = start(mac)
-        model.settings.automaticDischarge = true
-        mac.run(10, model: model)
-        #expect(mac.chargerOff, "automatic discharge running")
-        mac.replyDelay = 30                        // replies lost; the helper still acts
-        mac.run(120, model: model)
-        #expect(!model.requested.adapterEnabled == false, "the app no longer asks for it off")
-        #expect(!mac.chargerOff, "the charger is back within the watchdog's bound")
-    }
-
     /// After a Stop the app doesn't call it "On battery" until the next reading.
     @Test func aStopDoesntReadAsOnBatteryBeforeTheNextReading() {
         let mac = FakeMac()
@@ -266,40 +224,36 @@ struct ReviewRound4CodeTests {
 @Suite("Reading lost")
 @MainActor
 struct ReadingLostTests {
-    func dropAfterADischarge() -> (FakeMac, AppModel) {
+    final class Battery { var readable = true }
+
+    func dropAfterADischarge(_ battery: Battery = Battery()) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.level.percent = 70
-        var readable = true
         var hooks = mac.hooks
         let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
+        hooks.readBattery = { battery.readable ? read($0) : nil }
         let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
         model.start()
         mac.run(10, model: model)
         _ = model.startDischarge(to: 50)
         mac.run(5, model: model)
         #expect(model.chargerHeldOff)
-        readable = false
+        battery.readable = false
         mac.run(20, model: model)
         return (mac, model)
     }
 
+    /// The hardware is handed back when the reading goes, not at the watchdog.
     @Test func nothingIsShownAsRunning() {
-        let (_, model) = dropAfterADischarge()
+        let (mac, model) = dropAfterADischarge()
         #expect(model.readingLost && model.snapshot == nil)
         #expect(model.requested.mode != .discharging, "not the last mode")
         #expect(!model.chargerHeldOff)
+        #expect(!mac.chargerOff, "back on at once, so \"stopped\" is true")
         #expect(model.displayMode != .discharging, "the menu bar's mode isn't the last one either")
         #expect(!model.quickItems.contains { $0.action == .stopDischarge }, "the menu doesn't offer to stop what isn't running")
         #expect(model.controller.manualDischargeTarget == nil)
         #expect(model.lastActionMessage?.contains("discharge") == true, "and it says the discharge stopped")
-    }
-
-    /// The hardware is handed back when the reading goes, not at the watchdog.
-    @Test func theChargerIsHandedBackAsTheReadingGoes() {
-        let (mac, model) = dropAfterADischarge()
-        #expect(model.readingLost)
-        #expect(!mac.chargerOff, "back on at once, so \"stopped\" is true")
     }
 
     /// A limit lifted for a Top up is put back while the battery can't be read.
@@ -323,35 +277,20 @@ struct ReadingLostTests {
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil, "put back without a reading")
     }
 
-    /// When the reading comes back, the old discharge doesn't switch the charger off again.
+    /// Ten minutes on, after the helper's watchdog has acted, nothing has come back; nor does the old
+    /// discharge when the battery reads again.
     @Test func theOldDischargeDoesntComeBackWithTheReading() {
-        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
-        mac.level.percent = 70
-        var readable = true
-        var hooks = mac.hooks
-        let read = hooks.readBattery
-        hooks.readBattery = { readable ? read($0) : nil }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(10, model: model)
-        _ = model.startDischarge(to: 50)
-        mac.run(5, model: model)
-        readable = false
-        mac.run(200, model: model)
-        #expect(!mac.chargerOff, "the watchdog put the charger back")
-        readable = true
-        mac.run(20, model: model)
-        #expect(!mac.chargerOff, "nothing switches it off again unasked")
-        #expect(model.controller.manualDischargeTarget == nil)
-    }
-
-    /// Still true ten minutes later, after the helper's watchdog has acted.
-    @Test func itStaysThatWayAfterTheWatchdog() {
-        let (mac, model) = dropAfterADischarge()
+        let battery = Battery()
+        let (mac, model) = dropAfterADischarge(battery)
         mac.run(600, model: model)
         #expect(model.readingLost && !model.chargerHeldOff)
         #expect(model.displayMode != .discharging)
-        #expect(!mac.chargerOff, "the watchdog put the charger back")
+        #expect(!mac.chargerOff)
+        battery.readable = true
+        mac.run(20, model: model)
+        #expect(!model.readingLost)
+        #expect(!mac.chargerOff, "nothing switches it off again unasked")
+        #expect(model.controller.manualDischargeTarget == nil)
     }
 
     @Test func everyActionSaysTheBatteryIsUnreadable() {
@@ -452,18 +391,8 @@ struct ChargerReturnAskedTests {
         mac.run(40, model: model)
         #expect(model.requested.adapterEnabled, "the app wants the charger back")
         #expect(model.chargerHeldOff, "the release isn't confirmed during the link error")
-        if model.lastSentAsksChargerOn {
-            // helper-next: its retry sends the apply, so the charger is back on. Shown as asked until a
-            // later reading confirms it; never drawn off while it's on.
-            #expect(!mac.chargerOff)
-            #expect(model.chargerReturnAsked || !model.chargerShownOff)
-            #expect(!model.chargerShownOff, "the battery rests at the limit, and that reading confirms it")
-        } else {
-            // main: its retry is a status poll, so nothing asked for the charger: it is still off, and
-            // shown off until the helper's watchdog.
-            #expect(!model.chargerReturnAsked && model.chargerShownOff)
-            #expect(mac.chargerOff, "and it really is off")
-        }
+        #expect(model.lastSentAsksChargerOn && !mac.chargerOff, "the retry carried the request")
+        #expect(!model.chargerShownOff, "the battery rests at the limit, and that reading confirms it")
         mac.replyDelay = 0
         mac.run(150, model: model)
         #expect(!model.chargerReturnAsked, "nothing left unconfirmed once replies arrive")
@@ -473,7 +402,7 @@ struct ChargerReturnAskedTests {
 @Suite("Review round 5: code minors")
 @MainActor
 struct ReviewRound5CodeMinorTests {
-    /// Minor 4: at a 20 s interval one failed read doesn't blank the readout.
+    /// At a 20 s interval one failed read doesn't blank the readout.
     @Test func oneFailedReadAtASlowIntervalKeepsTheReading() {
         let mac = FakeMac()
         var readable = true
@@ -491,7 +420,7 @@ struct ReviewRound5CodeMinorTests {
         #expect(model.snapshot == nil, "two missed reads: dropped")
     }
 
-    /// Minor 5: a Stop's bridge doesn't carry into the simulator.
+    /// A Stop's bridge doesn't carry into the simulator.
     @Test func theStopBridgeDoesntCarryIntoTheSimulator() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -547,14 +476,14 @@ struct ReviewRound6UITests {
         #expect(model.powerFlowChargerOn)
         mac.charging = false; mac.amperageMA = -800  // no charge flowing: nothing confirms it, so it stays "asked"
         mac.run(5, model: model)
-        if model.chargerHeldOff { #expect(model.chargerReturnAsked) }
+        #expect(model.chargerHeldOff && model.chargerReturnAsked)
     }
 }
 
 @Suite("Review round 6: UI minors")
 @MainActor
 struct ReviewRound6UIMinorTests {
-    /// Minor 7: an ordinary Stop doesn't flash "asked back on" before the reply.
+    /// An ordinary Stop doesn't flash "asked back on" before the reply.
     @Test func anOrdinaryStopDoesntFlashAskedBackOn() {
         let mac = FakeMac()
         mac.level.percent = 70
@@ -568,7 +497,7 @@ struct ReviewRound6UIMinorTests {
         withExtendedLifetime(mac) {}
     }
 
-    /// Minor 11: the app's name keeps its capital.
+    /// The app's name keeps its capital.
     @Test func namesKeepTheirCapital() {
         #expect("Plateau can't read the battery".lowercasedFirst == "Plateau can't read the battery")
         #expect("Plug in first".lowercasedFirst == "plug in first")

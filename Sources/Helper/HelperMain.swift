@@ -7,6 +7,8 @@ import Darwin
 //   com.plateau.helper --probe              which known SMC keys exist on this Mac
 //   com.plateau.helper --status             probe + current values of the whitelisted keys
 //   com.plateau.helper --list-keys [P...]   names/types of SMC keys with the given prefixes
+//   com.plateau.helper --read-keys KEY...   the current value of the SMC keys named
+//   com.plateau.helper --macos-limit        macOS's Charge Limit, as Plateau reads it
 //   com.plateau.helper --policy             show the write policy the daemon would load
 //   com.plateau.helper --record             show the rollback record (what Plateau has changed)
 //   com.plateau.helper --version            the source tree this binary was built from, and this Mac's stamp

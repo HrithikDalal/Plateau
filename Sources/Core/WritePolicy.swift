@@ -14,7 +14,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public var macOSChargeLimit = false
     /// Run `/usr/bin/powermetrics` (fixed arguments, at most once every 10 s) for power by component.
     /// Read-only, but a new root process and an output format not yet checked on this Mac, so it is off
-    /// until that check (docs/HANDOFF-NEXT.md, helper-next). Absent in older files: off.
+    /// until its setup check passes. Absent in older files: off.
     public var powerMetrics = false
     /// `pmset -b|-c powermode 0|1|2` (Energy Mode for one power source: Automatic, Low Power, High
     /// Power). A system setting change through an option this Mac's `pmset` manual page doesn't list,

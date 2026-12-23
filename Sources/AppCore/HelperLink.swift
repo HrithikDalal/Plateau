@@ -44,11 +44,9 @@ public struct HelperLink: Equatable, Sendable {
     /// After a failed request, the status is asked for again at most this often.
     public static let retryInterval: TimeInterval = 5
 
-    /// Whether to ask the helper for its status now. Every 30 s while all is well; after a failed
-    /// request, at the next tick at least 5 s on, so one dropped reply can't run past the helper's 90 s
-    /// heartbeat timeout (at a 20 s update interval, waiting 30 s more for the poll could, and the
-    /// charger would come back on mid-discharge). The 5 s keeps a hung helper from collecting a queue of
-    /// requests (each can take 2 s to time out; ticks can come every 2 s, or 0.35 s after a change).
+    /// Whether to ask for the helper's status now: every 30 s, or 5 s after a failed request. Sooner, a
+    /// hung helper would collect a queue of requests; later, one dropped reply could run past the
+    /// helper's 90 s heartbeat timeout, and the charger would come back on mid-discharge.
     public func statusPollDue(lastCheck: Date, now: Date) -> Bool {
         // The wall clock was set back: without this nothing would be due until it
         // caught up again, and the heartbeat would stop.
@@ -57,20 +55,14 @@ public struct HelperLink: Equatable, Sendable {
         return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
     }
 
-    /// What the periodic check (`statusPollDue`) sends. Normally a status poll. While the link is in
-    /// error (a request failed or timed out; not "not installed", not another protocol), the retry
-    /// carries an instruction: `apply`. A reply that never reaches the app doesn't mean the helper didn't
-    /// act, so with only status polls neither a Stop nor a discharge's heartbeat would reach it until the
-    /// link recovered, and the helper's 90 s timeout would be what switched the charger back on. One
-    /// request per retry slot (every `retryInterval`): it counts as the heartbeat, and `stateToSend` waits
-    /// until a reply says the link is back.
+    /// What the periodic check (`statusPollDue`) sends. Normally a status poll. In a link error the helper
+    /// may still be acting, with only its replies lost, so the retry is an `apply`: it counts as the
+    /// heartbeat and carries a Stop, which would otherwise wait for the helper's 90 s timeout.
     ///
-    /// What it carries is NOT the app's state of the moment: a failed reply disables the policy, and the
-    /// rules then compute a state as if nothing were allowed (a different limit, no heat pause), which
-    /// could switch the charger off unasked. The retry repeats the last state sent while connected, and
-    /// the only change it takes from `wanted` is the charger coming back on (a Stop, the end of a
-    /// discharge or of a heat pause): never switched off anew, nothing else.
-    /// With nothing sent while connected, it stays a status poll.
+    /// It repeats the last state sent while connected and takes one change from `wanted`: the charger
+    /// coming back on. The app's state of the moment isn't used: a failed reply disables the policy, and
+    /// rules worked out without it could switch the charger off unasked. With nothing sent while
+    /// connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
         // Another protocol version: one reset, the only request a helper of another version honours, so
         // a charger it holds off for an app that no longer matches comes back on.

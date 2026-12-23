@@ -289,7 +289,7 @@ struct SetupCheckRunnerTests {
         #expect(svc.controller?.current.adapterEnabled == true, "the charger was switched back on first")
     }
 
-    /// Call 2: switching off doesn't withdraw consent; "Check and switch on" runs the check again.
+    /// Switching off doesn't withdraw consent; "Check and switch on" runs the check again.
     @Test func runAfterSwitchOffIsAllowed() {
         let rig = SetupRig(consent: [.adapterControl])
         rig.passing(.adapterControl)

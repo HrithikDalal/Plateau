@@ -194,6 +194,7 @@ struct LinkErrorAutomaticDischargeTests {
         #expect(mac.chargerOff)
         mac.replyDelay = 30
         mac.run(30, model: model)
+        #expect(model.requested.adapterEnabled, "the app no longer asks for it off")
         #expect(!mac.chargerOff, "back on within seconds of the link error")
         #expect(!mac.watchdogActions.contains(.heartbeatLost))
     }

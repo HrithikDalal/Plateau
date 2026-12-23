@@ -28,7 +28,6 @@ struct QuickActionsTests {
         #expect(!mac.chargerOff)
     }
 
-    /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
     /// Without the helper, the first step named is installing it, not checking the switch.
     @Test func withoutTheHelperTheReasonIsTheHelper() {
         let mac = FakeMac()
@@ -41,6 +40,7 @@ struct QuickActionsTests {
         #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
     }
 
+    /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
     @Test func linksPassTheSameChecksAsTheButtons() throws {
         let (mac, model) = start(policy: WritePolicy())
         model.confirmLink = { _ in true }
@@ -173,7 +173,7 @@ struct QuickActionsTests {
     }
 }
 
-/// E11: overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
+/// Overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
 @Suite("macOS's limit: overlapping sends")
 @MainActor
 struct OverlappingLimitSendTests {

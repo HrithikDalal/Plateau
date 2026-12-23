@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// The app and the helper each probe the SMC; the app used to ignore the helper's. Now,
-/// while the helper is connected, its control mechanisms win (it runs as root and is what writes).
+/// While connected, the app goes by the helper's probe for what the helper controls and by its own for
+/// the readings.
 @Suite("The app goes by the helper's probe for what the helper controls")
 @MainActor
 struct HelperProbeTests {
@@ -26,7 +26,7 @@ struct HelperProbeTests {
         #expect(merged.adapterControl == .chie)
     }
 
-    /// E5 through the app: the helper couldn't read CHIE when it started; the app can now. The app offers
+    /// The helper couldn't read CHIE when it started; the app can now. The app offers
     /// Discharge from its own probe, the helper finds the key when the write needs it, and its replies
     /// carry it from then on.
     @Test func aKeyTheHelperCouldntReadAtStartIsStillReachableFromTheApp() {

@@ -14,13 +14,12 @@ import Foundation
 ///  3. Record the original values on disk, write the target, read the preferences back.
 ///  4. Watch `battlimit` for up to `settleSeconds` until macOS reports the target. The no-limit form sets
 ///     a lower limit on a charging battery, which macOS takes only at the next percent, so it watches as
-///     step 6 does (it gave up after 30 s on 2026-12-23, moments before the percent changed).
+///     step 6 does.
 ///  5. Watch the battery for up to `chargeWaitSeconds` until a fresh gauge refresh (read twice, as in the
 ///     charger check) shows it charging.
 ///  6. Restore the recorded values exactly, read them back, and watch `battlimit` for the original limit.
 ///     While the battery charges, macOS takes a lower limit only at the battery's next percent change
-///     (or once charging stops): seen on this Mac on 2026-12-18 (about 4 minutes), and described in
-///     `batt`'s pkg/powerui. So this watch lasts until one of those happens plus `restoreGraceSeconds`,
+///     (or once charging stops), which can take minutes. So this watch lasts until one of those happens plus `restoreGraceSeconds`,
 ///     capped at `restoreCapSeconds`.
 ///  7. Watch the battery again until a fresh refresh shows it no longer charging: up to `chargeWaitSeconds`,
 ///     plus `secondsPerPointUnder` for each point the battery started under the limit.
@@ -129,7 +128,7 @@ struct MacOSLimitVerification {
         guard ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty else {
             return Report(outcome: .refused("Plateau has an outstanding change on record. Run --reset first"))
         }
-        // A limit Plateau holds for the person (call 1): the check starts from it, puts exactly it back,
+        // A limit Plateau holds for the person: the check starts from it, puts exactly it back,
         // and leaves the person's own original on record.
         let hold = ctl.macOSLimitHold
         let before = env.readLimit()
@@ -201,7 +200,7 @@ struct MacOSLimitVerification {
         let restoreWord = form == .noLimit ? "start again" : "stop"
         func shown(_ l: Int?) -> String { l.map { "\($0)%" } ?? "no limit" }
 
-        // Call 3: what the check found goes on record before anything is written, so a crash still restores it.
+        // What the check found goes on record before anything is written, so a crash still restores it.
         do { try ctl.setCheckRestore(original) } catch {
             return refused("the check's restore couldn't be recorded (\(error)), so nothing was written")
         }

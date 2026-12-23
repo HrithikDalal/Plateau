@@ -184,7 +184,7 @@ struct MacOSLimitAppTests {
         failing = true
         mac.run(65, model: model)
         #expect(model.limitHeldByMacOS && model.limitInForce == 80, "a failed re-read keeps the last good reading")
-        mac.run(AppModel.systemLimitGrace, model: model)
+        mac.run(MacOSLimitTracker.grace, model: model)
         #expect(!model.limitHeldByMacOS, "after the grace period an unknown reading is shown as unknown")
         #expect(model.systemLimit?.isUnknown == true)
         #expect(model.limitInForce == 60)

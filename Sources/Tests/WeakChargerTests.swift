@@ -48,7 +48,7 @@ struct WeakChargerWatchTests {
         #expect(!feed(&w, watts: 0, draw: 40, from: 200, seconds: 120), "a zero rating isn't a rating")
     }
 
-    /// E10: swapping chargers between readings, or a sleep, never leaves the old warning naming the new one.
+    /// Swapping chargers between readings, or a sleep, never leaves the old warning naming the new one.
     @Test func aDifferentChargerOrALongGapStartsOver() {
         var w = WeakChargerWatch()
         #expect(feed(&w, watts: 30, draw: 40, from: 0, seconds: 60))

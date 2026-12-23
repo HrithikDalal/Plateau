@@ -6,11 +6,9 @@ enum MacOSLowering {
     /// Charger input at or below this is "the charger is giving almost nothing" (0.2 W was read while it did).
     static let chargerIdleW = 2.0
 
-    /// Plugged in, above macOS's limit, the battery powering the Mac while the charger delivers almost
-    /// nothing, and Plateau's charger switch on. Seen on 2026-12-21 (Mac16,7, macOS 27.3): with the limit
-    /// lowered to 80% at 85%, macOS ran the Mac on battery (charger 0.2 W, 1–2.8 A from the battery) down
-    /// to 80% and stopped within a minute. Needs the charger's input reading: without it a weak charger
-    /// looks the same, so this says false.
+    /// macOS brings the battery down to a limit lowered below the charge by running the Mac from it, with
+    /// the charger giving almost nothing (Mac16,7: 0.2 W). Needs the charger's input reading: without it a
+    /// weak charger looks the same, so this says false.
     /// - Parameter plateauChargerOff: Plateau has the charger switched off, or may still have.
     static func isHappening(_ p: StatusLine.Physical, macOSLimit: Int?, chargerInputW: Double?, plateauChargerOff: Bool) -> Bool {
         guard let limit = macOSLimit, let watts = chargerInputW, !plateauChargerOff else { return false }
@@ -46,8 +44,6 @@ extension AppModel {
         return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
     }
 
-    /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
-    /// solid means happening, and the limit plainly isn't holding then.
     /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
     /// asked for isn't what happened when a write fails or the helper refuses.
     var powerFlowChargerOn: Bool { !chargerShownOff }
@@ -74,6 +70,8 @@ extension AppModel {
         chargerShownOff && requested.adapterEnabled && chargerReturnOverdue && (simulation || lastSentAsksChargerOn)
     }
 
+    /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
+    /// solid means happening, and the limit plainly isn't holding then.
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
         guard let s = snapshot else { return true }

@@ -4,10 +4,8 @@ import Foundation
 /// absolute path with these fixed arguments and nothing else, with a time limit and an output cap, at
 /// most once every `minInterval`, and only while the policy's `powerMetrics` switch is on.
 ///
-/// The output format has NOT been checked on this Mac (powermetrics needs root). The parser is written
-/// from what powermetrics is known to print elsewhere and reads what it recognises, leaving the rest nil.
-/// Before the switch is turned on, one supervised run checks it (docs/HANDOFF-NEXT.md, helper-next):
-///     sudo /usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist
+/// The parser is written from what powermetrics prints elsewhere: what it doesn't recognise stays nil.
+/// The setup check (docs/SAFETY.md §2a) shows whether the output reads on this Mac.
 enum PowerMetrics {
     static let path = "/usr/bin/powermetrics"
     /// One sample (`-n 1`) over one second (`-i 1000`), the CPU and GPU power samplers only, as a

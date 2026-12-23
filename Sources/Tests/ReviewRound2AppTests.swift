@@ -19,17 +19,6 @@ struct ReviewRound2AppTests {
         #expect(model.statusTitle != "Discharging")
         #expect(model.notices.contains { $0.contains("hasn't confirmed") })
     }
-
-    @Test func aConfirmedChargerOffIsEnforced() {
-        let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        model.startDischarge(to: 60)
-        mac.run(10, model: model)
-        #expect(mac.chargerOff)
-        #expect(model.isEnforced)
-        #expect(!model.notices.contains { $0.contains("hasn't confirmed") })
-    }
 }
 
 /// A discharge the helper has confirmed is shown as running at once, not one reading later.

@@ -17,8 +17,6 @@ enum SetupCheckOutcome: Equatable {
 }
 
 extension SetupCheckOutcome {
-    var isPass: Bool { if case .passed = self { return true } else { return false } }
-
     /// What an unplug in the middle of a check becomes: a condition not met, so the app tries again
     /// once the charger is back, never a failure.
     static let unplugged = SetupCheckOutcome.refused("plug in the charger first")
@@ -189,7 +187,7 @@ final class SetupCheckRunner: @unchecked Sendable {
     }
 
     /// Undoes the feature's change (`undo`), then turns its policy entry off and marks it "switched off
-    /// by you". Nothing is switched off if the undo fails. Consent stays (call 2). Returns why not, or nil.
+    /// by you". Nothing is switched off if the undo fails. Consent stays. Returns why not, or nil.
     func switchOff(_ f: SetupFeature, undo: () -> Bool) -> String? {
         if running?.feature == f { return "That feature's check is running. Stop it first." }
         guard undo() else {

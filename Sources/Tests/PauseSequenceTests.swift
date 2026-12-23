@@ -424,7 +424,6 @@ struct PauseSequenceTests {
         #expect(m.mac.chargerOff, "still hot: the charger switch pauses it")
         #expect(m.prefs.writes.count <= 2 && m.prefs.values.limit == 100)
     }
-    // as b07, with replies that take half a second, as the real queue's do.
     @Test func aHeatPauseEndsForSleepWhileTheHelperIsUnreachable() {
         let m = PausingMac(); hot(m); m.run(10); m.reach(61); m.run(65)
         m.gate.losesReply = { _ in true }

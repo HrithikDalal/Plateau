@@ -117,17 +117,9 @@ struct SimulatorSeparationTests {
     }
 }
 
-/// "No limit" and 100% are treated alike when deciding whether the lift is still in place.
-@Suite("macOS's limit: 100% and no limit")
+@Suite("Top up: macOS reports 100% as no limit")
 @MainActor
-struct ChargesToFullTests {
-    @Test func theReadingsAgree() {
-        #expect(SystemChargeLimit(.none).chargesToFull == true)
-        #expect(SystemChargeLimit(.limits([.init(soc: 100, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == true)
-        #expect(SystemChargeLimit(.limits([.init(soc: 80, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == false)
-        #expect(SystemChargeLimit(.unknown("timeout")).chargesToFull == nil)
-    }
-
+struct LiftReportedAsNoLimitTests {
     /// If macOS reports "no limit" after Plateau writes 100%, Top up must still put the limit back.
     @Test func aLiftThatMacOSReportsAsNoLimitIsStillPutBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)

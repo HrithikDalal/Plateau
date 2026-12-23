@@ -195,8 +195,8 @@ struct ForegroundNotificationTests {
 @Suite("Notifications: the helper's first answer")
 @MainActor
 struct HelperBaselineNotificationTests {
-    /// E12: the first status reply arrives after the first reading. A helper of another version was
-    /// "news" against the starting "not installed", so it was posted at every launch.
+    /// The first status reply arrives after the first reading. A helper of another version isn't "news"
+    /// against the starting "not installed", or it would be posted at every launch.
     @Test func aMismatchedHelperIsNotNewsAtLaunch() {
         let mac = FakeMac()
         let port = FakeNotificationPort()
