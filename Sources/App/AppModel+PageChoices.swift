@@ -20,6 +20,18 @@ enum ScheduleActionKind: CaseIterable, Hashable {
         }
     }
 
+    /// The kind of a saved task's action.
+    init(_ action: ScheduleAction) {
+        switch action {
+        case .setChargeLimit: self = .setLimit
+        case .startCalibration: self = .calibrate
+        case .topUp: self = .topUp
+        case .pauseCharging: self = .limitToCurrentCharge
+        case .dischargeTo: self = .discharge
+        case .lowPowerMode(let on): self = on ? .lowPowerOn : .lowPowerOff
+        }
+    }
+
     /// The form shows a percentage for it.
     var takesPercent: Bool { self == .setLimit || self == .discharge }
 
@@ -62,8 +74,16 @@ extension AppModel {
     var scheduleChoices: [ScheduleChoice] {
         ScheduleActionKind.allCases.compactMap { kind in
             if kind == .limitToCurrentCharge && !limitToCurrentChargeCanRun { return nil }
-            return ScheduleChoice(kind: kind, note: canUse(kind.feature) ? nil : unavailableReason(kind.feature).short.lowercasedFirst)
+            return ScheduleChoice(kind: kind, note: scheduleNote(for: kind.action(percent: limitInForce)))
         }
+    }
+
+    /// A few words when a task with this action can't be carried out here as things stand, for the
+    /// form's menu and the task's line: the feature's short reason, or that it's always skipped here.
+    func scheduleNote(for action: ScheduleAction) -> String? {
+        let kind = ScheduleActionKind(action)
+        if kind == .limitToCurrentCharge && !limitToCurrentChargeCanRun { return "skipped on this Mac" }
+        return canUse(kind.feature) ? nil : unavailableReason(kind.feature).short.lowercasedFirst
     }
 
     /// A scheduled "Set limit to the current charge" does something only where Plateau holds a limit of

@@ -6,8 +6,8 @@ import Charts
 struct SchedulePage: View {
     @Environment(AppModel.self) private var model
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
-    private let _actionKind = State<Int>(initialValue: 0)
-    private var actionKind: Int { get { _actionKind.wrappedValue } nonmutating set { _actionKind.wrappedValue = newValue } }
+    private let _actionKind = State<ScheduleActionKind>(initialValue: .setLimit)
+    private var actionKind: ScheduleActionKind { get { _actionKind.wrappedValue } nonmutating set { _actionKind.wrappedValue = newValue } }
     private let _value = State<Int>(initialValue: 80)
     private var value: Int { get { _value.wrappedValue } nonmutating set { _value.wrappedValue = newValue } }
     private let _start = State<Date>(initialValue: Calendar.current.date(bySettingHour: 1, minute: 0, second: 0, of: Date().addingTimeInterval(86_400)) ?? Date())
@@ -19,8 +19,6 @@ struct SchedulePage: View {
     private let _weekdays = State<Set<Int>>(initialValue: [2, 4, 6])
     private var weekdays: Set<Int> { get { _weekdays.wrappedValue } nonmutating set { _weekdays.wrappedValue = newValue } }
 
-    // The same words as `ScheduleAction.title`, without the value.
-    private let actionNames = ["Set charge limit", "Calibrate", "Top up to 100%", "Set limit to the current charge", "Discharge to", "Turn on Low Power Mode", "Turn off Low Power Mode"]
     private let _recentlyDeleted = State<ScheduledTask?>(initialValue: nil)
     /// The last task deleted, offered back with Undo until another is deleted or the page closes.
     private var recentlyDeleted: ScheduledTask? { get { _recentlyDeleted.wrappedValue } nonmutating set { _recentlyDeleted.wrappedValue = newValue } }
@@ -30,17 +28,15 @@ struct SchedulePage: View {
         Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).gridColumnAlignment(.leading)
     }
 
-    private var builtAction: ScheduleAction {
-        switch actionKind {
-        case 0: return .setChargeLimit(value)
-        case 1: return .startCalibration
-        case 2: return .topUp
-        case 3: return .pauseCharging
-        case 4: return .dischargeTo(value)
-        case 5: return .lowPowerMode(true)
-        default: return .lowPowerMode(false)
-        }
+    /// What the form offers on this Mac (UX audit #13): an action it can't do as things stand says so
+    /// in its menu item; one that would always be skipped here isn't offered.
+    private var choices: [ScheduleChoice] { model.scheduleChoices }
+    /// The chosen action, or the first offered if the chosen one no longer is.
+    private var kind: ScheduleActionKind {
+        choices.contains { $0.kind == actionKind } ? actionKind : (choices.first?.kind ?? .setLimit)
     }
+
+    private var builtAction: ScheduleAction { kind.action(percent: value) }
 
     private var builtRule: RepeatRule {
         switch ruleKind {
@@ -97,13 +93,16 @@ struct SchedulePage: View {
                         GridRow {
                             formLabel("Action")
                             HStack(spacing: Space.m) {
-                                Picker("Action", selection: _actionKind.projectedValue) { ForEach(actionNames.indices, id: \.self) { Text(actionNames[$0]).tag($0) } }
+                                Picker("Action", selection: Binding(get: { kind }, set: { actionKind = $0 })) {
+                                    ForEach(choices, id: \.kind) { Text($0.label).tag($0.kind) }
+                                }
                                     .labelsHidden().fixedSize()
-                                if actionKind == 0 || actionKind == 4 {
-                                    Text("\(value)%").font(TypeScale.smallValue)
+                                if kind.takesPercent {
+                                    // Never cut to "…" by a long action name beside it.
+                                    Text("\(value)%").font(TypeScale.smallValue).fixedSize()
                                     // A limit task offers only what this Mac's limit takes (80–100% where macOS sets it).
-                                    Stepper(actionKind == 4 ? "Discharge target" : "Charge limit", value: _value.projectedValue,
-                                            in: actionKind == 4 ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
+                                    Stepper(kind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
+                                            in: kind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }
                             }
                         }
@@ -135,7 +134,7 @@ struct SchedulePage: View {
                     if let hint = model.scheduleHint(for: builtAction) {
                         NoticeBox(lines: [hint])
                     }
-                    if actionKind == 1 {
+                    if kind == .calibrate {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
                             .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
@@ -155,8 +154,10 @@ struct SchedulePage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.action.title).font(TypeScale.heading)
                                 .foregroundStyle(t.enabled ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
-                            Text(t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
-                                           : "\(t.rule.title), switched off")
+                            // The same few words as the form's menu when this Mac can't carry it out now.
+                            let note = model.scheduleNote(for: t.action).map { ". " + $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
+                            Text((t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
+                                            : "\(t.rule.title), switched off") + note)
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
                         Spacer()

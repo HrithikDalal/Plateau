@@ -79,6 +79,24 @@ struct PageChoicesTests {
         #expect(ScheduleActionKind.allCases.filter(\.takesPercent) == [.setLimit, .discharge])
     }
 
+    /// A saved task's line says the same as the form would for its action.
+    @Test func aSavedTaskSaysWhatTheFormSays() {
+        let (mac, model) = start(policy: WritePolicy(), helper: false)
+        defer { withExtendedLifetime(mac) {} }
+        for choice in model.scheduleChoices {
+            #expect(model.scheduleNote(for: choice.kind.action(percent: 80)) == choice.note, "\(choice.kind)")
+        }
+        #expect(model.scheduleNote(for: .pauseCharging) == "skipped on this Mac", "one saved before it was taken off the form")
+        let sim = AppModel(launchMode: .simulationOnly, persist: false)
+        #expect(sim.scheduleNote(for: .pauseCharging) == nil)
+        for action in [ScheduleAction.setChargeLimit(90), .startCalibration, .topUp, .pauseCharging, .dischargeTo(40),
+                       .lowPowerMode(true), .lowPowerMode(false)] {
+            #expect(ScheduleActionKind(action).action(percent: 90).title.hasPrefix(ScheduleActionKind(action).title))
+        }
+        #expect(ScheduleActionKind(.dischargeTo(40)) == .discharge)
+        #expect(ScheduleActionKind(.lowPowerMode(false)) == .lowPowerOff)
+    }
+
     /// Every link the Shortcuts page lists is one Plateau follows, with words saying what it does.
     @Test func everyListedLinkIsKnownAndDescribed() throws {
         let (mac, model) = start(policy: WritePolicy())
