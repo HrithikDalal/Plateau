@@ -658,7 +658,9 @@ final class SMCController {
             if s.dirty.contains(.macOSLimit), s.macOSLimitOriginal != nil {
                 previous = MacOSLimitHold(original: s.macOSLimitOriginal, written: s.macOSLimitWritten, replaced: s.macOSLimitReplaced)
             }
-            let chosenSince = onlyOver != nil && s.macOSLimitWritten != nil && !s.wrote(before)
+            // A check's limit is temporary too. (With macOS's limit off, "off" isn't what to go back to.)
+            let temporary = onlyOver != nil || (verifying && before.featureState == 1)
+            let chosenSince = temporary && s.macOSLimitWritten != nil && !s.wrote(before)
             s.macOSLimitReplaced = previous != nil && s.wrote(before) ? before : nil
             if previous == nil || chosenSince {
                 s.macOSLimitOriginal = before
@@ -675,11 +677,21 @@ final class SMCController {
             undoOwnWrite(back: before, record: previous)
             throw error
         }
-        // Back to exactly the recorded original: nothing is left to put back, so
-        // the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
-        if state.macOSLimitOriginal == want {
+        // A check puts back what it found: until then the record names both values.
+        if !verifying { settleMacOSLimitRecord() }
+    }
+
+    /// Brings the record in line once a write is through. The value it replaced is no longer Plateau's: chosen
+    /// again, it's somebody's choice. And back at exactly the recorded original nothing is left to put back, so
+    /// the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
+    /// Also at start-up and on every watchdog tick, for a helper that died, or couldn't save, right after a write.
+    func settleMacOSLimitRecord() {
+        reload()
+        guard state.checkRestore == nil, let written = state.macOSLimitWritten, let now = macOSLimit?.read(),
+              now.featureState == 1 else { return }      // off may be Charge to Full Now: the number comes back
+        if now == written, state.macOSLimitOriginal == written {
             try? mutate { $0.forgetMacOSLimit() }
-        } else if state.macOSLimitReplaced != nil {
+        } else if state.macOSLimitReplaced != nil, now == written || now != state.macOSLimitReplaced {
             try? mutate { $0.macOSLimitReplaced = nil }
         }
     }
@@ -784,6 +796,7 @@ final class SMCController {
                 s.forgetMacOSLimit()
             } else {
                 s.macOSLimitWritten = mark
+                s.macOSLimitReplaced = nil
             }
         }
         return "macOS's limit put back to what an interrupted check found"
@@ -1000,7 +1013,10 @@ final class SMCController {
             do { try writeAdapter(enabled: true); restored.append("adapter re-enabled") }
             catch { log("adapter NOT re-enabled: \(error)"); stillOff = true }
         }
-        if why == "startup", let line = reapplyCheckRestore() { restored.append(line) }
+        if why == "startup" {
+            if let line = reapplyCheckRestore() { restored.append(line) }
+            settleMacOSLimitRecord()
+        }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)
         }

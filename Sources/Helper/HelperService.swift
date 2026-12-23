@@ -424,6 +424,7 @@ final class HelperService {
             setup.stop(why: "Plateau stopped answering")
         }
         followCheckRestore(controller)
+        controller.settleMacOSLimitRecord()
         if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
             acted.append(.floor)
