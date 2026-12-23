@@ -194,6 +194,11 @@ enum SnapshotRenderer {
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
         }
+        // What the Schedule form and the Shortcuts links say about this Mac's actions (UX audit #13).
+        for page in [DashboardPage.schedule, .shortcuts] {
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
+        }
         // The lower half of the popover (battery details, power flow), which the 640 pt cap scrolls away.
         model.popoverLayout.move(.stats, by: -4)
         model.popoverLayout.move(.powerFlow, by: -3)
