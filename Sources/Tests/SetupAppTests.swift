@@ -289,8 +289,10 @@ struct SetupAppTests {
     /// A calibration (or Top up) waiting for the limit check lifts macOS's limit the moment that check
     /// passes, keeping the limit it found to put back afterwards. The app's last reading could be the
     /// check's raised limit, read while it ran: Plateau would then put back 90% where the person had 80%.
-    /// So it waits for a reading taken after the check (in the app that read lands a moment later).
-    @Test func aLiftRightAfterTheLimitCheckKeepsThePersonsLimit() async throws {
+    /// So it reads the limit again as the check ends, and waits for that reading (in the app it lands a
+    /// moment later; here the first read after the check can fail instead).
+    @Test(arguments: [false, true])
+    func aLiftRightAfterTheLimitCheckKeepsThePersonsLimit(firstReadFails: Bool) async throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let app = try SetupAppRig(macOSLimit: prefs) { rig in
             for f in SetupFeature.allCases where f != .macOSChargeLimit { try rig.passedEarlier(f) }
@@ -307,13 +309,15 @@ struct SetupAppTests {
         prefs.values = MCLValues(featureState: 1, limit: 90); prefs.notifyChanged()       // the check raises it 10 points
         app.run(120, model)
         #expect(model.systemLimit?.effectiveLimit == 90, "read while the check ran")
-        app.limitReadFails = true
+        app.limitReadFails = firstReadFails
         app.rig.pending.removeFirst()()                                                     // passed, 80% back
         app.run(10, model)
         #expect(model.canSetMacOSLimit)
-        #expect(model.controller.macOSLimitLiftedFrom == nil, "not on the reading from during the check")
-        app.limitReadFails = false
-        app.run(70, model)
+        if firstReadFails {
+            #expect(model.controller.macOSLimitLiftedFrom == nil, "not on the reading from during the check")
+            app.limitReadFails = false
+            app.run(70, model)
+        }
         #expect(model.controller.macOSLimitLiftedFrom == 80)
         #expect(prefs.values.limit == 100, "lifted for the calibration")
     }
