@@ -235,11 +235,19 @@ struct HelperStateStore {
     var requireRootOwner = true
     /// How long `update` waits for another process to finish its change.
     var lockTimeout: TimeInterval = 2
+    /// How long `update` waits for an older build's process to finish its change (`oldLockPath`). Short:
+    /// such a process holds it only for its file work, and anyone may hold that world-readable file.
+    var oldLockTimeout: TimeInterval = 0.5
 
     /// In the root-only `locks` folder (`LockFile`), not beside the record where any account could open it.
     var lockPath: String {
         LockFile.folder(beside: path) + "/" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension + ".lock"
     }
+    /// Where builds from before the `locks` folder lock the record: beside it. Such a build may still
+    /// change the record (the helper still installed while this build's commands run by hand, or an older
+    /// copy run by hand beside this build's daemon), so `update` takes this lock too when the file is
+    /// there. Never created here (security audit H1).
+    var oldLockPath: String { path + ".lock" }
     /// Where an unreadable record is kept for inspection before it is replaced.
     var corruptCopyPath: String { path + ".corrupt" }
 
@@ -280,11 +288,14 @@ struct HelperStateStore {
 
     /// Locks, re-reads from disk, applies `change` and saves. Throws (and saves nothing) if the lock
     /// can't be taken in time, `change` throws, or the save fails. An unreadable record is copied to
-    /// `corruptCopyPath` before it is replaced.
+    /// `corruptCopyPath` before it is replaced. While an older build holds `oldLockPath` past
+    /// `oldLockTimeout`, a new entry isn't recorded (its save could drop it), but clearing goes ahead.
     @discardableResult
     func update(_ change: (inout HelperState) throws -> Void) throws -> HelperState {
         let fd = try lock()
         defer { flock(fd, LOCK_UN); close(fd) }
+        let older = lockOldName()
+        defer { if case .held(let o) = older { flock(o, LOCK_UN); close(o) } }
         let loaded = read()
         if loaded.unreadable {
             try? FileManager.default.removeItem(atPath: corruptCopyPath)
@@ -296,8 +307,12 @@ struct HelperStateStore {
         s.assumed.formIntersection(s.dirty)
         // A new change is recorded only where nobody but root could alter or remove the record, or a
         // rollback might not know what to restore. Clearing is always allowed, so reset can finish.
-        if requireRootOwner, !s.dirty.isSubset(of: loaded.state.dirty), !FileTrust.folderIsTrusted(path) {
+        let adds = !s.dirty.isSubset(of: loaded.state.dirty)
+        if requireRootOwner, adds, !FileTrust.folderIsTrusted(path) {
             throw HelperError.stateNotRecorded("\((path as NSString).deletingLastPathComponent) isn't root-owned, or others can write to it")
+        }
+        if adds, case .busy = older {
+            throw HelperError.stateNotRecorded("an older Plateau helper is changing the rollback record")
         }
         try save(s)
         return s
@@ -316,6 +331,24 @@ struct HelperStateStore {
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o755])
+    }
+
+    private enum OldNameLock { case absent, held(Int32), busy }
+
+    /// Takes `oldLockPath` if the file is there (never created, never through a link), waiting up to
+    /// `oldLockTimeout` for an older build to finish its change.
+    private func lockOldName() -> OldNameLock {
+        let fd = open(oldLockPath, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return .absent }
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { close(fd); return .absent }
+        let deadline = Date().addingTimeInterval(oldLockTimeout)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR else { close(fd); return .absent }
+            guard Date() < deadline else { close(fd); return .busy }
+            usleep(20_000)
+        }
+        return .held(fd)
     }
 
     private func lock() throws -> Int32 {
@@ -337,8 +370,11 @@ struct HelperStateStore {
 /// Lock files live in `locks/`, a folder only its owner (root, in production) can enter: anyone who can
 /// open a lock file can hold it (flock works on a read-only descriptor), and could then stop the daemon
 /// starting or freeze the rollback record (security audit H1). The old names beside the record
-/// (`helper-state.json.lock`, `helper-running.lock`) are no longer used: a descriptor someone already
-/// holds on one of them still works, so new names are what count. Uninstall removes the old files.
+/// (`helper-state.json.lock`, `helper-running.lock`) are never created here, and nothing that keeps
+/// the daemon from starting or the record from clearing waits on them: a descriptor someone already
+/// holds on one of them still works, so new names are what count. They are only looked at, when there,
+/// to keep clear of a helper from before (`HelperStateStore.oldLockPath`, `ServiceLock.oldPath`).
+/// Installing and uninstalling remove the old files.
 enum LockFile {
     static func folder(beside path: String) -> String {
         ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent("locks")
@@ -380,6 +416,33 @@ enum ServiceLock {
     static func release(_ fd: Int32) { flock(fd, LOCK_UN); close(fd) }
 
     enum Attempt: Equatable { case held(Int32), busy, unavailable(String) }
+
+    /// Where helpers from before the `locks` folder hold this lock: beside the record.
+    static let oldPath = (WritePolicy.statePath as NSString).deletingLastPathComponent + "/helper-running.lock"
+
+    /// For `--verify-*` and `--reset`, which a person runs by hand, maybe while a helper from before the
+    /// `locks` folder is still installed (it holds this lock under `oldPath` only): like `attempt`, but
+    /// that helper running counts as busy too. When the old file is there and free, it is held as well
+    /// (`oldFD`), so that helper can't start in the middle. The old file is never created, and a link there
+    /// is never followed. The daemon never looks at the old name: anyone can hold a descriptor on that
+    /// world-readable file (security audit H1), and launchd and the installer already keep a second
+    /// daemon from running.
+    static func attemptBesideOlderHelper(path: String = ServiceLock.path,
+                                         oldPath: String = ServiceLock.oldPath) -> (Attempt, oldFD: Int32?) {
+        let attempt = attempt(path: path)
+        guard case .held(let fd) = attempt else { return (attempt, nil) }
+        let old = open(oldPath, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard old >= 0 else { return (attempt, nil) }
+        var st = stat()
+        guard fstat(old, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { close(old); return (attempt, nil) }
+        guard flock(old, LOCK_EX | LOCK_NB) == 0 else {
+            let busy = errno == EWOULDBLOCK
+            close(old)
+            if busy { release(fd); return (.busy, nil) }
+            return (attempt, nil)
+        }
+        return (attempt, old)
+    }
 
     /// Like `tryHold`, but tells "another process holds it" from "it couldn't be opened at all". The
     /// daemon stays off only in the first case; a broken lock file must not stop its start-up rollback.

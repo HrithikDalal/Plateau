@@ -61,11 +61,12 @@ struct HelperMain {
             printRecord()
         case "--reset":
             requireRoot()
-            // With the service running, ask it first: it resets on its own queue, so it can't be
-            // between recording a change and making it. Then roll back here too (macOS's limit included).
+            // With the service running (this build's, or an older one still installed), ask it first: it
+            // resets on its own queue, so it can't be between recording a change and making it. Then roll
+            // back here too (macOS's limit included).
             var lockFD: Int32?
-            switch ServiceLock.attempt() {
-            case .held(let fd): lockFD = fd   // kept until exit, so the service can't start mid-reset
+            switch ServiceLock.attemptBesideOlderHelper().0 {
+            case .held(let fd): lockFD = fd   // kept until exit (an older helper's too), so neither can start mid-reset
             case .busy:
                 print("The helper service is running: asking it to reset first (quit Plateau, or it will re-apply its state).")
                 if let r = try? HelperClient.send(HelperRequest(command: .reset)) {

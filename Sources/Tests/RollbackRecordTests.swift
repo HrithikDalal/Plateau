@@ -175,6 +175,129 @@ struct RollbackRecordSharingTests {
     }
 }
 
+/// The update: helpers from before the `locks` folder take both locks under their old names, beside the
+/// record, and know nothing of `locks/`. The one still installed while this build's commands run by hand,
+/// and an older copy run by hand beside this build's daemon, must still be seen. Neither old file is ever
+/// created here, and the daemon itself never looks at the old service lock (security audit H1).
+@Suite("Rollback record and service lock: beside an older helper")
+struct OlderHelperLockTests {
+    private func folder() -> String {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-older-\(UUID().uuidString)").path
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    /// As an older helper takes its lock: beside the record, created 0644, held.
+    private func holdOldLock(_ path: String) -> Int32 {
+        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        #expect(fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0)
+        return fd
+    }
+
+    /// `--verify-*` or `--reset` from this build while the older helper is still installed and running.
+    @Test func aCommandCountsAnOlderHelperAsRunning() {
+        let dir = folder()
+        let old = holdOldLock(dir + "/helper-running.lock")
+        defer { flock(old, LOCK_UN); close(old) }
+        let (attempt, oldFD) = ServiceLock.attemptBesideOlderHelper(path: dir + "/locks/helper-running.lock",
+                                                                    oldPath: dir + "/helper-running.lock")
+        #expect(attempt == .busy && oldFD == nil)
+        guard case .held(let fd) = ServiceLock.attempt(path: dir + "/locks/helper-running.lock") else {
+            Issue.record("the new lock was left held"); return
+        }
+        ServiceLock.release(fd)
+    }
+
+    /// With the older helper stopped, the command holds the old name too, so that helper can't start
+    /// in the middle of it (it refuses to start while its lock is held).
+    @Test func aCommandHoldsTheOldNameSoAnOlderHelperCantStartMidway() {
+        let dir = folder()
+        close(open(dir + "/helper-running.lock", O_RDWR | O_CREAT, 0o644))      // left by the stopped helper
+        let (attempt, oldFD) = ServiceLock.attemptBesideOlderHelper(path: dir + "/locks/helper-running.lock",
+                                                                    oldPath: dir + "/helper-running.lock")
+        guard case .held(let fd) = attempt, let oldFD else { Issue.record("\(attempt), old \(String(describing: oldFD))"); return }
+        defer { ServiceLock.release(fd); ServiceLock.release(oldFD) }
+        let olderStart = open(dir + "/helper-running.lock", O_RDWR | O_CLOEXEC)
+        defer { close(olderStart) }
+        #expect(flock(olderStart, LOCK_EX | LOCK_NB) != 0, "the older helper would find its lock held")
+    }
+
+    /// Where no older helper ever ran, nothing is made under the old name. And the daemon's own start
+    /// never looks at it: anyone can hold a descriptor on that world-readable file (H1).
+    @Test func theOldNameIsNeverCreatedAndNeverStopsTheDaemon() {
+        let dir = folder()
+        let (attempt, oldFD) = ServiceLock.attemptBesideOlderHelper(path: dir + "/locks/helper-running.lock",
+                                                                    oldPath: dir + "/helper-running.lock")
+        if case .held(let fd) = attempt { ServiceLock.release(fd) } else { Issue.record("\(attempt)") }
+        #expect(oldFD == nil && !FileManager.default.fileExists(atPath: dir + "/helper-running.lock"))
+        let held = holdOldLock(dir + "/helper-running.lock")       // someone holds the old name
+        defer { flock(held, LOCK_UN); close(held) }
+        guard case .held(let fd) = ServiceLock.attempt(path: dir + "/locks/helper-running.lock") else {
+            Issue.record("the daemon would not start"); return
+        }
+        ServiceLock.release(fd)
+    }
+
+    /// An older build's process in the middle of its read-change-save (its lock held under the old
+    /// name) while this build's daemon records a switch-off: the new entry isn't recorded, so the
+    /// switch-off isn't made, and the older build's save can't drop it.
+    @Test func anOlderBuildMidChangeHoldsBackANewEntry() throws {
+        let dir = folder()
+        var store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        store.oldLockTimeout = 0.1
+        try store.save(HelperState())
+        let old = holdOldLock(store.path + ".lock")
+        var stale = store.read().state                                   // the older build has read the record
+        let smc = FakeSMC.thisMac()
+        let ctl = controller(smc, store)
+        #expect(throws: HelperError.self) { try ctl.apply(AppliedState(adapterEnabled: false)) }
+        #expect(smc.writes.isEmpty && smc.keys["CHIE"]!.bytes == [0x00], "no switch-off without its entry")
+        stale.dirty.insert(.macOSLimit)                                  // the older build saves its change
+        try store.save(stale)
+        flock(old, LOCK_UN); close(old)
+        #expect(store.read().state.dirty == ["macoslimit"])
+        try ctl.apply(AppliedState(adapterEnabled: false))               // its lock let go: recorded, then made
+        #expect(store.read().state.dirty == ["adapter", "macoslimit"] && smc.keys["CHIE"]!.bytes == [0x08])
+    }
+
+    /// An older build that finishes its change within the wait: this build waits for it, then reads
+    /// the record afresh, so both entries are kept.
+    @Test func anOlderBuildThatFinishesInTimeKeepsBothEntries() throws {
+        let dir = folder()
+        let store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        try store.save(HelperState())
+        let old = holdOldLock(store.path + ".lock")
+        let stale = store.read().state
+        let released = DispatchSemaphore(value: 0)
+        Thread {
+            Thread.sleep(forTimeInterval: 0.1)
+            var s = stale
+            s.dirty.insert(.macOSLimit)
+            try? store.save(s)
+            flock(old, LOCK_UN); close(old)
+            released.signal()
+        }.start()
+        try store.update { $0.dirty.insert(.adapter) }
+        released.wait()
+        #expect(store.read().state.dirty == ["adapter", "macoslimit"])
+    }
+
+    /// Clearing is never held back by an older build's lock (H1: anyone may hold that file): the
+    /// charger comes back on and its entry goes.
+    @Test func anOlderBuildsLockNeverHoldsBackAClear() throws {
+        let dir = folder()
+        var store = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
+        store.oldLockTimeout = 0.1
+        let smc = FakeSMC.thisMac()
+        let ctl = controller(smc, store)
+        try ctl.apply(AppliedState(adapterEnabled: false))
+        let old = holdOldLock(store.path + ".lock")
+        defer { flock(old, LOCK_UN); close(old) }
+        ctl.rollBack(why: "test")
+        #expect(smc.keys["CHIE"]!.bytes == [0x00] && !ctl.hasOutstandingChanges && store.read().state.dirty.isEmpty)
+    }
+}
+
 /// B4: records from other versions, and unreadable ones.
 @Suite("Rollback record: upgrades and damage")
 struct RollbackRecordVersionTests {

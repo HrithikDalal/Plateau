@@ -26,10 +26,11 @@ enum Verification {
         }
     }
 
-    /// Refuses to run beside the helper service: it could change the same thing in the middle of the
-    /// check. Returns the service lock, held until the process exits.
+    /// Refuses to run beside the helper service, this build's or an older one still installed: it could
+    /// change the same thing in the middle of the check. Returns the service lock, held until the process
+    /// exits (as is the older helper's, if one was taken).
     private static func requireExclusive() -> Int32 {
-        guard let fd = ServiceLock.tryHold() else {
+        guard case (.held(let fd), _) = ServiceLock.attemptBesideOlderHelper() else {
             fputs("""
             Refusing to run: the helper service (or another supervised check) is running and could change
             the same thing during the check. Stop it first:  sudo launchctl bootout system/\(HelperIPC.label)
