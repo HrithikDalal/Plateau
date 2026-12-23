@@ -18,9 +18,11 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | Monitoring, health, temperature, history, dashboard, popover | ✅ | ✅ |
 | The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (80–100%) |
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
-| Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (check not yet run) |
+| Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (its check passed 2026-12-21) |
 | Low Power Mode rules | ❌ | ✅ once `lowPowerMode` is on (unchecked). From protocol 6 (2026-12-22): once `powerMode` is on, since Low Power Mode is Energy Mode's Low Power |
-| Sailing, heat protection, stop on sleep, limits below 80% | ❌ | ❌ no verified way on this Mac |
+| Heat protection | ❌ | ✅ once `adapterControl` is on, through the charger switch (no live trial yet) |
+| Limits below 80% | ❌ | ❌ Plateau sets macOS's limit only within 80–100% |
+| Sailing, stop on sleep, keep the limit after quitting | ❌ | ❌ removed 2026-12-23: they need a pause key this Mac doesn't have. macOS's limit keeps holding after Plateau quits and lets the battery sit a little under it |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
 
 **My recommendation:** run the read-only steps and the `--verify-macos-limit` check (steps 0–3), then
@@ -91,7 +93,8 @@ a read-only dashboard beside macOS's own limit, and nothing runs as root.
     macOS's 80%…" at 75–79%. The same now holds for "Stop charging when sleeping" and "Stay awake until
     the limit" (a saved switch could take a power assertion), and for the gauge's sailing band. Two
     older tests that expected the "wanted but not enforced" notice were rewritten to expect nothing; that
-    notice stays in the code as a fallback no test reaches now.
+    notice stays in the code as a fallback no test reaches now. (Sailing, Stop charging when sleeping and
+    Stay awake until the limit were removed on 2026-12-23.)
   - Hardware & Safety no longer says the charger switch "hasn't been checked here": `CHIE` passed on
     2026-12-17, and the app can't see that, so it now says the switch stays off until the helper's
     policy allows it, which needs a passing check first.
@@ -351,6 +354,7 @@ code, not copied (it has a different project layout).
   failed for another reason (bf keys without root, a busy SMC). A lower-priority key is used only when
   every higher one is definitely missing: CH0B+CH0C never past an unreadable CHTE, CH0I never past an
   unreadable CHIE. The mechanism then stays unknown rather than wrong. (`527c126`, `a8ae04d` in the other line.)
+  (Removed 2026-12-23: only `CHIE` is probed for control now.)
 - Rollback: a change on record whose key couldn't be read at start-up is probed again before giving
   up; if the key reads now, it's restored through it. This path only ever switches back on.
   (`6cb1690`.)
@@ -413,7 +417,7 @@ reinstall from the latest commit.
 - A line that repeats (a restore failing on every 15 s watchdog tick) is written once, then at most every
   5 minutes with a count; the log isn't rotated, so this kept it from filling.
 - When the app goes quiet, the helper compares hardware only: the "keep limit on disconnect" flag no
-  longer made it re-run a no-op rollback every tick.
+  longer made it re-run a no-op rollback every tick. (The flag was removed on 2026-12-23.)
 - Build ID: the helper now reports an ID of its own code only (`Sources/Core`, `Hardware`, `Helper`). An
   app-only change no longer alters the helper's checksum (checked: identical before and after an
   app-only edit) and no longer reads as "a different helper" on Hardware & Safety. Recompute it from
@@ -479,10 +483,11 @@ reinstall from the latest commit.
   doesn't scroll to the row). Its legend moved above the list, and
   "docs/SAFETY.md" became an "Open the Safety Guide" button (when Plateau runs from its build folder).
 - One name per thing: "Battery Settings…" in the popover and on Charge Control; "Undo Plateau's change";
-  "Not possible" (control while asleep) and "Not needed here" (stay awake) instead of "No verified way
-  here"; "the simulation" for the mode in the UI ("simulation-only mode" and "synthetic" are gone;
-  "Simulated" stays on badges and "pretend" in sentences, as the user asked); the banner says macOS's
-  limit "is set to 80%", true even while the battery is above it; "Label: value" run-ons are sentences.
+  "Not possible" (control while asleep) and "Not needed here" (stay awake; both rows removed
+  2026-12-23) instead of "No verified way here"; "the simulation" for the mode in the UI
+  ("simulation-only mode" and "synthetic" are gone; "Simulated" stays on badges and "pretend" in
+  sentences, as the user asked); the banner says macOS's limit "is set to 80%", true even while the
+  battery is above it; "Label: value" run-ons are sentences.
 - Where things live: the Low Power Mode switch joins its rules in Settings; the simulator is first in
   Settings; Charge Control's "Indicators" section is "MagSafe light", its row "Show the limit"; empty
   History charts say so, and its footer says the simulation's samples are kept in memory only; with no
@@ -569,8 +574,8 @@ scratchpad; round 1 is summarised in `docs/REVIEW-2026-12-20.md`.
 | Round | MAJORs flagged | What they were | Fixed in |
 |---|---|---|---|
 | 2 | 3 | the dashboard's mode banner scrolled out of view; the charger counted as off before the helper confirmed it; link-error retries could hold a pause past the helper's watchdog | `86a2990`, `694b2b7`, helper-next `8735185` |
-| 3 | 4 | Charge Control's Discharge drawn solid when it can't run; "Not enforced" for one reading after every discharge start; the power-flow diagram drew the charger from the request; with "Keep the limit after quitting" on, retries asked the helper to hold a pause after the app went | `054ed90`, `a91c59a`, `26eb1c9`, helper-next `dbd5544` |
-| 4 | 5 | Top up and Discharge offered during a calibration; a saved Automatic discharge steered where it couldn't run; Energy Mode lagged a Low Power change by up to a minute; an old battery reading stayed on screen as live; "Keep the limit after quitting" could still outlast a running but silent app (not reachable on this Mac) | `b76d648`, helper-next `2267035`, `2054894` |
+| 3 | 4 | Charge Control's Discharge drawn solid when it can't run; "Not enforced" for one reading after every discharge start; the power-flow diagram drew the charger from the request; with "Keep the limit after quitting" on (removed 2026-12-23), retries asked the helper to hold a pause after the app went | `054ed90`, `a91c59a`, `26eb1c9`, helper-next `dbd5544` |
+| 4 | 5 | Top up and Discharge offered during a calibration; a saved Automatic discharge steered where it couldn't run; Energy Mode lagged a Low Power change by up to a minute; an old battery reading stayed on screen as live; "Keep the limit after quitting" could still outlast a running but silent app (not reachable on this Mac; removed 2026-12-23) | `b76d648`, helper-next `2267035`, `2054894` |
 | 5 | 5 (UI 2, code 3) | after a dropped battery reading, the menu bar, actions and right-click menu still showed the last mode (an old discharge even came back with the reading); quitting while the simulator was on could keep a pause taken from the pretend battery (not reachable on this Mac); with replies lost, an automatic discharge ended at once but the app kept saying "switched off" for up to a minute | `d3353e5`, `294fcf8`, `a94907f`, `f258b12` |
 | 6 | 5 (UI 2, code 3; one found by both) | entering the simulator while the real battery couldn't be read left the simulator marked unreadable; "Asked on" drew the charger off while the reading showed it charging; "stopped" was said while the charger stayed off until the helper's watchdog, and a macOS limit lifted for Top up stayed lifted; on main, "asked back on" described a request that main's status-only retry never sent | `610cc03`, `5154232`, `211a01d` |
 
@@ -588,6 +593,7 @@ announced again; the banner keeps one height on every page; Move up/down are arr
 Low Power task is logged when the helper answers; a limit link names the limit really set and says a
 block before asking; the "hasn't confirmed" notice waits 2 s for the reply; **"Keep the limit after
 quitting" is now asked for only in the quit request** (a crash no longer keeps the limit: it fails safe).
+The switch was removed on 2026-12-23: quitting now always switches the charger back on.
 
 Hand checks for these (simulation is enough unless noted):
   8. Charge Control below the discharge target: Discharge is dashed with "At or below N%" beside it;
@@ -904,8 +910,9 @@ Helper and Core fixes. These are active as soon as this helper is installed, wit
   seconds, and heartbeats keep flowing. Before, the helper's 90 s heartbeat timeout restored the
   charger. If the start of a discharge is never confirmed, the discharge ends within seconds. A discharge
   that was confirmed and then went blind ends from the app side about 90 s after the last reply.
-- **E5: the probe can be refreshed.** A charger or charge-inhibit key the helper couldn't read at start
-  is examined again when a write, the floor, sleep or a rollback needs it, and what's found is kept.
+- **E5: the probe can be refreshed.** A charger or charge-inhibit key (since 2026-12-23, the charger key
+  only) the helper couldn't read at start is examined again when a write, the floor, sleep or a rollback
+  needs it, and what's found is kept.
   Before, adapter writes were refused until a restart.
 - **E6: going-to-sleep latch.** From "will sleep" until "has powered on", the helper refuses to switch
   the charger off, with a 300 s timeout in case the powered-on message never comes. An `apply` that
@@ -913,12 +920,14 @@ Helper and Core fixes. These are active as soon as this helper is installed, wit
   late, if the app's re-send arrives before the powered-on message: that one is refused, the discharge
   isn't cancelled, and the next re-send is honoured (tested with fakes).
 - **E14: guessed record entries.** A record that can't be read is taken as "charger and charging may be
-  changed". Those entries are now marked as guesses. Only an explicit `--reset` clears a guess, and only
-  when no usable key turns up on a fresh probe; the service keeps a guess listed and retries it (the key
-  may read again, and the guess may be true). For a charger key unreadable at that moment, `--reset`
-  then exits 4 instead of 1, so uninstalling isn't blocked forever.
+  changed" (since 2026-12-23, the charger only). Those entries are now marked as guesses. Only an
+  explicit `--reset` clears a guess, and only when no usable key turns up on a fresh probe; the service
+  keeps a guess listed and retries it (the key may read again, and the guess may be true). For a charger
+  key unreadable at that moment, `--reset` then exits 4 instead of 1, so uninstalling isn't blocked
+  forever.
 - **Architect 8.** While connected, the app goes by the helper's probe for the charger, charge inhibit
-  and the light. Where the helper found nothing, the app's own finding stays, so a key the helper
+  and the light (since 2026-12-23 the charger only: the light went on 2026-12-22, the pause key on
+  2026-12-23). Where the helper found nothing, the app's own finding stays, so a key the helper
   couldn't read at start is still offered and the helper finds it when the write needs it.
 - **Architect 13 and 10.** Mechanism names are an enum, and the record's on-disk spelling is unchanged
   (golden test). macOS's-limit decisions move into Core (`MacOSLimitTracker`), with behaviour unchanged.
@@ -949,6 +958,8 @@ off, `--policy` doesn't list them (they're written only when on):
   System Settings → Battery).
 
 ### Not verified (must be checked live before each switch goes on)
+(The powermetrics output and a `pmset powermode` write were checked live on 2026-12-21: steps 2 and 3
+below. The rest of this list still stands.)
 - **The powermetrics plist format.** The key names (`processor.cpu_power`, `gpu_power`, `ane_power`, or
   `*_energy` with `elapsed_ns`, and `gpu.gpu_power`) are guesses from the man page and public
   descriptions. powermetrics needs root, so it has never run here. It's also unknown whether
@@ -1140,3 +1151,25 @@ matters for the live steps above:
   of building the planned root-step change (SAFETY §5a: a program running as you could replace the
   whole ad hoc signed app).
 - Results at `2102f94`: 955 tests in 152 suites pass, admin script 32 cases.
+
+### The pause key is gone (2026-12-23, protocol 6; code only, fakes; nothing installed)
+
+Commits `58bd137` to `2869e59` on `helper-next`. This Mac has no key to pause charging (`CHTE`, `CH0B`
+and `CH0C` absent; `CH0I` unused), so the pause path could never run here. It went, with every feature
+that needed it:
+
+- **Helper:** `CHIE` is the only key probed for control and the only one writable. A request's state
+  is the charger switch alone (no `allowCharging` or `holdOnDisconnect`), and the watchdog always goes
+  back to the defaults. A policy's `chargeInhibit` is read and ignored. A rollback record that lists
+  `inhibit` loads without it (`Mechanism.retired`), and an unreadable record assumes only the charger.
+  Still protocol 6: that version hasn't shipped.
+- **App:** Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay awake until the
+  limit and the "Control while asleep" row are gone. Quitting always sends a reset: the charger comes
+  back on, and macOS's own limit keeps holding. Heat protection always runs on the charger switch. The
+  simulator pretends to be this Mac: the charger switch and macOS's limit, no pause key.
+- **Older files still load** (`PauseKeyRemovalTests`): saved settings and state with the removed
+  switches, a policy naming `chargeInhibit`, and a record listing `inhibit` (beside `adapter`, the
+  charger is still restored). The next save drops what was removed.
+- SAFETY.md, the design notes and the hands-on check follow. README.md still names Sailing; it's
+  updated separately.
+- Results at `2869e59`: 945 tests in 151 suites pass, admin script 32 cases.

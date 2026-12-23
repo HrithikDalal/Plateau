@@ -57,11 +57,10 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
 14. Charge Control: the limit slider has no tick marks under the track; switches turn teal when on;
     every feature shows a dashed "Simulated" badge.
 14a. VoiceOver (⌘F5) on Charge Control and Settings: every switch, stepper and slider is read with its
-    name ("Sailing, switch, on"), never as an unnamed control. On the gauge, VoiceOver reads "Charge
+    name ("Heat protection, switch, on"), never as an unnamed control. On the gauge, VoiceOver reads "Charge
     limit" and swiping up/down changes it in steps of 5 within the allowed range.
-15. Hardware & Safety: simulator-run features say "Simulated"; Power by component, Apps using
-    significant energy and Control while asleep keep their real "Not implemented" or "No verified way
-    here" labels.
+15. Hardware & Safety: simulator-run features say "Simulated"; Power by component shows "Off until
+    checked", and High Power Mode rules say "Not in the simulator".
 16. Schedule: "Up next" is the first section. Add a "Set charge limit" task two minutes from now;
     it becomes Up next, runs, and shows "Done" in Task history. Each task's switch is on the right,
     next to its delete button. Delete it: a "Deleted … Undo" line appears, and Undo (or ⌘Z) brings the
@@ -96,8 +95,8 @@ Quit it from the popover's Quit button when done. Note anything that fails next 
     helper", as a link: clicking it opens Hardware & Safety, as do the banner's "See why in Hardware &
     Safety" and any "Needs helper" badge.
     The gauge can't be dragged. Overview says "Limit set by macOS"; Hardware & Safety shows Charge limit
-    "Held by macOS" and "App build" with a 12-character hash; Charge Control shows Sailing and Heat
-    protection as "No verified way here" with their switches off; Calibration shows why it can't start.
+    "Held by macOS" and "App build" with a 12-character hash; Charge Control shows Heat protection as
+    "Needs helper" with its switch off; Calibration shows why it can't start.
     If the battery sits a little below or above 80% while macOS isn't charging, nothing says
     "Charging" or "Holding at limit": the reason line reads "Below (or Above) the 80% limit, not
     charging". Compare with

@@ -17,7 +17,7 @@
 - No test touches `/Library`, the real SMC, `pmset` or the real socket: helper tests use `FakeSMC`, `FakeMacOSLimit`, temp folders and `HelperStateStore(path:requireRootOwner: false)`; script tests use `--dry-run`.
 - Policy file rules stay: root-owned, not writable by group/others, `verifiedOn` = `MachineIdentity.current.stamp` per mechanism (`WritePolicy.load`, `PolicyLoader.load`).
 - Socket access stays root or admin group (`PeerAuth.isAuthorized`). `HelperIPC.protocolVersion` becomes **4**.
-- Consented features, fixed list, in this order: `powerMetrics`, `powerMode`, `adapterControl`, `macOSChargeLimit`, `magsafeLED`. `lowPowerMode` and `chargeInhibit` are never checked or enabled by the helper.
+- Consented features, fixed list, in this order: `powerMetrics`, `powerMode`, `adapterControl`, `macOSChargeLimit`, `magsafeLED`. `lowPowerMode` and `chargeInhibit` are never checked or enabled by the helper. (Since then `magsafeLED` left the list, on 2026-12-22, and the helper reads and ignores `lowPowerMode` and `chargeInhibit` in a policy, from 2026-12-22 and 2026-12-23.)
 - A check starts only at the app's request (`runCheck`); at most one runs; one start per feature per 60 minutes unless its stamp or check version changed.
 - Values pinned by the spec: adapter check battery ≥ 30%; limit-on form raises by 10 with 5 points headroom; no-limit form needs plugged in, charging ≥ 100 mA, battery ≥ 85%, sets 80%; LED confirmation valid for 10 minutes; conditions held 2 minutes before the app asks.
 - Copy follows `docs/design-language.md`; words in this plan marked "exact" are fixed by the spec.

@@ -182,7 +182,9 @@ Two stages. Each gets tests, a review, and a live run by the owner, who enters t
      `--record` lists any change. The button says why.
 5. **`lowPowerMode` and `chargeInhibit` stay Terminal-only.** Neither has a check: on this macOS Low
    Power is `powermode 1`, and there's no pause key. `--enable` and `--disable` merge into the existing
-   policy, keeping every other key and its evidence.
+   policy, keeping every other key and its evidence. (Superseded: both switches have left the helper,
+   `lowPowerMode` on 2026-12-22 and `chargeInhibit` on 2026-12-23. A policy that names either loads with
+   that key ignored.)
 6. **The LED check gets a verdict.** `--verify-led` writes a record only if all three colours were
    written and read back, and the original byte was read back at the end. `confirm-led` refuses without
    that record.

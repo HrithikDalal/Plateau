@@ -40,7 +40,9 @@ to do anything either.
 - Checks that need eyes on every Mac. The MagSafe light still needs the person to say what they saw
   (one click in the app, no password).
 - `lowPowerMode` and `chargeInhibit`: they have no check (no pause key on these Macs; Low Power is
-  `powermode`). They stay off, and Terminal-only for developers.
+  `powermode`). They stay off, and Terminal-only for developers. (Both have since left the helper:
+  `lowPowerMode` on 2026-12-22, `chargeInhibit` on 2026-12-23. A policy that names either loads with the
+  key ignored.)
 - Removing the Terminal route. `--verify-*`, `--policy` and a hand-written policy keep working, for
   developers; the README moves them to "For developers".
 
