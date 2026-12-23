@@ -252,6 +252,35 @@ struct MacOSLimitControllerTests {
         #expect(prefs.writes.count == writes && prefs.values.featureState == 0)
     }
 
+    /// A pause can land on exactly the limit macOS had before Plateau's first change: the record is then
+    /// cleared, although Plateau's temporary limit is still there. The put-back names the value it expects,
+    /// so the limit isn't left at the pause.
+    @Test func thePutBackAfterAPauseOnTheOriginalLimitStillWrites() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 77)                 // before Plateau's first change
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(90)                                       // the person's limit, set from Plateau
+        try ctl.setMacOSLimit(77)                                       // paused at 77%: nothing left on record
+        #expect(ctl.outstandingChanges.isEmpty)
+        #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyIfUnchanged: true) }
+        #expect(prefs.values.limit == 77, "without the expected value only 100% counts as Plateau's")
+        try ctl.setMacOSLimit(90, onlyIfUnchanged: true, expected: 77)
+        #expect(prefs.values == MCLValues(featureState: 1, limit: 90))
+    }
+
+    /// The expected value doesn't widen what a put-back may write over: a limit changed or switched off
+    /// elsewhere since stays.
+    @Test func thePutBackWithAnExpectedValueStillLeavesANewerChoice() throws {
+        for newer in [MCLValues(featureState: 1, limit: 85), MCLValues(featureState: 0, limit: 77)] {
+            let prefs = FakeMacOSLimit(state: 1, limit: 77)
+            let ctl = limitController(prefs)
+            try ctl.setMacOSLimit(90)
+            try ctl.setMacOSLimit(77)
+            prefs.values = newer
+            #expect(throws: HelperError.self) { try ctl.setMacOSLimit(90, onlyIfUnchanged: true, expected: 77) }
+            #expect(prefs.values == newer)
+        }
+    }
+
     @Test func olderPolicyFilesStillLoadWithTheNewMechanismOff() throws {
         let old = #"{"adapterControl": true, "chargeInhibit": false, "lowPowerMode": false, "evidence": {"adapterControl": "CHIE verified"}}"#
         let here = MachineIdentity(model: "Mac16,7", osBuild: "25D125")
@@ -279,6 +308,15 @@ struct MacOSLimitServiceTests {
         #expect(!svc.process(HelperRequest(command: .setMacOSLimit), now: mclT0).ok, "missing value")
         let back = svc.process(HelperRequest(command: .restoreMacOSLimit), now: mclT0)
         #expect(back.ok && back.macOSLimitChanged == false && prefs.values.limit == 80)
+    }
+
+    @Test func aRequestsExpectedValueReachesThePutBack() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 77)
+        let svc = service(prefs)
+        _ = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 90), now: mclT0)
+        _ = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 77), now: mclT0)
+        let r = svc.process(HelperRequest(command: .setMacOSLimit, macOSLimit: 90, onlyIfUnchanged: true, macOSLimitExpected: 77), now: mclT0)
+        #expect(r.ok && prefs.values.limit == 90)
     }
 
     @Test func aFailedSetIsPutBackStraightAway() {

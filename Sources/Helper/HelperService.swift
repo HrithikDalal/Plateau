@@ -195,7 +195,8 @@ final class HelperService {
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
             do {
-                try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
+                try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true,
+                                             expected: req.macOSLimitExpected ?? 100)
                 logChange("macOS charge limit set to \(percent)%")
                 return reply()
             } catch HelperError.changedElsewhere {

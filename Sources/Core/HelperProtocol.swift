@@ -65,8 +65,14 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var state: AppliedState?
     public var macOSLimit: Int?
     /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
-    /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
+    /// The put-back after Top up, calibration or a pause uses it, so a limit changed elsewhere meanwhile wins.
     public var onlyIfUnchanged: Bool?
+    /// With `onlyIfUnchanged`: the temporary limit the app set and expects to find (100 for Top up and
+    /// calibration, lower for a pause). It decides only when the helper has nothing on record, which
+    /// happens when the temporary limit is exactly what macOS had before Plateau's first change. Nil (an
+    /// older app too): 100. A helper from before the field takes 100 as well, so the app asks for a pause
+    /// only from a helper built from its own code.
+    public var macOSLimitExpected: Int?
     /// With `setEnergyMode` (protocol 3): the mode, and the one power source it's for.
     public var energyMode: EnergyMode?
     public var energyModeSource: PowerSourceScope?
@@ -78,6 +84,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var appQuitting: Bool?
 
     public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
+                macOSLimitExpected: Int? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
                 setupFeature: SetupFeature? = nil, appQuitting: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
@@ -85,6 +92,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.state = state
         self.macOSLimit = macOSLimit
         self.onlyIfUnchanged = onlyIfUnchanged
+        self.macOSLimitExpected = macOSLimitExpected
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
         self.setupFeature = setupFeature

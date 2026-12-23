@@ -633,9 +633,9 @@ final class SMCController {
     ///
     /// `onlyIfUnchanged`: write only if the preferences still hold what Plateau last wrote (else
     /// `changedElsewhere`, the record cleared, nothing written; with no written value on record, only
-    /// over the exact 100% lift, else `changedElsewhere` with the record left as it is). For the
-    /// put-back after Top up.
-    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false) throws {
+    /// over exactly `expected`, the temporary limit the app set, else `changedElsewhere` with the record
+    /// left as it is). For the put-back after Top up, calibration or a pause.
+    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false, expected: Int = 100) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
             throw HelperError.unsupported("macOS's Charge Limit can only be set between \(MCLValues.allowedRange.lowerBound)% and \(MCLValues.allowedRange.upperBound)%")
@@ -646,10 +646,11 @@ final class SMCController {
         if onlyIfUnchanged {
             reload()
             // Nothing of Plateau's on record (undone, `--reset` mid-Top up, a lost record): put back only
-            // over the exact 100% lift Top up sets; anything else there now is the person's choice, and
-            // the record is left as it is for `--reset`.
+            // over exactly the temporary limit the app set (100% for Top up; a pause can equal what macOS had
+            // before Plateau's first change, which clears the record); anything else there now is the
+            // person's choice, and the record is left as it is for `--reset`.
             guard let written = state.macOSLimitWritten else {
-                guard before == MCLValues(featureState: 1, limit: 100) else { throw HelperError.changedElsewhere }
+                guard before == MCLValues(featureState: 1, limit: expected) else { throw HelperError.changedElsewhere }
                 return try setMacOSLimit(percent, verifying: verifying)
             }
             if before != written {
