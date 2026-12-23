@@ -146,9 +146,8 @@ struct MacOSLimitControllerTests {
         #expect(prefs.values.limit == 80)
     }
 
-    /// 85% was chosen in System Settings since: it's the limit to put back after the next change from Plateau,
-    /// for a while (a pause) or for good, unless that change fails.
-    @Test(arguments: [false, true], [85, nil]) func aChangeOverANewerChoiceRecordsThatChoice(fails: Bool, onlyOver: Int?) throws {
+    /// 85% was chosen in System Settings since: a pause makes it the limit to put back, unless it fails.
+    @Test(arguments: [false, true]) func aTemporaryChangeOverANewerChoiceRecordsThatChoice(fails: Bool) throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)
         try ctl.setMacOSLimit(90)
@@ -156,10 +155,10 @@ struct MacOSLimitControllerTests {
         if fails {
             let record = ctl.macOSLimitHold
             prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 85)
-            #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(63, onlyOver: onlyOver) }
+            #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(63, onlyOver: 85) }
             #expect(prefs.values.limit == 85 && ctl.macOSLimitHold == record)
         } else {
-            try ctl.setMacOSLimit(63, onlyOver: onlyOver)
+            try ctl.setMacOSLimit(63, onlyOver: 85)
             #expect(ctl.restoreMacOSLimit() == .restored && prefs.values.limit == 85)
         }
     }
@@ -182,6 +181,16 @@ struct MacOSLimitControllerTests {
         if theAppRetries { try restarted.setMacOSLimit(80, onlyOver: 61) }
         restarted.rollBack(why: "manual --reset", includingMacOSLimit: true)
         #expect(prefs.values.limit == 80 && !restarted.hasOutstandingChanges)
+    }
+
+    /// Charge to Full Now sets the limit aside for one charge: "off" isn't what to go back to.
+    @Test func aLimitSetWhileMacOSChargesToFullKeepsTheOriginal() throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(90)
+        prefs.values = MCLValues(featureState: 2, limit: 90)
+        try ctl.setMacOSLimit(85)
+        #expect(ctl.restoreMacOSLimit() == .restored && prefs.values == MCLValues(featureState: 1, limit: 80))
     }
 
     @Test func aNewerChoiceMadeElsewhereIsLeftAloneByReset() throws {

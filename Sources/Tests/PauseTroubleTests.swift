@@ -312,6 +312,27 @@ struct PauseTroubleTests {
         #expect(m.prefs.values.limit == 90)
     }
 
+    @Test(arguments: [false, true]) func thatChoiceIsKeptThroughSleepAndAnOutageToo(sleep: Bool) {
+        let m = paused()
+        m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()
+        m.model.setLimit(90)
+        if sleep { m.model.systemWillSleep(); m.mac.now += 3600; m.model.systemDidWake() } else {
+            m.mac.helperDown = true; m.run(300); m.mac.helperDown = false
+        }
+        m.run(60); m.model.stopPause(); m.run(60)
+        #expect(m.prefs.values.limit == 90)
+    }
+
+    /// A choice in Plateau during an earlier pause says nothing about System Settings' later one.
+    @Test(arguments: Array(stride(from: 5.0, through: 65, by: 10))) func anOldChoiceNeverOverrulesALaterOne(gap: Double) {
+        let m = paused()
+        m.model.setLimit(90); m.model.stopPause(); m.run(gap)
+        m.model.startTopUp(); m.run(gap)
+        m.prefs.values = MCLValues(featureState: 1, limit: 85); m.prefs.notifyChanged(); m.run(60)
+        m.model.stopTopUp(); m.run(60)
+        #expect(m.prefs.values.limit == 85)
+    }
+
     @Test func quittingRightAfterThatChoiceKeepsItToo() {
         let m = paused()
         m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()

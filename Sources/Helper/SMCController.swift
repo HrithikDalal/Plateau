@@ -164,8 +164,8 @@ struct HelperState: Codable, Equatable {
     /// Mechanisms currently holding a non-default value (`Mechanism` raw values; an unknown name from a
     /// newer helper is kept and counts as outstanding).
     var dirty: Set<String> = []
-    /// macOS's charge-limit preferences as they were before Plateau changed them: the last values there that
-    /// weren't Plateau's.
+    /// macOS's charge-limit preferences as they were before Plateau first changed them, or a limit chosen
+    /// elsewhere since that a temporary change then replaced.
     var macOSLimitOriginal: MCLValues?
     /// What Plateau last wrote there (recorded before the write). A later restore leaves the
     /// preferences alone if they no longer hold this: someone has chosen a newer limit since.
@@ -658,7 +658,7 @@ final class SMCController {
             if s.dirty.contains(.macOSLimit), s.macOSLimitOriginal != nil {
                 previous = MacOSLimitHold(original: s.macOSLimitOriginal, written: s.macOSLimitWritten, replaced: s.macOSLimitReplaced)
             }
-            let chosenSince = s.macOSLimitWritten != nil && !s.wrote(before)
+            let chosenSince = onlyOver != nil && s.macOSLimitWritten != nil && !s.wrote(before)
             s.macOSLimitReplaced = previous != nil && s.wrote(before) ? before : nil
             if previous == nil || chosenSince {
                 s.macOSLimitOriginal = before
@@ -675,7 +675,7 @@ final class SMCController {
             undoOwnWrite(back: before, record: previous)
             throw error
         }
-        // Back to exactly what macOS had before Plateau changed it: nothing is left to put back, so
+        // Back to exactly the recorded original: nothing is left to put back, so
         // the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
         if state.macOSLimitOriginal == want {
             try? mutate { $0.forgetMacOSLimit() }

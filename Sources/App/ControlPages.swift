@@ -29,7 +29,7 @@ struct ChargeControlPage: View {
                             if model.canUndoLimitChange {
                                 Button("Undo Plateau's change") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .fixedSize()
-                                    .help("Sets macOS's Charge Limit back to what you had before you changed it in Plateau")
+                                    .help("Sets macOS's Charge Limit back to your earlier one, from outside Plateau")
                             }
                             Slider(value: Binding(get: { Double(model.limitInForce) },
                                                   set: { model.setLimit(LimitInput.snap($0, range: LimitInput.macOSRange, step: 5)) }),
