@@ -594,8 +594,9 @@ final class AppModel {
         let final = AppliedState(allowCharging: keep ? requested.allowCharging : true,
                                  adapterEnabled: true, holdOnDisconnect: keep)
         let request = HelperRequest(command: final == .safeDefault ? .reset : .apply, state: final)
-        // A check running now would otherwise go on unseen until the helper misses the app's polls.
-        let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck) : nil
+        // A check running now would otherwise go on unseen until the helper misses the app's polls. Not
+        // the person's Stop: it runs again the next time Plateau runs.
+        let stop = setupCheckInProgress(now: currentDate()) ? HelperRequest(command: .stopCheck, appQuitting: true) : nil
         if hooks != nil {
             if let stop { helperSend(stop) { _ in } }
             helperSend(request) { _ in }

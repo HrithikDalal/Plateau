@@ -255,7 +255,7 @@ final class HelperService {
                 if why == nil { lastContact = now }     // the request that starts a check counts too
                 return setupReply(why)
             case .stopCheck:
-                setup.stop(why: CheckRecord.stoppedByYou)
+                setup.stop(why: req.appQuitting == true ? CheckRecord.stoppedByQuitting : CheckRecord.stoppedByYou)
                 return setupReply(nil)
             case .switchOff:
                 guard let f = req.setupFeature else { return setupReply("Missing feature") }

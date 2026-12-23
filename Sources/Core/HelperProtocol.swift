@@ -86,10 +86,14 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var energyModeSource: PowerSourceScope?
     /// Protocol 4: with `runCheck` and `switchOff`, the feature.
     public var setupFeature: SetupFeature?
+    /// With `stopCheck`: sent as Plateau quits, not by the person pressing Stop, so the check is recorded
+    /// as cut short and runs again later. Nil (an older app too): the person's Stop. A helper from before
+    /// the field ignores it and records the person's Stop.
+    public var appQuitting: Bool?
 
     public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
-                setupFeature: SetupFeature? = nil) {
+                setupFeature: SetupFeature? = nil, appQuitting: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
@@ -98,6 +102,7 @@ public struct HelperRequest: Codable, Equatable, Sendable {
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
         self.setupFeature = setupFeature
+        self.appQuitting = appQuitting
     }
 }
 

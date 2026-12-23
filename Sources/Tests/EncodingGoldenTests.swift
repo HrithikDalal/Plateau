@@ -54,6 +54,7 @@ struct EncodingGoldenTests {
             ("WritePolicy.powerMetrics", canon(WritePolicy(powerMetrics: true, verifiedOn: ["powerMetrics": "Mac16,7 macOS 26C62"]))),
             ("WritePolicy.checkVersions", canon(WritePolicy(powerMode: true, verifiedOn: ["powerMode": "Mac16,7 macOS 26C62"],
                                                             checkVersions: ["powerMode": 2]))),
+            ("HelperRequest.stopCheckAtQuit", canon(HelperRequest(command: .stopCheck, appQuitting: true))),
         ]
     }
 
@@ -83,6 +84,9 @@ struct EncodingGoldenTests {
         "WritePolicy.powerMetrics": #"{"adapterControl":false,"chargeInhibit":false,"evidence":{},"macOSChargeLimit":false,"powerMetrics":true,"verifiedOn":{"powerMetrics":"Mac16,7 macOS 26C62"}}"#,
         // The version of the check that passed, written only for switches a check turned on.
         "WritePolicy.checkVersions": #"{"adapterControl":false,"chargeInhibit":false,"checkVersions":{"powerMode":2},"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
+        // The stop Plateau sends as it quits (optional, same protocol: a helper without the field takes it
+        // as the person's Stop, and the person's Stop is sent without it).
+        "HelperRequest.stopCheckAtQuit": #"{"appQuitting":true,"command":"stopCheck","protocolVersion":6}"#,
     ]
 
     @Test func eachTypeEncodesExactlyAsFrozen() {

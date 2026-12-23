@@ -91,7 +91,34 @@ struct SetupAppTests {
         #expect(model.setupCheckRunning == .adapterControl)
         model.shutdown()
         await drainMain()
-        #expect(mac.setupRequests.contains { $0.command == .stopCheck })
+        #expect(mac.setupRequests.contains { $0.command == .stopCheck && $0.appQuitting == true })
+    }
+
+    /// Quitting Plateau (logging out, restarting the Mac) during a check still stops it at once, but as cut
+    /// short, not as stopped by the person (Review Focus 2): it runs again by itself the next time Plateau
+    /// runs. Recorded as the person's Stop, it was never asked for again and its row said "you stopped it".
+    @Test func aCheckCutShortByQuittingRunsAgainAfterTheNextLaunch() async throws {
+        let app = try SetupAppRig { rig in
+            for f in SetupFeature.allCases where f != .powerMode { try rig.passedEarlier(f) }
+            rig.checks[.powerMode] = { stop, _ in stop.reason.map { .stopped($0) } ?? .passed(evidence: "checked") }
+            rig.deferStart = true
+        }
+        let model = app.launch()
+        app.run(130, model)
+        #expect(app.checksAsked == [.powerMode] && model.setupCheckRunning == .powerMode)
+        model.shutdown()
+        await drainMain()
+        app.rig.pending.removeFirst()()                      // the check sees the stop, restores and ends
+        let record = app.rig.store.record(.powerMode)
+        #expect(record?.result == .stopped && record?.detail != CheckRecord.stoppedByYou, "\(record?.detail ?? "no record")")
+        // Plateau opens again the next day.
+        app.rig.now += 20 * 3600
+        app.rig.deferStart = false
+        let again = app.launch()
+        app.run(300, again)
+        await drainMain()
+        #expect(app.checksAsked == [.powerMode, .powerMode])
+        #expect(app.rig.store.record(.powerMode)?.result == .passed)
     }
 
     @Test func statusArrivesWithThePoll() async {
@@ -160,6 +187,7 @@ struct SetupAppTests {
         let model = start(mac)
         model.stopCheck()
         #expect(mac.lastSetupCommand?.command == .stopCheck)
+        #expect(mac.lastSetupCommand?.appQuitting == nil, "the person's Stop")
     }
 
     @Test func switchOffSendsSwitchOff() async {

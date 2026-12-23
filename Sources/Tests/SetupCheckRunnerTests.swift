@@ -419,6 +419,23 @@ struct SetupCheckSafetyTests {
         #expect(record?.result == .stopped && record?.detail == "Plateau stopped answering")
     }
 
+    /// Review Focus 2, from the app's side: the stop Plateau sends as it quits is recorded as cut short, so
+    /// the check runs again later; the person's Stop stays theirs.
+    @Test func aStopSentAsPlateauQuitsIsntThePersons() {
+        for quitting in [true, false] {
+            let rig = SetupRig(consent: [.adapterControl])
+            rig.midwayChargerCheck()
+            let svc = rig.service()
+            #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .adapterControl), now: setupT0).ok)
+            _ = svc.process(HelperRequest(command: .stopCheck, appQuitting: quitting ? true : nil), now: setupT0.addingTimeInterval(5))
+            rig.pending.removeFirst()()
+            let record = rig.store.record(.adapterControl)
+            #expect(record?.result == .stopped)
+            #expect(record?.detail == (quitting ? CheckRecord.stoppedByQuitting : CheckRecord.stoppedByYou))
+            #expect(SetupScheduler.needsCheck(record, stamp: rig.identity.stamp) == quitting)
+        }
+    }
+
     @Test func checkStatusPollsKeepTheCheckAlive() {
         let rig = SetupRig(consent: [.adapterControl])
         rig.midwayChargerCheck()

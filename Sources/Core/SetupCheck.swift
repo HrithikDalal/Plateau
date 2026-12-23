@@ -59,6 +59,8 @@ public struct CheckRecord: Codable, Equatable, Sendable {
 
     /// The detail of a check the person stopped from Plateau: not started again on its own.
     public static let stoppedByYou = "stopped from Plateau"
+    /// The detail of a check Plateau stopped as it quit: started again on its own, like one stopped by sleep.
+    public static let stoppedByQuitting = "Plateau quit"
 
     /// A pass on this Mac and macOS build, by the current version of the check.
     public func stillCounts(stamp: String) -> Bool {
