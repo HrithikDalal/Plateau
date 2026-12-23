@@ -914,6 +914,64 @@ struct MacOSLimitAppWiringTests {
         #expect(!model.notices.contains { $0.contains("pause charging") }, "the charger being off is the pause")
     }
 
+    /// A warm battery charging at 60%, with heat protection on.
+    private func warm(_ mac: FakeMac, _ model: AppModel) {
+        model.settings.heatProtectionEnabled = true
+        model.settings.maxTemperatureC = 35
+        mac.level.percent = 60
+        mac.charging = true
+        mac.amperageMA = 3000
+        mac.temperatureC = 37
+    }
+
+    /// One request that gets no reply during the charging window after a heat pause: the window still
+    /// runs its 5 minutes, instead of a new pause starting as soon as the helper answers again.
+    @Test func aDroppedReplyDoesntCutShortTheChargingWindowAfterAHeatPause() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs)
+        warm(mac, model)
+        mac.run(10, model: model)
+        #expect(mac.chargerOff && model.requested.mode == .heatPaused)
+        mac.run(300, model: model)
+        #expect(!mac.chargerOff, "the pause's 5 minutes are up: the charging window")
+        mac.helperDown = true
+        mac.run(10, model: model)
+        #expect(model.helper != .connected)
+        mac.helperDown = false
+        let back = mac.now
+        var offAgain: Date?
+        mac.run(200, model: model) { if offAgain == nil, mac.chargerOff { offAgain = mac.now } }
+        #expect(offAgain == nil, "the charger went off again \(Int(offAgain?.timeIntervalSince(back) ?? 0)) s after the helper answered")
+    }
+
+    /// Quitting and reopening Plateau inside the charging window after a heat pause. As in the app, the
+    /// helper's first reply arrives after the first reading; the window still runs its 5 minutes.
+    @Test func aRelaunchKeepsTheChargingWindowAfterAHeatPause() {
+        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("plateau-heat-\(UUID().uuidString)", isDirectory: true))
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let first = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
+        first.start()
+        warm(mac, first)
+        mac.run(310, model: first)
+        #expect(!mac.chargerOff && first.requested.mode != .heatPaused, "in the charging window")
+        first.shutdown()
+        mac.now += 10
+        mac.replyDelay = 1
+        let second = AppModel(launchMode: .normal, persist: true, hooks: hooks, storage: storage)
+        second.start()
+        #expect(second.helper != .connected, "the first reading came before the helper's first reply")
+        mac.replyDelay = 0
+        let reopened = mac.now
+        var offAgain: Date?
+        mac.run(200, model: second) { if offAgain == nil, mac.chargerOff { offAgain = mac.now } }
+        #expect(second.helper == .connected)
+        #expect(offAgain == nil, "the charger went off again \(Int(offAgain?.timeIntervalSince(reopened) ?? 0)) s after reopening")
+    }
+
     @Test func hiddenFeaturesDontSteerTheRules() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (_, model) = start(prefs)

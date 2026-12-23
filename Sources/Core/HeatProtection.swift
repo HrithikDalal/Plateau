@@ -23,7 +23,13 @@ public struct HeatProtection: Codable, Equatable, Sendable {
     ///   is always followed by a charging window, so a battery that stays warm isn't run down.
     public mutating func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date,
                                      extendWhileHot: Bool = true) -> Bool {
-        guard enabled else { phase = .idle; return false }
+        guard enabled else {
+            // Off, or unable to act for a moment (the app passes that as off: no reply from the helper, the
+            // first reading after a relaunch). A pause ends, and the charging window that follows any pause
+            // still holds, so such a moment can't start the next pause early.
+            if case .paused = phase { phase = .forcedCharging(until: now.addingTimeInterval(window)) }
+            return false
+        }
         dropImplausible(now: now)
         // A missing reading (one failed SMC read) keeps a pause that hasn't ended.
         guard let t = temperature else { return isPaused(at: now) }

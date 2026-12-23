@@ -293,6 +293,37 @@ struct HeatTests {
         #expect(!c.step(snap(25, temp: 37, amps: 3000), settings: s, now: t0 + 60, heatByCharger: true).adapterEnabled)
     }
 
+    /// The app passes heat protection as off while it can't act: no reply from the helper for a moment, or
+    /// the first reading after a relaunch, before the helper's first reply. The charging window after a
+    /// pause still holds when it can act again, so a moment like that doesn't start the next pause early.
+    @Test func withoutAPauseSwitchAChargingWindowOutlastsAMomentWhenHeatProtectionCantAct() {
+        let c = Harness(); var on = ChargeSettings()
+        on.chargeLimit = 80; on.heatProtectionEnabled = true; on.maxTemperatureC = 35
+        var off = on; off.heatProtectionEnabled = false
+        #expect(!c.step(snap(60, temp: 37, amps: 3000), settings: on, now: t0, heatByCharger: true).adapterEnabled)
+        #expect(c.step(snap(58, plugged: false, temp: 37, amps: -2000), settings: on, now: t0 + 300,
+                       chargerHeldOff: true, heatByCharger: true).adapterEnabled, "the pause's 5 minutes are up")
+        #expect(c.step(snap(58, temp: 37, amps: 3000), settings: off, now: t0 + 330).adapterEnabled)
+        #expect(c.step(snap(58, temp: 37, amps: 3000), settings: on, now: t0 + 340, heatByCharger: true).adapterEnabled,
+                "the charging window still holds")
+        #expect(!c.step(snap(60, temp: 37, amps: 3000), settings: on, now: t0 + 600, heatByCharger: true).adapterEnabled,
+                "the next pause, once the window is over")
+    }
+
+    /// Heat protection switched off, or unable to act for a moment, mid-pause: the charger comes back at
+    /// once, and a charging window follows, as it follows any pause.
+    @Test func withoutAPauseSwitchAPauseCutShortIsFollowedByAChargingWindow() {
+        let c = Harness(); var on = ChargeSettings()
+        on.chargeLimit = 80; on.heatProtectionEnabled = true; on.maxTemperatureC = 35
+        var off = on; off.heatProtectionEnabled = false
+        #expect(!c.step(snap(60, temp: 37, amps: 3000), settings: on, now: t0, heatByCharger: true).adapterEnabled)
+        #expect(c.step(snap(59, plugged: false, temp: 37, amps: -2000), settings: off, now: t0 + 60,
+                       chargerHeldOff: true).adapterEnabled, "the charger comes back at once")
+        #expect(c.step(snap(59, temp: 37, amps: 3000), settings: on, now: t0 + 70, heatByCharger: true).adapterEnabled,
+                "no fresh pause straight after")
+        #expect(!c.step(snap(61, temp: 37, amps: 3000), settings: on, now: t0 + 360, heatByCharger: true).adapterEnabled)
+    }
+
     /// A battery that stays warm under a heavy load: 1.5% a minute out of it while the charger is off (about
     /// 90 W from this Mac's battery), 0.5% a minute into it while the charger is on. The charge is read every
     /// 5 s (the default), every 20 s (the slowest setting) and once a minute (how often the battery gauge
