@@ -248,8 +248,14 @@ enum SnapshotRenderer {
         model.previewProbe = nil
 
         // Setting up on this Mac, from made-up statuses (nothing is asked of a helper): mid-check with
-        // the popover's banner, all on, one failed.
+        // the popover's banner, all on, one failed. Drawn as this Mac with macOS's 80% limit, so the
+        // footer shows the helper that runs the checks and the limit's row has a limit to read.
         do {
+            model.previewProbe = HardwareProbe(smcAvailable: true, adapterControl: .chie)
+            model.previewMacOSLimit = 80
+            defer { model.previewProbe = nil; model.previewMacOSLimit = nil }
+            model.sim = SimulatedBattery(charge: 80, pluggedIn: true, temperatureC: 27)
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
             let stamp = AppModel.machineStamp, now = Date()
             func state(_ f: SetupFeature, _ r: CheckResultKind?, _ detail: String? = nil) -> SetupFeatureState {
                 SetupFeatureState(feature: f, consented: true, record: r.map {
@@ -269,7 +275,7 @@ enum SnapshotRenderer {
             render(SetupSection(), model: model, width: 868, name: "setup-all-on-dark", to: url, dark: true, asNormal: true)
             model.setup = SetupStatus(features: [state(.powerMetrics, .passed), state(.powerMode, .passed),
                                                  state(.adapterControl, .failed, "the charger kept charging with the key set to off"),
-                                                 state(.macOSChargeLimit, .refused, "plug in the charger first")])
+                                                 state(.macOSChargeLimit, nil)])
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed-dark", to: url, dark: true, asNormal: true)
             model.setup = nil
