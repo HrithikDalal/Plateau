@@ -27,7 +27,7 @@ struct SetupSection: View {
     @ViewBuilder private func row(_ f: SetupFeature, setup: SetupStatus) -> some View {
         let s = setup.state(f) ?? SetupFeatureState(feature: f, consented: false)
         let now = model.currentDate()
-        let waiting = SetupScheduler.waiting(for: f, battery: model.snapshot, macOSLimit: model.systemLimit)
+        let waiting = model.setupWaiting(for: f)
         let words = SetupRow.words(s, running: setup.running, waiting: waiting, now: now,
                                    on: model.policy.allows(f))
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {

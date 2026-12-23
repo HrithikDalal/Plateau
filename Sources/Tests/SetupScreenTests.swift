@@ -34,6 +34,8 @@ struct SetupScreenTests {
         // Final review: a pass whose feature the policy doesn't have on (a policy removed by hand) isn't "On".
         #expect(SetupRow.words(state(.powerMode, .passed), running: nil, waiting: nil, now: dec22.addingTimeInterval(3600),
                                stamp: stampNow, on: false) == "Off: check it again to switch it on")
+        #expect(w(state(.adapterControl, .stopped, detail: CheckRecord.stoppedByQuitting)) == "Stopped: Plateau quit, so it runs again later")
+        #expect(w(state(.adapterControl, .stopped, detail: CheckRecord.stoppedByYou)) == "Stopped: you stopped it")
         // Another feature's check running doesn't change this row.
         #expect(w(state(.powerMode, .passed), running: running) == "On, checked 22 Dec")
     }
@@ -75,6 +77,34 @@ struct SetupScreenTests {
         // A refusal or a stop isn't news.
         let refused = SetupStatus(features: [state(.adapterControl, .refused, detail: "plug in the charger first")])
         #expect(SetupNotices.news(from: before, to: refused).isEmpty)
+    }
+}
+
+@Suite("Setup screens: the app's rows")
+@MainActor
+struct SetupRowAppTests {
+    /// While Plateau holds the charger off for a discharge, this Mac reads "unplugged" (and macOS's limit
+    /// is taken from its last report on the charger). A row waiting on the charger mustn't ask the
+    /// person to plug in a charger that is plugged in.
+    @Test func aRowDoesntAskToPlugInWhilePlateauHoldsTheChargerOff() async {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true), macOSLimit: prefs)
+        mac.level.percent = 90
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(20, model: model)
+        #expect(model.startDischarge(to: 60) == nil)
+        mac.run(90, model: model)
+        #expect(model.chargerHeldOff && model.snapshot?.isPluggedIn == false, "this Mac reads unplugged with the charger held off")
+        #expect(model.systemLimit?.effectiveLimit == 80)
+        #expect(model.setupWaiting(for: .macOSChargeLimit) == "Waiting: the battery needs to be between 77% and 85%")
+        // Unplugged for real: it says so.
+        model.stopDischarge()
+        mac.cablePluggedIn = false
+        mac.run(20, model: model)
+        #expect(model.setupWaiting(for: .macOSChargeLimit) == "Waiting: plug in the charger")
     }
 }
 

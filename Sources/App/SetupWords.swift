@@ -61,6 +61,16 @@ enum SetupRow {
     }
 }
 
+extension AppModel {
+    /// What `f`'s check is waiting for, in words for its row; nil when its conditions are met now.
+    /// With the charger held off this Mac can read "unplugged": the charger is still there.
+    func setupWaiting(for f: SetupFeature) -> String? {
+        var battery = snapshot
+        battery?.isPluggedIn = effectivelyPluggedIn
+        return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: systemLimit)
+    }
+}
+
 /// The popover's one line while a check runs.
 enum SetupBanner {
     static func text(_ f: SetupFeature) -> String {
