@@ -203,20 +203,24 @@ public struct ChargeController: Codable, Equatable, Sendable {
         if (allow || heatByCharger) && heatMayStart
             && heat.shouldPause(temperature: s.temperatureC, threshold: settings.maxTemperatureC,
                                 enabled: settings.heatProtectionEnabled, now: now, extendWhileHot: !heatByCharger) {
-            let t = s.temperatureC.map { String(format: "%.1f", $0) } ?? "?"
+            // A pause holds for its window: by now the battery may have cooled, or its temperature not read.
+            let threshold = Int(settings.maxTemperatureC)
+            let why = s.temperatureC.flatMap { t in
+                t > settings.maxTemperatureC ? "Battery at \(String(format: "%.1f", t)) °C is above \(threshold) °C" : nil
+            } ?? "Battery was above \(threshold) °C"
             if heatByCharger {
                 if s.isPluggedIn && s.percent > Self.heatChargerFloor + Self.heatChargerFloorMargin {
                     // Heat wins over macOS charging past its limit, and over the limit's own words.
                     return ControlOutput(allowCharging: false, adapterEnabled: false, preventSleep: false,
                                          mode: .heatPaused,
-                                         reason: "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C: running from the battery for \(Int(heat.window / 60)) minutes")
+                                         reason: "\(why): running from the battery for \(Int(heat.window / 60)) minutes")
                 }
                 // Down to the floor's margin (or unplugged): the charger stays on for a window.
                 heat.phase = .forcedCharging(until: now.addingTimeInterval(heat.window))
             } else {
                 allow = false
                 mode = .heatPaused
-                reason = "Battery at \(t) °C is above \(Int(settings.maxTemperatureC)) °C"
+                reason = why
             }
         }
 

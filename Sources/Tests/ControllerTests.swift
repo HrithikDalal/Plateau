@@ -277,6 +277,25 @@ struct HeatTests {
         #expect(c2.step(snap(79, temp: 37, amps: 0), settings: s, now: t0, heatByCharger: true).adapterEnabled)
     }
 
+    /// A pause holds for its window although the battery may cool, or its temperature not read, meanwhile:
+    /// the reason then says the battery was too warm, not that it is.
+    @Test func withoutAPauseSwitchTheReasonStaysTrueWhileAPauseHolds() {
+        let c = Harness(); var s = ChargeSettings()
+        s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        _ = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0, heatByCharger: true)
+        let warm = c.step(snap(59, plugged: false, temp: 36.5, amps: -2000), settings: s, now: t0 + 60,
+                          chargerHeldOff: true, heatByCharger: true)
+        #expect(warm.reason == "Battery at 36.5 °C is above 35 °C: running from the battery for 5 minutes")
+        let cooled = c.step(snap(59, plugged: false, temp: 33.5, amps: -2000), settings: s, now: t0 + 120,
+                            chargerHeldOff: true, heatByCharger: true)
+        #expect(cooled.mode == .heatPaused)
+        #expect(cooled.reason == "Battery was above 35 °C: running from the battery for 5 minutes")
+        let unread = c.step(snap(59, plugged: false, temp: nil, amps: -2000), settings: s, now: t0 + 180,
+                            chargerHeldOff: true, heatByCharger: true)
+        #expect(unread.mode == .heatPaused)
+        #expect(unread.reason == "Battery was above 35 °C: running from the battery for 5 minutes")
+    }
+
     @Test func withoutAPauseSwitchAMissingReadingDoesntEndAPause() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
