@@ -269,6 +269,34 @@ struct ChargingPauseAppTests {
         #expect(m.prefs.values.limit == 90 && m.model.controller.macOSLimitLiftedFrom == nil)
     }
 
+    /// Your limit goes back through the helper, so it isn't replaced or removed under a pause.
+    @Test func theHelperIsntChangedWhileAPauseHoldsTheLimit() {
+        let m = PausingMac(), model = m.model
+        #expect(model.pauseHelperBlocker == nil)
+        model.startPause()
+        #expect(model.pauseHelperBlocker == "Resume charging first: your limit goes back through the helper.")
+        #expect(model.pauseTitle == "Charging pauses at 61%")
+        m.reach(61); m.run(60)
+        #expect(model.pauseTitle == "Charging paused at 61%")
+        #expect(model.pauseDetail.contains("Your 80% limit comes back when you resume"))
+        model.stopPause(); m.run(10)
+        #expect(model.pauseHelperBlocker == nil && model.pauseTitle == "Pause charging")
+        // A helper that can't put it back anyway (stopped, or another version) must stay replaceable.
+        model.startPause()
+        m.mac.helperBuild = "older"
+        m.run(60)   // the next reply names it
+        #expect(model.pauseHelperBlocker == nil)
+    }
+
+    @Test func heatProtectionSaysWhichWayItWorksHere() {
+        let limit = PausingMac().model.heatDetail
+        #expect(limit.contains("holding macOS's Charge Limit") && limit.contains("Under 50%, it switches the charger off"))
+        let only = PausingMac(policy: WritePolicy(macOSChargeLimit: true))
+        #expect(only.model.heatDetail.contains("holding macOS's Charge Limit") && !only.model.heatDetail.contains("charger off"))
+        let switchOnly = PausingMac(policy: WritePolicy(adapterControl: true))
+        #expect(switchOnly.model.heatDetail.contains("by switching the charger off for 5 minutes at a time"))
+    }
+
     @Test func unpluggingEndsItAndPutsTheLimitBack() {
         let m = PausingMac()
         m.model.startPause(); m.reach(61); m.run(10)

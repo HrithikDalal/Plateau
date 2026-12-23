@@ -56,6 +56,14 @@ struct ChargeControlPage: View {
                         }
                     }
                 }
+                Hairline()
+                SettingRow(title: model.pauseTitle, detail: model.pauseDetail, feature: f(.pauseCharging)) {
+                    let why = model.controller.pausedAt == nil ? model.pauseBlocker : nil
+                    HStack(spacing: Space.s) {
+                        if let why, model.canUse(.pauseCharging) { BlockerCaption(text: why.short) }
+                        PauseButton(blocker: why) { model.togglePause() }
+                    }
+                }
             }
 
             PageSection(title: "Discharge") {
@@ -109,8 +117,7 @@ struct ChargeControlPage: View {
 
             PageSection(title: "Heat") {
                 SettingRow(title: "Heat protection",
-                           detail: "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(ChargeController.heatChargerFloor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
-                               + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),
+                           detail: model.heatDetail,
                            feature: f(.heatProtection)) {
                     HStack(spacing: Space.s) {
                         let heatOn = model.shownOn(model.settings.heatProtectionEnabled, feature: .heatProtection)
@@ -244,10 +251,31 @@ struct CalibrationPage: View {
 }
 
 /// The short reason beside a button that can't be used right now ("Plug in first").
-private struct BlockerCaption: View {
+struct BlockerCaption: View {
     let text: String
     var body: some View {
         Text(text).font(TypeScale.footnote).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
             .accessibilityHidden(true)   // the button carries it as its value
+    }
+}
+
+/// Pause or Resume, the same in the menu-bar window and on Charge Control.
+struct PauseButton: View {
+    @Environment(AppModel.self) private var model
+    var blocker: (full: String, short: String)?
+    /// While blocked, a click still runs `action`, which opens the row that says why (as on the tiles).
+    var explains = false
+    let action: () -> Void
+
+    var body: some View {
+        let paused = model.controller.pausedAt != nil
+        Button(paused ? "Resume" : "Pause", action: action)
+            .plateauButton(.secondary, tint: Theme.plateau)
+            .fixedSize()
+            .disabled(blocker != nil && !explains)
+            .help(blocker.map { $0.full + (explains ? ". Click for Hardware & Safety." : "") }
+                  ?? (paused ? "Charge again, up to your limit" : "Stop charging \(AppModel.pauseLasts)"))
+            .accessibilityLabel(paused ? "Resume charging" : "Pause charging")
+            .accessibilityValue(blocker?.short ?? "")
     }
 }

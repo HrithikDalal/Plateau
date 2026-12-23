@@ -310,7 +310,10 @@ struct PopoverView: View {
         case .limit:
             Surface(padding: Space.m) { limitContent(s) }
         case .actions:
-            actions(s)
+            VStack(alignment: .leading, spacing: Space.m) {
+                actions(s)
+                pauseRow
+            }
         case .keepAwake:
             keepAwakeRow
         case .powerFlow:
@@ -383,6 +386,22 @@ struct PopoverView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.spokenReadout(s, compact: true))
+    }
+
+    /// A row, not a fourth tile: four don't fit side by side, and a running pause says where it holds.
+    private var pauseRow: some View {
+        let paused = model.controller.pausedAt
+        let why = paused == nil ? model.pauseBlocker : nil
+        let explains = paused == nil && model.explainingFeature(.pause) != nil
+        return HStack(spacing: Space.s) {
+            Image(systemName: paused != nil ? "pause.circle.fill" : "pause.circle")
+                .foregroundStyle(paused != nil ? AnyShapeStyle(Theme.ink(Theme.plateau)) : AnyShapeStyle(Theme.muted))
+                .accessibilityHidden(true)
+            Text(model.pauseTitle).font(TypeScale.heading)
+            Spacer(minLength: Space.s)
+            if let why { BlockerCaption(text: why.short) }
+            PauseButton(blocker: why, explains: explains) { tap(paused == nil ? .pause : .resume) }
+        }
     }
 
     private var keepAwakeRow: some View {

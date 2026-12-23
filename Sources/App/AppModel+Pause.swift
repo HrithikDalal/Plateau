@@ -83,6 +83,45 @@ extension AppModel {
 
     func stopPause() { controller.stopPause(); tick(advanceSimulation: false) }
 
+    /// The control's name, with where a running pause holds.
+    var pauseTitle: String {
+        guard let at = controller.pausedAt else { return "Pause charging" }
+        return pauseOnItsWay ? "Charging pauses at \(at)%" : "Charging paused at \(at)%"
+    }
+
+    /// Why the helper can't be replaced or removed while a pause holds macOS's limit: yours goes back
+    /// through it. Nil when this helper couldn't put it back anyway.
+    var pauseHelperBlocker: String? {
+        guard !simulation, canHoldLimit else { return nil }
+        if controller.pausedAt != nil { return "Resume charging first: your limit goes back through the helper." }
+        if controller.heatHoldAt != nil {
+            return "Heat protection is pausing the charge. Wait until the battery cools, or switch it off first."
+        }
+        if controller.macOSLimitLiftedFrom != nil { return "Your charge limit is being put back. Try again in a moment." }
+        return nil
+    }
+
+    var pauseDetail: String {
+        let lowest = SystemChargeLimit.settableRange.lowerBound
+        guard controller.pausedAt == nil else {
+            return "The Mac runs from the charger. Your \(controller.topUpActive ? "Top up goes on" : "\(limitInForce)% limit comes back") when you resume, and the pause also ends when you unplug or quit Plateau."
+        }
+        return "Stop charging about where the battery is now, from \(lowest)%, \(Self.pauseLasts). The Mac runs from the charger. Plateau holds macOS's Charge Limit there and then puts yours back. While charging, it can take a few minutes to start."
+    }
+
+    /// Heat protection as it works here: on macOS's limit, or on the charger switch.
+    var heatDetail: String {
+        let floor = ChargeController.heatChargerFloor
+        let how: String
+        if canHoldLimit || !canUse(.discharge) {
+            how = "Stop charging when the battery is warmer than the threshold, by holding macOS's Charge Limit at the charge until the battery has cooled, for at least 5 minutes. The Mac runs from the charger. Then your limit comes back, and charging gets at least 5 minutes before the next pause."
+                + (canUse(.discharge) ? " Under \(SystemChargeLimit.settableRange.lowerBound)%, it switches the charger off for 5 minutes at a time instead, never to \(floor)% or below." : "")
+        } else {
+            how = "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(floor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
+        }
+        return how + (snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? "")
+    }
+
     /// The button: pauses or resumes; a refusal is said where the result shows.
     func togglePause() {
         if controller.pausedAt != nil { stopPause() } else if let why = startPause() { sayPauseRefused(why) }

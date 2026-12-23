@@ -110,6 +110,17 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-action-message-dark", to: url, dark: true)
         model.lastActionMessage = nil
 
+        // Charging paused by hand, in the menu-bar window and on Charge Control.
+        model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 30)
+        model.controller = ChargeController()
+        model.tick(advanceSimulation: false)
+        model.startPause()
+        model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-paused", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-paused-dark", to: url, dark: true)
+        render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-paused", to: url)
+        model.stopPause()
+
         model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 39.5)
         model.controller = ChargeController()
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)

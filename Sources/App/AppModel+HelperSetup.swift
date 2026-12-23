@@ -73,7 +73,7 @@ extension AppModel {
         if requested.mode == .discharging || controller.manualDischargeTarget != nil {
             return "Stop the discharge first: changing the helper stops it."
         }
-        return nil
+        return pauseHelperBlocker
     }
 
     static func adminRequest(for action: HelperAction) -> AdminRequest {
