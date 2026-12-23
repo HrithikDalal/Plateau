@@ -4,6 +4,8 @@ import SwiftUI
 //
 // 1. One bold element: the plateau gauge. Everything else is quiet and native.
 // 2. Solid = active. Dashed = intent that isn't happening (not enforced, possible but switched off).
+//    A control that can't act right now has a dashed outline. Status badges are never outlined: they
+//    are small solid pills, and one for something that isn't happening leads with a dashed circle.
 // 3. Surfaces hold live instruments (readout, gauge, power flow, charts). Settings, values and lists
 //    sit flat on the page, divided by hairlines.
 // 4. Colour always means a state, never decoration.
@@ -106,8 +108,9 @@ enum Theme {
 
     static func color(_ state: FeatureState) -> Color {
         switch state {
-        case .works: return meadow
-        case .approximate, .byMacOS: return meadow
+        case .works, .approximate: return meadow
+        // macOS's own setting does it, not Plateau: a plain fact, not "works" (UX audit #8).
+        case .byMacOS: return slate
         case .needsHelper, .writeDisabled, .notImplemented: return slate
         case .unsupported: return stone
         }
@@ -121,7 +124,7 @@ enum Theme {
     /// A symbol for states that colour alone shouldn't carry: "no verified way here" gets a no-entry sign.
     static func symbol(_ state: FeatureState) -> String? { state == .unsupported ? "nosign" : nil }
 
-    /// Possible but switched off → drawn dashed.
+    /// Possible but switched off: its badge leads with a dashed circle (`Chip.dashed`).
     static func isDashed(_ state: FeatureState) -> Bool { state == .needsHelper || state == .writeDisabled }
 
     static let surfaceRadius: CGFloat = 12

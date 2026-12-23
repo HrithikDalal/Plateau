@@ -329,7 +329,10 @@ struct PageHeader: View {
 
 // MARK: - Chips and notices
 
-/// Status label. `dashed` = intent that isn't happening, or possible but switched off.
+/// Status label: a small solid pill, never outlined, so it can't be taken for a button (a control that
+/// can't act right now is the one with a dashed outline). It leads with a status mark: the state's
+/// symbol, else a dot. `dashed` = intent that isn't happening, or possible but switched off: the mark is
+/// then a dashed circle, the same sign the notices use for what can't happen now.
 struct Chip: View {
     let text: String
     let color: Color
@@ -338,30 +341,45 @@ struct Chip: View {
     /// Something happening right now (charging, discharging, calibrating, too warm): a solid fill with
     /// white text. Resting states and plain facts keep the tint.
     var filled = false
+    /// The chip opens an explanation (a feature badge): a trailing chevron says so.
+    var links = false
 
     var body: some View {
-        HStack(spacing: Space.xs) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)).accessibilityHidden(true) }
+        HStack(spacing: 3) {
+            mark.accessibilityHidden(true)
             Text(text).font(TypeScale.label)
-        }
-        .padding(.horizontal, Space.s).padding(.vertical, 3)
-        .foregroundStyle(filled && !dashed ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.ink(color)))
-        .background {
-            if dashed {
-                Capsule().strokeBorder(Theme.line(color, 0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-            } else if filled {
-                Capsule().fill(Theme.strong(color))
-            } else {
-                Capsule().fill(color.opacity(0.14))
+            if links {
+                Image(systemName: "chevron.forward").font(.system(size: 8, weight: .bold)).accessibilityHidden(true)
             }
         }
+        .padding(.leading, 6).padding(.trailing, links ? 6 : 7).padding(.vertical, 2)
+        .foregroundStyle(filled && !dashed ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.ink(color)))
+        .background {
+            if filled && !dashed {
+                Capsule().fill(Theme.strong(color))
+            } else {
+                Capsule().fill(color.opacity(0.14))   // Palette.tint: the ink on it is checked (ContrastTests)
+            }
+        }
+        // No outline normally; a solid one with Increase Contrast, so the pill keeps an edge.
+        .overlay(Capsule().strokeBorder(Theme.line(color, 0), lineWidth: 1))
         .fixedSize()
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let symbol = symbol ?? (dashed ? "circle.dashed" : nil) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+        } else {
+            Circle().fill(filled ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.ink(color))).frame(width: 5, height: 5)
+        }
     }
 }
 
-/// Explains something Plateau can't do right now. Dashed, like everything that isn't happening.
+/// Explains something Plateau can't do right now. Dashed, like everything that isn't happening. An
+/// `action` is the way on (install the helper, open Battery Settings): a solid button, since it can act.
 struct NoticeBox: View {
     let lines: [String]
+    var action: (title: String, run: () -> Void)? = nil
     var body: some View {
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: Space.xs) {
@@ -371,6 +389,12 @@ struct NoticeBox: View {
                             .accessibilityHidden(true)
                         Text(line).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                if let action {
+                    Button(action.title, action: action.run)
+                        .plateauButton(.secondary)
+                        .padding(.leading, 19)   // under the text, past the mark
+                        .padding(.top, Space.xs)
                 }
             }
             .padding(Space.m)
@@ -518,16 +542,28 @@ struct FeatureBadge: View {
             Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
-            // A badge says what's missing in a word; the reason is a click away on Hardware & Safety.
-            Button { openDashboard(openWindow, page: .hardware, feature: s.name) } label: {
-                Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state))
+            // A badge says what's missing in a word; the reason is a click away on Hardware & Safety. One
+            // that needs the helper leads to the Helper section, where it's installed or started.
+            let toHelper = s.state == .needsHelper
+            Button {
+                if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
+            } label: {
+                Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state), links: true)
             }
             .buttonStyle(.plain)
-            .help("\(s.detail) Click for Hardware & Safety.")
+            .help("\(s.detail) Click for \(toHelper ? "the helper in " : "")Hardware & Safety.")
             .accessibilityLabel(s.title)
-            .accessibilityHint("\(s.detail) Opens Hardware & Safety.")
+            .accessibilityHint("\(s.detail) Opens \(toHelper ? "the helper in " : "")Hardware & Safety.")
         }
     }
+}
+
+/// Opens Hardware & Safety at its Helper section, where the helper is installed, started or updated
+/// (and setting up on this Mac follows). The same route as the first-launch offer's Install.
+@MainActor
+func showHelperSection(_ openWindow: OpenWindowAction) {
+    DashboardNavigation.shared.focusHelper = true
+    openDashboard(openWindow, page: .hardware)
 }
 
 // MARK: - Buttons
@@ -835,14 +871,18 @@ struct SettingRow<Control: View>: View {
         HStack(alignment: .top, spacing: Space.l) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.s) {
+                    // The title and the explanation are heard as one; the badge stays its own element
+                    // after them, so VoiceOver can still press it (UX audit #16).
                     Text(title).font(TypeScale.heading)
+                        .accessibilityLabel(detail.isEmpty ? title : "\(title). \(detail)")
                     FeatureBadge(status: feature)
                 }
                 if !detail.isEmpty {
                     Text(detail).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             Spacer(minLength: Space.m)
             control.disabled(unavailable)
         }
