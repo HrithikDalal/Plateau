@@ -352,7 +352,14 @@ final class AppModel {
     private var timer: Timer?
     private var pendingReevaluate: DispatchWorkItem?
     private var sleepAssertion: IOPMAssertionID = 0
-    private var lowPowerEngine = LowPowerRuleEngine()
+    /// The Low Power rules' memory: one for the real battery, one for the simulator's. A pretend unplug or
+    /// low battery is never a change of the real Mac's situation, nor the other way round.
+    private var realLowPowerEngine = LowPowerRuleEngine()
+    private var simLowPowerEngine = LowPowerRuleEngine()
+    private var lowPowerEngine: LowPowerRuleEngine {
+        get { simulation ? simLowPowerEngine : realLowPowerEngine }
+        set { if simulation { simLowPowerEngine = newValue } else { realLowPowerEngine = newValue } }
+    }
     private var sleepControlAssertion: IOPMAssertionID = 0
     private var sleepControlAssertionKind: SleepControl.Assertion = .none
     private var lastHelperCheck = Date.distantPast
@@ -691,8 +698,13 @@ final class AppModel {
             let changes = lowPowerEngine.step(lowPowerRules, pluggedIn: effectivelyPluggedIn, percent: s.percent, current: s.lowPowerMode)
                 .filter { !(energyModeRulesActive && $0.source == .charger) }
             if !changes.isEmpty {
+                let side = simulation
                 DispatchQueue.main.async { [weak self] in
-                    MainActor.assumeIsolated { for c in changes { self?.setLowPowerMode(c.on, source: c.source) } }
+                    MainActor.assumeIsolated {
+                        // Only on the side it was decided for: the simulator's never reaches the real Mac.
+                        guard let self, self.simulation == side else { return }
+                        for c in changes { self.setLowPowerMode(c.on, source: c.source) }
+                    }
                 }
             }
         }

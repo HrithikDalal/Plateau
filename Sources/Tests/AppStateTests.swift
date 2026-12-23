@@ -63,6 +63,50 @@ struct SimulatorSeparationTests {
         mac.run(70, model: model)
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
     }
+
+    /// The Low Power rules tried on the pretend battery: its unplug and low level aren't a change of the
+    /// real Mac's situation, so going back changes nothing real (the battery's Low Power is the user's).
+    @Test func lowPowerRulesTriedInTheSimulatorDontActOnTheRealMac() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .low, .charger: .automatic]
+        let model = launch(mac)
+        var rules = LowPowerRules(); rules.enabled = true; rules.onCharger = .turnOn; rules.onBattery = .leave; rules.lowPercent = 20
+        model.lowPowerRules = rules
+        mac.run(15, model: model)
+        await drainMain()
+        model.simulation = true
+        model.sim.pluggedIn = false
+        model.sim.charge = 15
+        mac.run(15, model: model)
+        await drainMain()
+        #expect(model.sim.lowPowerMode, "the rules drive the pretend battery")
+        model.simulation = false
+        mac.run(30, model: model)
+        await drainMain()
+        #expect(mac.energyModeCalls.isEmpty, "\(mac.energyModeCalls)")
+        #expect(mac.energyMode == [.battery: .low, .charger: .automatic])
+    }
+
+    /// A rule's change is sent on the next turn of the main queue: if the side changes before then, it
+    /// is dropped, never sent to the other side.
+    @Test func aRuleChangeQueuedInTheSimulatorIsDroppedOnLeavingIt() async {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        mac.energyMode = [.battery: .automatic, .charger: .automatic]
+        let model = launch(mac)
+        var rules = LowPowerRules(); rules.enabled = true; rules.onCharger = .leave; rules.onBattery = .turnOn
+        model.lowPowerRules = rules
+        mac.run(15, model: model)
+        model.simulation = true
+        mac.run(10, model: model)
+        model.sim.pluggedIn = false
+        model.tick()                       // the pretend unplug: "On battery: On" is queued
+        model.simulation = false           // before the queue runs
+        await drainMain()
+        mac.run(15, model: model)
+        await drainMain()
+        #expect(mac.energyModeCalls.isEmpty, "\(mac.energyModeCalls)")
+        #expect(!model.sim.lowPowerMode, "nor applied to the pretend battery after leaving it")
+    }
 }
 
 /// B3: "no limit" and 100% are treated alike when deciding whether the lift is still in place.
