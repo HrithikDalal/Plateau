@@ -623,7 +623,8 @@ final class SMCController {
     /// `onlyOver`: write only while the preferences hold exactly that limit, switched on; else
     /// `changedElsewhere`, nothing written, and what Plateau has on record as its own is cleared if it's
     /// no longer what's there (the newer choice wins, as for `--reset`). For every temporary change and
-    /// put-back; the reply then tells the app what is there.
+    /// put-back; the reply then tells the app what is there. A limit there that Plateau didn't write is
+    /// somebody's newer choice, so it becomes the one to put back.
     func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyOver: Int? = nil) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
@@ -641,12 +642,13 @@ final class SMCController {
             }
             throw HelperError.changedElsewhere
         }
-        var wasRecorded = false
-        var previousWritten: MCLValues?
+        var previous: MacOSLimitHold?
         try mutate { s in
-            wasRecorded = s.dirty.contains(.macOSLimit) && s.macOSLimitOriginal != nil
-            previousWritten = s.macOSLimitWritten
-            if !wasRecorded {
+            if s.dirty.contains(.macOSLimit), s.macOSLimitOriginal != nil {
+                previous = MacOSLimitHold(original: s.macOSLimitOriginal, written: s.macOSLimitWritten)
+            }
+            let chosenSince = onlyOver != nil && previous?.written != nil && previous?.written != before
+            if previous == nil || chosenSince {
                 s.macOSLimitOriginal = before
                 s.dirty.insert(.macOSLimit)
             }
@@ -658,7 +660,7 @@ final class SMCController {
             let got = macOSLimit.read()
             guard got == want else { throw MacOSLimitError.notConfirmed(got) }
         } catch {
-            undoOwnWrite(back: before, wasRecorded: wasRecorded, previousWritten: previousWritten)
+            undoOwnWrite(back: before, record: previous)
             throw error
         }
         // Back to exactly what macOS had before Plateau's first change: nothing is left to put back, so
@@ -672,7 +674,7 @@ final class SMCController {
 
     /// Puts back what the preferences held just before a failed `setMacOSLimit`, and the record with it.
     /// If that can't be confirmed, the record stays as written (dirty) so `--reset` still knows.
-    private func undoOwnWrite(back before: MCLValues, wasRecorded: Bool, previousWritten: MCLValues?) {
+    private func undoOwnWrite(back before: MCLValues, record previous: MacOSLimitHold?) {
         guard let macOSLimit else { return }
         if macOSLimit.read() != before {
             guard (try? macOSLimit.write(before)) != nil else { return }
@@ -680,8 +682,9 @@ final class SMCController {
             guard macOSLimit.read() == before else { return }
         }
         try? mutate { s in
-            if wasRecorded {
-                s.macOSLimitWritten = previousWritten
+            if let previous {
+                s.macOSLimitOriginal = previous.original
+                s.macOSLimitWritten = previous.written
             } else {
                 s.forgetMacOSLimit()
             }

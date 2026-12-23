@@ -146,6 +146,23 @@ struct MacOSLimitControllerTests {
         #expect(prefs.values.limit == 80)
     }
 
+    /// 85% was chosen in System Settings since: a pause makes it the limit to put back, unless it fails.
+    @Test(arguments: [false, true]) func aTemporaryChangeOverANewerChoiceRecordsThatChoice(fails: Bool) throws {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let ctl = limitController(prefs)
+        try ctl.setMacOSLimit(90)
+        prefs.values = MCLValues(featureState: 1, limit: 85)
+        if fails {
+            let record = ctl.macOSLimitHold
+            prefs.rewriteNextWrite = MCLValues(featureState: 2, limit: 85)
+            #expect(throws: MacOSLimitError.self) { try ctl.setMacOSLimit(63, onlyOver: 85) }
+            #expect(prefs.values.limit == 85 && ctl.macOSLimitHold == record)
+        } else {
+            try ctl.setMacOSLimit(63, onlyOver: 85)
+            #expect(ctl.restoreMacOSLimit() == .restored && prefs.values.limit == 85)
+        }
+    }
+
     @Test func aNewerChoiceMadeElsewhereIsLeftAloneByReset() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)

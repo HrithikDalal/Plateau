@@ -73,6 +73,29 @@ struct PauseTroubleTests {
         #expect(m.model.simulation && m.prefs.values.limit == 80)
     }
 
+    /// Charge to Full Now had switched the limit off when the simulator was opened; it comes on again later.
+    @Test(arguments: [false, true]) func aLimitSwitchedOnAgainIsPutBackFromTheSimulatorToo(quits: Bool) {
+        let m = paused()
+        m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.run(60)
+        #expect(m.model.controller.pausedAt == nil && m.model.controller.macOSLimitLiftedFrom == 80)
+        m.model.simulation = true; m.run(60)
+        m.prefs.values = MCLValues(featureState: 1, limit: 61); m.prefs.reported = 61
+        if quits { m.model.shutdown() } else { m.run(60) }
+        #expect(m.prefs.values.limit == 80)
+    }
+
+    /// The simulator's Top up and pause are pretend, also as the real Mac goes to sleep.
+    @Test(arguments: [false, true]) func theSimulatorsTasksDontReachTheRealLimitAtSleep(topUp: Bool) {
+        let m = paused()
+        m.prefs.failWrites = true; m.model.simulation = true
+        if topUp { m.model.startTopUp() } else {
+            m.model.sim = SimulatedBattery(charge: 70, pluggedIn: true); m.model.tick(); m.model.startPause()
+        }
+        m.prefs.failWrites = false
+        m.model.systemWillSleep()
+        #expect(m.prefs.values.limit == 80)
+    }
+
     // MARK: Heat protection after a refusal
 
     @Test func aRefusalDoesntSwitchHeatProtectionOff() {
@@ -141,6 +164,14 @@ struct PauseTroubleTests {
         m.gate.holds = nil
         m.model.systemWillSleep()
         #expect(m.prefs.values.limit == 100)
+    }
+
+    @Test func aHeatPauseGoesBackBeforeSleepAlsoWhenTheBatteryCantBeRead() {
+        let m = PausingMac(); m.makeHot(); m.run(10); m.reach(61); m.run(65)
+        #expect(m.prefs.values.limit == 61)
+        m.mac.batteryUnreadable = true
+        m.model.systemWillSleep()
+        #expect(m.prefs.values.limit == 80 && m.model.controller.heatHoldAt == nil)
     }
 
     // MARK: The clock
@@ -244,6 +275,16 @@ struct PauseTroubleTests {
         #expect(m.prefs.values.limit == 90)
     }
 
+    /// However the two choices fall between the helper's reports.
+    @Test(arguments: Array(stride(from: 0.0, through: 30, by: 5))) func thatHoldsWheneverTheHelperReports(after: Double) {
+        let m = PausingMac()
+        m.model.startTopUp(); m.reach(61); m.run(60 + after)
+        m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()
+        m.model.setLimit(90); m.run(60)
+        m.model.stopTopUp(); m.run(60)
+        #expect(m.prefs.values.limit == 90)
+    }
+
     @Test func quittingRightAfterThatChoiceKeepsItToo() {
         let m = paused()
         m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged()
@@ -257,6 +298,18 @@ struct PauseTroubleTests {
         m.model.setLimit(90); m.run(40)
         m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged(); m.run(60)
         #expect(m.prefs.values.limit == 95 && m.model.controller.pausedAt == nil)
+    }
+
+    /// 90% in Plateau, then 85% in System Settings: 85% is what `--reset` and uninstalling go back to.
+    @Test func resettingAfterAPauseKeepsTheLimitChosenInSystemSettings() throws {
+        let m = PausingMac()
+        m.model.setLimit(90); m.reach(61); m.run(60)
+        m.prefs.values = MCLValues(featureState: 1, limit: 85); m.prefs.notifyChanged(); m.reach(62); m.run(60)
+        m.model.startPause(); m.reach(63); m.run(60); m.model.stopPause(); m.run(60)
+        #expect(m.prefs.values.limit == 85)
+        m.model.shutdown()
+        _ = try #require(m.mac.service.controller).rollBack(why: "--reset", includingMacOSLimit: true)
+        #expect(m.prefs.values.limit == 85)
     }
 
     // MARK: Quitting and updating

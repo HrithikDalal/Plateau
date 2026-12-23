@@ -1152,6 +1152,11 @@ final class AppModel {
         tick(advanceSimulation: false)
         // A heat pause has just ended for the sleep: its limit goes back before the Mac sleeps, not at the
         // next reading, to yours or to the 100% of a Top up or calibration. (A pause the user asked for stays.)
+        // Without a battery reading the tick couldn't end it.
+        if controller.heatHoldAt != nil {
+            controller.endHolds(now: currentDate())
+            requested.limitHold = nil
+        }
         if helperMayBeListening { settleMacOSLimitNow(wanted: temporaryLimitWanted) }
         link.willSleep()
     }

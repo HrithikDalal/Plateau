@@ -22,6 +22,8 @@ public struct HelperLink: Equatable, Sendable {
     public private(set) var macOSLimitPrefs: MCLValues?
     /// Counts the replies that carried them, so the app can tell a report made after its last request.
     public private(set) var macOSLimitPrefsCount = 0
+    /// The first of those replies that carried the values held now.
+    public private(set) var macOSLimitPrefsSince = 0
     /// The source tree the connected helper was built from (nil: not connected, or it didn't say).
     public private(set) var helperBuild: String?
     /// The helper's own probe, from its last reply (nil: it didn't send one).
@@ -122,8 +124,9 @@ public struct HelperLink: Equatable, Sendable {
         if let p = r.probe { helperProbe = p }
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
         if let prefs = r.macOSLimitPrefs {
-            macOSLimitPrefs = prefs
             macOSLimitPrefsCount += 1
+            if prefs != macOSLimitPrefs { macOSLimitPrefsSince = macOSLimitPrefsCount }
+            macOSLimitPrefs = prefs
         }
         return r.ok ? nil : r.error
     }

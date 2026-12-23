@@ -25,9 +25,10 @@ extension AppModel {
     var limitPrefsOff: Bool { link.macOSLimitPrefs.map { $0.limitOn == nil } ?? false }
 
     /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
-    /// and calibration (which charge to 100%), else none.
+    /// and calibration (which charge to 100%), else none. The simulator's are pretend: they never want one.
     var temporaryLimitWanted: Int? {
-        requested.limitHold ?? (controller.topUpActive || controller.calibration != nil ? 100 : nil)
+        guard !simulation else { return nil }
+        return requested.limitHold ?? (controller.topUpActive || controller.calibration != nil ? 100 : nil)
     }
 
     /// The limit the person chose, whether or not macOS follows it yet: what a pause is measured against.
@@ -104,10 +105,10 @@ extension AppModel {
         }
     }
 
-    /// The limit there isn't Plateau's, but the person chose another in Plateau after the last reply that
-    /// could have told of it: theirs from Plateau is the later choice.
+    /// The limit there isn't Plateau's, but the person chose another in Plateau before a second reply could
+    /// have told of it: theirs from Plateau is the later choice.
     private func replacesEarlierChoice(_ now: Int?) -> Bool {
-        guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsCount == chosen.afterReply + 1, let now else { return false }
+        guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsSince <= chosen.afterReply + 1, let now else { return false }
         limitWork.chosenMeanwhile = nil
         controller.replaceLimit(now, with: chosen.value)
         return true
@@ -156,6 +157,7 @@ extension AppModel {
     private func putBackWhileSimulating() {
         guard launchMode == .normal, helperMayBeListening, limitWork.outstanding == 0, !limitWork.retry.blocks(at: currentDate()),
               let likely = controller.macOSLimitLikelyNow() else { return }
+        refreshHelper(force: false)     // nothing else asks it here, and a limit that was off may be on again
         var next = controller
         let known = limitPrefsAreCurrent ? link.macOSLimitPrefs : nil
         switch next.reconcileMacOSLimit(wanted: nil, prefs: known ?? MCLValues(featureState: 1, limit: likely)) {
@@ -272,6 +274,12 @@ extension AppModel {
         guard let likely = controller.macOSLimitLikelyNow(wanted: wanted) else { return false }
         var prefs = MCLValues(featureState: 1, limit: likely)
         if limitPrefsAreCurrent, let known = link.macOSLimitPrefs { prefs = known }
+        // A limit last heard of as off may be on again.
+        if prefs.limitOn == nil, let r = helperSendAndWait(HelperRequest(command: .status)) {
+            _ = takeLimitReply(r)
+            guard limitPrefsHeard, let now = link.macOSLimitPrefs else { return false }
+            prefs = now
+        }
         for _ in 0..<4 {
             var next = controller
             switch next.reconcileMacOSLimit(wanted: wanted, prefs: prefs) {
