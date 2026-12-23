@@ -158,10 +158,3 @@ struct SetupStoreTests {
     }
 }
 
-/// A count several threads can add to.
-final class LockedCount: @unchecked Sendable {
-    private let lock = NSLock()
-    private var n = 0
-    func add() { lock.lock(); n += 1; lock.unlock() }
-    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
-}

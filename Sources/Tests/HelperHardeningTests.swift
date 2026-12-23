@@ -288,12 +288,6 @@ struct HelperFileTests {
     }
 }
 
-/// A mutable value the closures above can share.
-final class Box<T> {
-    var value: T
-    init(_ value: T) { self.value = value }
-}
-
 @Suite("Helper hardening: the socket")
 struct HelperSocketHardeningTests {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent("q\(UUID().uuidString.prefix(8)).sock").path

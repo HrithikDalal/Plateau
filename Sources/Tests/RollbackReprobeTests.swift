@@ -16,8 +16,6 @@ private func ctl(_ smc: FakeSMC, _ store: HelperStateStore, battery: @escaping (
     return c
 }
 
-final class LogBox { var lines: [String] = [] }
-
 private func folder(of store: HelperStateStore) -> String { (store.path as NSString).deletingLastPathComponent }
 
 /// The charger was switched off by one helper run; the next one started while CHIE couldn't be read.
