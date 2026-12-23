@@ -48,15 +48,22 @@ struct PowerModeVerification {
             tried.append("\(other.title) on the \(scope.rawValue)")
             if other == .low { flags.append(after?.lowPowerFlag(for: scope)) }
         }
-        // Put back every source touched, the last one first, whatever happened above.
+        // Put back every source touched, the last one first, whatever happened above. A put-back counts
+        // when it reads back (a pmset stopped at its time limit may still have taken), and one that
+        // doesn't is tried once more, as `--verify-adapter`'s restore is: one pmset hiccup mustn't leave a
+        // source in Low Power, which Plateau can't undo once the failed check has switched Energy Mode off.
         var notRestored: [String] = []
         for (scope, mode) in touched.reversed() {
-            let status = try? set(mode, scope)
-            if status != 0 { notRestored.append(scope.rawValue) }
+            var back = false
+            for _ in 0..<2 where !back {
+                _ = try? set(mode, scope)
+                back = read()?.mode(for: scope) == mode
+            }
+            if !back { notRestored.append("\(mode.title) on the \(scope.rawValue)") }
         }
         let last = read()
         if last != first {
-            let why = notRestored.isEmpty ? "" : " (pmset failed on the \(notRestored.joined(separator: " and ")))"
+            let why = notRestored.isEmpty ? "" : ": set \(notRestored.joined(separator: " and ")) in System Settings → Battery"
             return (false, (failure.map { $0 + "; " } ?? "") + "Energy Mode wasn't put back as found\(why)")
         }
         if let failure { return (false, failure + "; put back as found") }

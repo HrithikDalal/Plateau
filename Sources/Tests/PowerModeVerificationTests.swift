@@ -7,6 +7,8 @@ final class FakeEnergyModes {
     var sets: [(EnergyMode, PowerSourceScope)] = []
     /// The set with this 1-based index throws.
     var failSet: Int?
+    /// More sets that throw, by 1-based index.
+    var failSets: Set<Int> = []
     /// The set with this 1-based index returns 0 but changes nothing (a mode the Mac ignores).
     var ignoreSet: Int?
     /// macOS's own Low Power flag (`lowpowermode`) follows the mode. nil: the report has no such line.
@@ -25,7 +27,7 @@ final class FakeEnergyModes {
             read: { [unowned self] in reading },
             set: { [unowned self] mode, scope in
                 sets.append((mode, scope))
-                if sets.count == failSet { throw HelperError.unsupported("pmset failed") }
+                if sets.count == failSet || failSets.contains(sets.count) { throw HelperError.unsupported("pmset failed") }
                 if sets.count == ignoreSet { return 0 }
                 if scope == .battery { reading.battery = mode } else { reading.charger = mode }
                 let flag: Bool? = flagFollows.map { $0 ? mode == .low : false }
@@ -113,6 +115,38 @@ struct PowerModeVerificationTests {
         #expect(!r.passed)
         #expect(fake.reading == first)
         #expect(fake.sets.contains { $0.1 == .charger && $0.0 == .high }, "the charger's change was put back")
+    }
+
+    /// Sets in order: 1 charger Low, 2 battery Low, 3 battery back, 4 charger back. One put-back that
+    /// fails is tried again, so one pmset hiccup doesn't leave a source in Low Power.
+    @Test(arguments: [3, 4]) func aPutBackThatFailsOnceIsTriedAgain(failing: Int) {
+        let fake = FakeEnergyModes(charger: .high, battery: .automatic)
+        let first = fake.reading
+        fake.failSet = failing
+        let r = fake.check().run()
+        #expect(fake.reading == first, "\(r.detail)")
+        #expect(fake.sets.count == 5, "one more try: \(fake.sets)")
+        #expect(r.passed, "every change read back and the Mac is as found: \(r.detail)")
+    }
+
+    /// A put-back counts by what reads back, not by pmset's exit status.
+    @Test func aPutBackThatDoesntTakeIsTriedAgain() {
+        let fake = FakeEnergyModes(charger: .high, battery: .automatic)
+        let first = fake.reading
+        fake.ignoreSet = 4
+        let r = fake.check().run()
+        #expect(fake.reading == first && r.passed, "\(r.detail)")
+    }
+
+    /// A pmset that fails twice running fails the check, and the result says which source and where to
+    /// set it back.
+    @Test func aPutBackThatKeepsFailingIsReported() {
+        let fake = FakeEnergyModes(charger: .high, battery: .automatic)
+        fake.failSets = [4, 5]
+        let r = fake.check().run()
+        #expect(!r.passed)
+        #expect(fake.reading.charger == .low && fake.reading.battery == .automatic)
+        #expect(r.detail.contains("charger") && r.detail.contains("System Settings"), "\(r.detail)")
     }
 
     @Test func refusesWhenAModeIsUnreadable() {
