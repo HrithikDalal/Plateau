@@ -33,13 +33,23 @@ extension AppModel {
     /// Plateau's is running. A refusal isn't announced: the person didn't ask for this check.
     func runSetupScheduler(now: Date) {
         guard launchMode == .normal, !simulation, let setup, case .connected = helper else { return }
-        // The charger off for any reason (automatic discharge, a heat pause) counts: the helper refuses a
-        // check then, and a refused check waits an hour.
-        let busy = helperBusy != nil || controller.manualDischargeTarget != nil || controller.topUpActive
-            || controller.calibration != nil || chargerHeldOff || !requested.adapterEnabled
-        guard let f = setupScheduler.next(status: setup, battery: snapshot, macOSLimit: systemLimit, busy: busy,
+        guard let f = setupScheduler.next(status: setup, battery: snapshot, macOSLimit: systemLimit, busy: setupChecksHeldBack,
                                           stamp: Self.machineStamp, now: now) else { return }
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f), reportRefusal: false)
+    }
+
+    /// What keeps the app from asking for a check by itself. The charger off for any reason (automatic
+    /// discharge, a heat pause) counts: the helper refuses a check then, and a refused check waits an
+    /// hour. A discharge, Top up or calibration counts only where it can run: one whose feature is off (as
+    /// after a macOS update, until its check passes again) is waiting for these checks, and holding them
+    /// back for it left both waiting for good. It carries on by itself once its check has passed.
+    private var setupChecksHeldBack: Bool {
+        if helperBusy != nil || chargerHeldOff { return true }
+        if canUse(.discharge), controller.manualDischargeTarget != nil || !requested.adapterEnabled { return true }
+        if controller.topUpActive, canUse(.topUp) { return true }
+        // Its charge steps need macOS's limit lifted where macOS holds one.
+        if controller.calibration != nil, canUse(.calibration), !limitHeldByMacOS || canSetMacOSLimit { return true }
+        return false
     }
 
     func requestCheck(_ f: SetupFeature) { sendSetup(HelperRequest(command: .runCheck, setupFeature: f)) }

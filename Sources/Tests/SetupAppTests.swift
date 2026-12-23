@@ -204,6 +204,50 @@ struct SetupAppTests {
         #expect(!mac.setupRequests.contains { $0.command == .runCheck })
     }
 
+    /// A pass by the current check, on this Mac's macOS build unless `stamp` says otherwise.
+    func passedHere(_ f: SetupFeature, stamp: String = AppModel.machineStamp) -> SetupFeatureState {
+        SetupFeatureState(feature: f, consented: true,
+                          record: CheckRecord(feature: f, result: .passed, stamp: stamp, checkVersion: f.checkVersion,
+                                              helperSource: "test", finishedAt: Date(timeIntervalSince1970: 1_800_000_000)))
+    }
+
+    /// A discharge saved before a macOS update comes back with Plateau, but every switch is off until its
+    /// check passes again, so it can't run. It used to hold back the very checks that would let it run,
+    /// and every row said "checking again" for good. It now waits for them instead, and runs once the
+    /// charger check has passed.
+    @Test func aDischargeThatCantRunDoesntHoldTheChecksBack() async {
+        let mac = FakeMac(policy: WritePolicy())
+        mac.level.percent = 90
+        mac.setupStatus = SetupStatus(features: SetupFeature.allCases.map { passedHere($0, stamp: "Mac16,7 macOS 26B1") })
+        let model = start(mac)
+        model.controller.manualDischargeTarget = 60
+        mac.run(300, model: model)
+        await drainMain()
+        #expect(model.controller.manualDischargeTarget == 60 && !mac.chargerOff, "wanted, and not running")
+        let asked = mac.setupRequests.filter { $0.command == .runCheck }.compactMap(\.setupFeature)
+        #expect(asked == [.powerMetrics, .powerMode, .adapterControl], "\(asked)")
+    }
+
+    /// The same for a calibration where macOS holds the limit and only the limit check is left: its charge
+    /// step can't reach 100% until that check passes, so it mustn't hold that check back.
+    @Test func aCalibrationThatCantChargeToFullDoesntHoldTheLimitCheckBack() async {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true), macOSLimit: prefs)
+        mac.level.percent = 80
+        mac.setupStatus = SetupStatus(features: [passedHere(.powerMetrics), passedHere(.powerMode), passedHere(.adapterControl),
+                                                 passedHere(.macOSChargeLimit, stamp: "Mac16,7 macOS 26B1")])
+        var hooks = mac.hooks
+        hooks.readSystemLimit = { prefs.limitReading }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        model.controller.startCalibration(now: mac.now)
+        mac.run(300, model: model)
+        await drainMain()
+        #expect(model.controller.calibration?.phase == .chargeToFull && !model.canSetMacOSLimit)
+        let asked = mac.setupRequests.filter { $0.command == .runCheck }.compactMap(\.setupFeature)
+        #expect(asked == [.macOSChargeLimit], "\(asked)")
+    }
+
     /// An automatic discharge (or a heat pause) has the charger off too: the helper would refuse a check
     /// then, and the refused check would wait an hour.
     @Test func noCheckIsAskedForDuringAnAutomaticDischarge() async {
