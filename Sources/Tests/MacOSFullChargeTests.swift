@@ -84,6 +84,32 @@ struct MacOSFullChargeControllerTests {
         #expect(!normal.adapterEnabled && normal.mode == .discharging, "otherwise it discharges as before")
     }
 
+    /// A heat pause on the charger switch during macOS's full charge. With the charger off nothing charges,
+    /// so macOS doesn't read as charging to full, nor for the first readings after the charger is back (the
+    /// gauge lags). Automatic discharge waits through the pause and the charging window after it, instead
+    /// of undoing the charge.
+    @Test func aHeatPauseDoesntEndAutomaticDischargesWait() {
+        var c = ChargeController()
+        var s = ChargeSettings()
+        s.chargeLimit = 80; s.automaticDischarge = true; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
+        func reading(off: Bool = false, charging: Bool = true) -> BatterySnapshot {
+            BatterySnapshot(timestamp: fcT0, percent: 89, isPluggedIn: !off, isCharging: charging && !off,
+                            amperageMA: off ? -2000 : (charging ? 3000 : 0), temperatureC: 37)
+        }
+        let paused = c.step(reading(), settings: s, now: fcT0, macOSChargingToFull: true, heatByCharger: true)
+        #expect(!paused.adapterEnabled && paused.mode == .heatPaused)
+        var wrong: [String] = []
+        for t in stride(from: 5.0, to: 300, by: 5) {
+            let out = c.step(reading(off: true), settings: s, now: fcT0 + t, chargerHeldOff: true, heatByCharger: true)
+            if out.mode != .heatPaused { wrong.append("\(Int(t)) s, in the pause: \(out.reason)") }
+        }
+        for t in stride(from: 300.0, to: 600, by: 5) {
+            let out = c.step(reading(charging: false), settings: s, now: fcT0 + t, heatByCharger: true)
+            if !out.adapterEnabled { wrong.append("\(Int(t)) s, the charger back: \(out.reason)") }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count) readings, the first at \(wrong.first ?? "")")
+    }
+
     @Test func aDischargeStartedByHandStillRuns() throws {
         var c = ChargeController()
         try c.startDischarge(to: 80, current: snap(85))
@@ -140,6 +166,32 @@ struct MacOSFullChargeAppTests {
         mac.charging = false
         mac.run(20, model: model)
         #expect(mac.chargerOff, "once full and no longer charging, the automatic discharge goes ahead as before")
+    }
+
+    /// A warm battery during macOS's full charge, with heat protection and automatic discharge on: the
+    /// charger goes off for a 5-minute heat pause and comes back, and automatic discharge never takes over.
+    @Test func aHeatPauseDuringItLastsFiveMinutesAndNoAutomaticDischargeFollows() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let (mac, model) = start(prefs, policy: WritePolicy(adapterControl: true))
+        model.settings.automaticDischarge = true
+        model.settings.heatProtectionEnabled = true
+        model.settings.maxTemperatureC = 35
+        mac.level.percent = 85
+        mac.charging = true
+        mac.amperageMA = 3000
+        mac.run(90, model: model)
+        #expect(model.macOSFullCharge.active && !mac.chargerOff, "macOS is charging past its limit")
+        mac.temperatureC = 37
+        var offSince: Date?, firstOffRun: TimeInterval?, modes: Set<ControlMode> = []
+        mac.run(15 * 60, model: model) {
+            mac.amperageMA = mac.chargerOff ? -2000 : 3000
+            modes.insert(model.requested.mode)
+            if mac.chargerOff, offSince == nil, firstOffRun == nil { offSince = mac.now }
+            if !mac.chargerOff, let since = offSince { firstOffRun = mac.now.timeIntervalSince(since); offSince = nil }
+        }
+        #expect(modes.contains(.heatPaused))
+        #expect(!modes.contains(.discharging), "\(modes)")
+        #expect((firstOffRun ?? .infinity) <= 305, "the first pause kept the charger off for \(Int(firstOffRun ?? -1)) s")
     }
 
     /// Plateau reads macOS's limit only now and then; until it sees the 100% it set for Top up, the old

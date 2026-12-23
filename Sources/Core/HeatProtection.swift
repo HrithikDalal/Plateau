@@ -56,6 +56,14 @@ public struct HeatProtection: Codable, Equatable, Sendable {
         return false
     }
 
+    /// A pause, or the charging window after it, is running (and isn't dated implausibly far ahead).
+    public func isRunning(at now: Date) -> Bool {
+        switch phase {
+        case .paused(let u), .forcedCharging(let u): return now < u && u.timeIntervalSince(now) <= window
+        case .idle: return false
+        }
+    }
+
     /// A pause that has ended becomes a charging window. On the charger switch the battery reads as not
     /// charging while the charger is off, so this can't wait for the next heat check to see it.
     public mutating func endPauseIfOver(now: Date) {

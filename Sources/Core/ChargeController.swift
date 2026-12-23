@@ -138,6 +138,13 @@ public struct ChargeController: Codable, Equatable, Sendable {
 
         let limit = topUpActive ? 100 : settings.chargeLimit
 
+        // A heat pause on the charger switch, and the charging window after it, hold the charger for their
+        // few minutes: automatic discharge waits for them. Otherwise a pause during macOS's charge to full
+        // (nothing charges while the charger is off) would read as the charge having stopped, and the
+        // discharge would undo it.
+        if heatByCharger { heat.endPauseIfOver(now: now) }
+        let heatHoldsCharger = heatByCharger && settings.heatProtectionEnabled && heat.isRunning(at: now)
+
         // 3. Discharge (manual, or automatic when above the limit).
         if s.isPluggedIn {
             if let target = manualDischargeTarget {
@@ -146,7 +153,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
                 }
                 manualDischargeTarget = nil
             }
-            if settings.automaticDischarge && !topUpActive && !macOSChargingToFull
+            if settings.automaticDischarge && !topUpActive && !macOSChargingToFull && !heatHoldsCharger
                 && s.percent > max(limit, Self.minimumDischargeTarget) {
                 return dischargeOutput(target: limit, settings: settings, manual: false)
             }
@@ -191,7 +198,6 @@ public struct ChargeController: Codable, Equatable, Sendable {
         // On the charger switch a pause starts only on a real charge (under macOS's limit the battery can
         // sit not charging) and from `heatChargerStart`; once started, it holds for its window, then the
         // charger comes back for a window. It also acts above the limit, where macOS charges to full.
-        if heatByCharger { heat.endPauseIfOver(now: now) }
         let heatMayStart = !heatByCharger || heat.isPaused(at: now)
             || (s.percent >= Self.heatChargerStart && (s.isCharging || s.amperageMA >= Self.heatChargingMA))
         if (allow || heatByCharger) && heatMayStart
