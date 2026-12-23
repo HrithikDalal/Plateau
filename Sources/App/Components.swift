@@ -551,9 +551,13 @@ struct FeatureBadge: View {
             Button {
                 if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
             } label: {
+                // The pill is about 18 pt tall; the click area reaches 4 pt above and below it without
+                // moving anything around it (UX audit #16: small hit targets).
                 Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state), links: true)
+                    .padding(.vertical, 4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, -4)
             .help("\(s.detail) Click for \(toHelper ? "the helper in " : "")Hardware & Safety.")
             .accessibilityLabel(s.title)
             .accessibilityHint("\(s.detail) Opens \(toHelper ? "the helper in " : "")Hardware & Safety.")
