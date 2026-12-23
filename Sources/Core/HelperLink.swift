@@ -80,9 +80,9 @@ public struct HelperLink: Equatable, Sendable {
     ///
     /// What it carries is NOT the app's state of the moment: a failed reply disables the policy, and the
     /// rules then compute a state as if nothing were allowed (a different limit, no heat pause), which
-    /// could switch the charger off unasked or end a heat pause early. The retry repeats the last state
-    /// sent while connected, and the only change it takes from `wanted` is the charger coming back on (a
-    /// Stop, the end of a discharge): never switched off anew, nothing else.
+    /// could switch the charger off unasked. The retry repeats the last state sent while connected, and
+    /// the only change it takes from `wanted` is the charger coming back on (a Stop, the end of a
+    /// discharge or of a heat pause): never switched off anew, nothing else.
     /// With nothing sent while connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
         // Another protocol version: one reset, the only request a helper of another version honours, so
