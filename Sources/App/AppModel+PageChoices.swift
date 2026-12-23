@@ -146,10 +146,12 @@ extension AppModel {
     func calibrationNotice(helper: HelperSetupState) -> PageNotice? {
         guard controller.calibration == nil, let why = calibrationBlocker else { return nil }
         if !readingLost && !canUse(.calibration) {
+            // Named as the setup list names it, the way Settings names the Energy Mode check.
+            let check = "the \(SetupRow.title(.adapterControl).lowercased()) check"
             switch feature(.calibration)?.state {
             case .needsHelper?:
                 // Installed once, its checks may have passed already: then only the helper is missing.
-                let fresh = "Calibration needs Plateau's helper, then a passing charger check on this Mac."
+                let fresh = "Calibration needs Plateau's helper, then \(check) on this Mac."
                 switch helper {
                 case .notInstalled:
                     return PageNotice(text: fresh, action: .showHelper, actionTitle: "Install helper…")
@@ -162,8 +164,7 @@ extension AppModel {
                     return PageNotice(text: fresh, action: .showHelper, actionTitle: "Show helper")
                 }
             case .writeDisabled?:
-                return PageNotice(text: "Calibration needs \(SetupRow.title(.adapterControl)), which isn't on yet.",
-                                  action: .showHelper, actionTitle: "Show setup")
+                return PageNotice(text: "Calibration waits for \(check) on this Mac.", action: .showHelper, actionTitle: "Show setup")
             default:
                 return PageNotice(text: "Calibration can't run on this Mac: \(why.lowercasedFirst).")
             }
