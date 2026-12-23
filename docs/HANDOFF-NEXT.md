@@ -1202,6 +1202,15 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
   subject, with one `FakeMac.launch` and the fakes in files of their own. Left for later: the Low Power and
   High Power rules' two hand-written retry machines in `AppModel+EnergyMode.swift` could share one type.
 
+- **What the last reviews found** (2026-12-24; a code review, a security and usability review, and one more of
+  their fixes): five rarer ways to a wrong limit, a request that crashed the helper in Apple's JSON decoder, three
+  different instructions for updating from 0.2.0, `plateau://stop` switching a setting off unasked. A crash
+  between saving the helper's record and writing the limit no longer makes a pause's level the one to go back
+  to (`HelperState.macOSLimitReplaced`).
+- **Known and left:** a limit chosen in System Settings and then another in Plateau within about 5 s, with
+  Plateau crashing before the helper's next reply: the one from System Settings stays.
+- Results at `9797c65`: 1,146 tests in 152 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
+
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
 Charge to Full Now during a pause, another limit in System Settings during a pause,
