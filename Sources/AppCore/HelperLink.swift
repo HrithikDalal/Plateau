@@ -1,23 +1,5 @@
 import Foundation
 
-public enum HelperConnection: Equatable, Sendable {
-    case notInstalled
-    case connected
-    case error(String)
-    /// The installed helper speaks another protocol version (nil: unknown). Nothing is sent to it.
-    case incompatible(Int?)
-
-    public var label: String {
-        switch self {
-        case .notInstalled: return "Helper not installed"
-        case .connected: return "Helper connected"
-        case .error(let e): return e
-        case .incompatible(let v):
-            return "The installed helper (protocol \(v.map(String.init) ?? "unknown")) doesn't match this app (protocol \(HelperIPC.protocolVersion)). Reinstall the helper from the same build."
-        }
-    }
-}
-
 /// The app's side of its conversation with the root helper, with no I/O: what to send and when, and
 /// what the helper's replies mean. AppModel does the sending; tests drive this with their own clock.
 public struct HelperLink: Equatable, Sendable {

@@ -1,6 +1,26 @@
 import Foundation
 import Darwin
 
+/// How the app is getting on with the helper. Here, beside the client, because the client's errors use
+/// its words.
+public enum HelperConnection: Equatable, Sendable {
+    case notInstalled
+    case connected
+    case error(String)
+    /// The installed helper speaks another protocol version (nil: unknown). Nothing is sent to it.
+    case incompatible(Int?)
+
+    public var label: String {
+        switch self {
+        case .notInstalled: return "Helper not installed"
+        case .connected: return "Helper connected"
+        case .error(let e): return e
+        case .incompatible(let v):
+            return "The installed helper (protocol \(v.map(String.init) ?? "unknown")) doesn't match this app (protocol \(HelperIPC.protocolVersion)). Reinstall the helper from the same build."
+        }
+    }
+}
+
 /// Talks to the root helper over its Unix socket. One request per connection.
 public enum HelperClient {
     public enum ClientError: Error, CustomStringConvertible, Equatable {

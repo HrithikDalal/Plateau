@@ -6,7 +6,7 @@ for this code, not copied).
 
 ## Checked by tests and renders (no screen reader was driven)
 
-- **Contrast** (`Sources/Core/Palette.swift`, `ContrastTests`): every token's text version is 4.5:1
+- **Contrast** (`Sources/AppCore/Palette.swift`, `ContrastTests`): every token's text version is 4.5:1
   or better on the instrument surface, the bare window and its own tint, in light and dark; white on
   every filled button 5.9:1 or better; every fill 3:1 or better. Secondary text uses `Theme.muted`
   (6.6:1 on a surface) instead of the system grey (about 3.9:1). Ochre moved from #C98A2B (2.9:1 as a
@@ -14,7 +14,7 @@ for this code, not copied).
 - **Increase Contrast**: muted text darkens (10:1), and hairlines, the gauge track, surface outlines
   and every dashed or solid outline in a token colour are drawn at full strength. Handled in the
   dynamic colours (macOS gives Increase Contrast its own appearance names), so every view follows it.
-- **VoiceOver wording** (`Sources/Core/Spoken.swift`, `SpokenTests`): units are spoken as words.
+- **VoiceOver wording** (`Sources/AppCore/Spoken.swift`, `SpokenTests`): units are spoken as words.
   - The menu-bar item reads "Plateau, 80 percent, Holding at limit" (", simulated" for pretend data).
   - The readout and its chip read as one sentence, in the popover and on Overview.
   - Each power-flow node reads as one element ("Battery, giving 4 watts"); the connecting legs are hidden.

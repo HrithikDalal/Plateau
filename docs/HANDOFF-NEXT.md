@@ -379,7 +379,7 @@ code, not copied (it has a different project layout).
   survivor first; a test was added for it).
 
 ### Overnight 2026-12-20: the other line's app features, rebuilt one at a time (app only, fakes and renders)
-- **Notifications** (`Core/Notifications.swift`, `App/NotificationDispatcher.swift`): limit reached
+- **Notifications** (`AppCore/Notifications.swift`, `App/NotificationDispatcher.swift`): limit reached
   (off by default: it would come daily), Top up done, discharge done, calibration done, battery too
   warm, charger too weak, helper problem. One switch each on the Notifications page, plus "in the
   simulator too" (off). Each kind is rate-limited (10 minutes to an hour), and the limit is saved
@@ -388,7 +388,7 @@ code, not copied (it has a different project layout).
   never installed is never "lost". macOS asks for permission on the first post, or on "Send a test".
   Not built: its "helper refused a change" (with every policy switch off, refusals are routine and
   it would nag) and "re-check needed" (this code has no such state).
-- **Weak charger** (`Core/WeakCharger.swift`): when the Mac draws more than the charger's rating for a
+- **Weak charger** (`AppCore/WeakCharger.swift`): when the Mac draws more than the charger's rating for a
   minute (both ways; a gap over 30 s or a clock step restarts the minute), a solid ochre warning shows
   in the popover and on every dashboard page, and a notification goes out. It's never shown while
   Plateau holds the charger off. It uses only the charger's rating and the Mac's draw, which Plateau
@@ -1181,3 +1181,14 @@ check records (result only): charger switch, macOS's Charge Limit, power sample 
 (check version 1) passed; the MagSafe light failed (that feature is gone). The old lock names beside
 the record are still there; installing this build removes them. After the protocol 6 update, Energy
 Mode stays off until its version 2 check passes (it reruns by itself).
+
+## Core and AppCore (2026-12-23)
+
+`Sources/Core` now holds only what the helper is compiled from as well as the app: the protocol, the
+client and socket, the write policy, setup checks, the probe types (`HardwareProbe.swift`), Energy Mode
+types, the battery snapshot and the machine stamp. The app's own logic and words (the feature matrix,
+the charge controller, heat protection, the scheduler, the simulator, notifications, palette, spoken
+text and the rest) moved to `Sources/AppCore`, which the app and tests compile and the helper never
+does. So `helperSource` covers exactly the helper's code: an edit in AppCore leaves it unchanged
+(checked), and the app no longer asks for a helper update after a wording change. The Makefile's
+`APPCORE` adds it to the app and test builds.

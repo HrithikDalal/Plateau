@@ -23,7 +23,10 @@ SWIFTFLAGS := -target $(TARGET) -swift-version 6 -O -parse-as-library
 # in the docs (build/com.plateau.helper, build/Plateau.app) still works.
 BUILD      := build.noindex
 
+# Core: shared by the app and the helper. AppCore: the app's own logic and words, never in the helper,
+# so a change there doesn't change the helper's build ID (and asks for no helper update).
 CORE     := $(wildcard Sources/Core/*.swift)
+APPCORE  := $(wildcard Sources/AppCore/*.swift)
 HARDWARE := $(wildcard Sources/Hardware/*.swift)
 APP      := $(wildcard Sources/App/*.swift)
 HELPER   := $(wildcard Sources/Helper/*.swift)
@@ -47,7 +50,7 @@ $(BUILD):
 # Two build IDs, from git tree hashes of the sources as built (uncommitted changes included, through a
 # temporary index, so the real index is untouched). They depend on the sources only: a docs commit
 # changes neither, nor the helper's checksum. "unknown" without git.
-#   helperSource: Sources/Core, Hardware and Helper, all the helper is compiled from. The helper reports
+#   helperSource: Sources/Core, Hardware and Helper, exactly what the helper is compiled from. The helper reports
 #     it, and the app compares it with its own: an app-only change doesn't make them "differ".
 #   sourceTree: all of Sources/ (`git rev-parse <commit>:Sources` once committed), the app's own ID.
 # BuildInfo.swift holds only helperSource, so the helper's binary doesn't change with app-only edits;
@@ -90,20 +93,20 @@ HELPER_TESTABLE := $(filter-out $(HELPER_WIRING),$(HELPER))
 # being listed here.
 APP_TESTABLE := $(wildcard Sources/App/AppModel*.swift) Sources/App/AboutPlateau.swift Sources/App/AdminPrompt.swift Sources/App/LaunchAtLogin.swift Sources/App/NotificationDispatcher.swift Sources/App/PaletteExtras.swift Sources/App/SetupWords.swift
 
-$(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
+$(BUILD)/PlateauTests: FORCE $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(APPCORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) $(BRIDGE) | $(BUILD)
 	swiftc -target $(TARGET) -swift-version 6 -parse-as-library -module-name PlateauTests \
 	  -import-objc-header $(BRIDGE) \
 	  -F $(TESTING_FW) -plugin-path $(TESTING_PLUGINS) \
 	  -Xlinker -rpath -Xlinker $(TESTING_FW) -Xlinker -rpath -Xlinker $(TESTING_LIB) \
-	  $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) -o $@
+	  $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(APPCORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) -o $@
 
 test: $(BUILD)/PlateauTests
 	$(BUILD)/PlateauTests
 	zsh -f scripts/test-admin.sh
 
-$(BUILD)/Plateau: FORCE $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(HARDWARE) $(APP) $(BRIDGE) | $(BUILD)
+$(BUILD)/Plateau: FORCE $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(APPCORE) $(HARDWARE) $(APP) $(BRIDGE) | $(BUILD)
 	swiftc $(SWIFTFLAGS) -module-name Plateau -import-objc-header $(BRIDGE) \
-	  $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(HARDWARE) $(APP) -o $@
+	  $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(APPCORE) $(HARDWARE) $(APP) -o $@
 
 $(BUILD)/com.plateau.helper: FORCE $(BUILDINFO) $(CORE) $(HARDWARE) $(HELPER) $(BRIDGE) | $(BUILD)
 	swiftc $(SWIFTFLAGS) -module-name PlateauHelper -import-objc-header $(BRIDGE) \
