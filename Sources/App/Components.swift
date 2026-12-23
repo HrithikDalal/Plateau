@@ -753,9 +753,13 @@ struct InfoButton: View {
 
     var body: some View {
         Button { _shown.wrappedValue.toggle() } label: {
+            // The glyph is about 13 pt; the click area reaches 4 pt past it on every side without
+            // moving anything around it (UX audit #16: small hit targets).
             Image(systemName: "info.circle").font(TypeScale.footnote)
+                .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(-4)
         .foregroundStyle(Theme.muted)
         .accessibilityLabel("About \(about)")
         .popover(isPresented: _shown.projectedValue, arrowEdge: .bottom) {
