@@ -1228,7 +1228,8 @@ and heat protection with its threshold set just under the battery's temperature.
 
 **Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
 (SAFETY §1a). Pause while charging, Resume 2 points under the limit, Quit during a pause, and
-force quit then reopen, and another limit in System Settings during a pause: all worked (SAFETY §1a). The other
+force quit then reopen, another limit in System Settings during a pause, and about 12 minutes of sleep during a pause
+(Apple menu, not the lid): all worked (SAFETY §1a). The other
 checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)

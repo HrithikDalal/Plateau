@@ -147,8 +147,13 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   95%, paused at 91% and idle. System Settings showed the pause's own number ("Your Mac will charge to 91% limit"),
   with its slider between the marks. The owner chose 85% there: `battlimit` listed it by 14:28:49, Plateau sent nothing
   more and didn't put 95% back, and by 14:29:48 the battery was running down to 85%. Plateau showed
-  85%, ended the pause and said the limit had been changed. Not tried yet: a pause through
-  sleep, Charge to Full Now during one, and heat protection.
+  85%, ended the pause and said the limit had been changed.
+- **Sleep during a pause, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 90%, paused at 82% and idle
+  from 18:40:20. The owner chose Apple menu > Sleep with the charger connected: asleep from 18:44:27 to 18:56:11, with
+  short DarkWakes in between. macOS's sleep log gave 82% at every one, and after waking the limit still read 82%, the
+  battery was idle and Plateau still showed the pause. After Resume the limit read 90% at 19:00:50 and charging had
+  restarted by 19:01:20. Not tried: a whole night, and sleep with the lid closed.
+- Not tried yet: Charge to Full Now during a pause, and heat protection.
 
 ## 2. Write controls (defence in depth)
 
