@@ -1222,11 +1222,12 @@ than 5 points to the limit, a pause through a lid-closed sleep, quit during a pa
 Charge to Full Now during a pause (read both preferences during it and after the charge ends), another limit in System Settings during a pause,
 and heat protection with its threshold set just under the battery's temperature.
 
-### What's installed on this Mac now (read 2026-12-23)
+### What's installed on this Mac now (read 2026-12-24)
 
-0.2.0, app and helper (protocol 6), updated from the app. All four checks passed (Energy Mode at version 2).
-The next build is protocol 7: Plateau shows **Update helper…** until it's installed, and nothing on macOS's
-limit, Top up or a pause works before that.
+0.3.0 (build 4), app and helper (protocol 7), updated from the app.
+
+**Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
+(SAFETY §1a). The checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)
 

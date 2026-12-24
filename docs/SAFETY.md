@@ -117,7 +117,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   macOS's limit off and the battery charging at 99%: state 1, `mclLimitValue` 75 and the notification.
   `battlimit` listed 75% as the battery reached 100%; within a minute the Mac was running on battery with
   the charger connected (3.4 A). It passed 80% without stopping, reached 75% in about 52 minutes, and
-  stopped there, holding 75% at 0 mA with the charger connected (watched for 10 minutes). So Plateau offers 50–100% in steps of 5. 50–70% aren't checked
+  stopped there, holding 75% at 0 mA with the charger connected (watched for 10 minutes). So Plateau offers 50–100% in steps of 5. 50–69% aren't checked
   here (other projects report 50% and 55% on macOS 27.0–27.2), nor is what System Settings then shows.
   Plateau reads `battlimit` after every change and says so if macOS doesn't take it.
 - **An exact limit set mid-charge, checked on this Mac (2026-12-23).** Typed by hand by the owner: 85%
@@ -125,6 +125,12 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   5.4 A. macOS took 77% as the battery reached 76%, and charging stopped at 77%: 0 mA for 5 minutes with
   the charger connected. So limits off the 5% steps work, and a limit near the current charge acts as a
   pause. Plateau's slider still sets steps of 5; its pauses use any whole percent from 50 (§1).
+
+- **70%, set from Plateau, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Plugged in and idle at 80%
+  with an 80% limit, the owner chose 70% in Plateau. `battlimit` listed 70% by 12:29:03, and by 12:29:47 the
+  Mac was running on battery with the charger connected. The shown percentage stayed at 80% until 12:38, so
+  the percentage alone doesn't show that the drain has begun. It reached 70% at 12:58:28, was at 0 mA by
+  12:59:28, and held 70% at 0 mA until the recording ended at 13:07. The helper had changed only the limit.
 
 ## 2. Write controls (defence in depth)
 

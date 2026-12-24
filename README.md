@@ -81,7 +81,7 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   even with the charger connected.
 - System Settings goes no lower than 80%. Set a lower limit in Plateau, and leave the slider in System
   Settings alone: moving it replaces your limit.
-- Limits under 80% have been tried on one Mac, at 75% and 77% on macOS 27.3. If macOS doesn't take the limit
+- Limits under 80% have been tried on one Mac, at 70%, 75% and 77% on macOS 27.3. If macOS doesn't take the limit
   you pick, Plateau tells you.
 - **Pause charging** holds macOS's limit at the charge the battery has now, or one point higher if it's
   charging. macOS takes a lower limit only when the percentage next changes, so a pause can take a few
