@@ -94,7 +94,8 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   sleep and when Plateau quits.
 - **Pause** and **Resume** have been tried on one Mac: paused at 82% while charging, it stopped at 83% within two
   minutes and held there, and charging started again less than a minute after **Resume**. Heat protection holds
-  the charge the same way but hasn't been tried on a warm battery yet.
+  the charge the same way but hasn't been tried on a warm battery yet. Choosing macOS's own **Charge to Full Now**
+  during a pause hasn't been tried either.
 - Plateau doesn't offer stopping charging on sleep.
 
 ### Changes take a moment
