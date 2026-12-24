@@ -139,8 +139,11 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   of 2 points is enough.
 - **Quitting during a pause, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 90%, paused at 87% and idle.
   The owner clicked Quit without resuming: the limit read 90% again at 14:10:39 with Plateau closed, and charging had
-  restarted by 14:10:59. Not tried yet: a pause through sleep, force quitting during one, Charge to Full Now or a
-  System Settings change during one, and heat protection.
+  restarted by 14:10:59.
+- **Force quitting during a pause, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 90%, paused at 88% and
+  idle. After `pkill -9` the limit stayed at 88% and the battery idle, for about 3 minutes with Plateau closed.
+  Plateau was opened again at 14:17:04: the limit read 90% by 14:17:13, and charging had restarted by 14:18:03. Not
+  tried yet: a pause through sleep, Charge to Full Now or a System Settings change during one, and heat protection.
 
 ## 2. Write controls (defence in depth)
 
