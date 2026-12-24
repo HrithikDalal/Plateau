@@ -295,7 +295,7 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | A feature shows **Needs helper**, **Waiting for … check** or **Didn't pass** | Click the badge. It opens **Hardware & Safety** at the helper or at the check the feature waits for, which says what's missing |
 | The popover's footer says **Update helper** | Click **Update helper…** in **Hardware & Safety** and enter your password (see [Updating](#updating)) |
 | The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
-| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. If it shows your limit, give it a few minutes (see [Changes take a moment](#changes-take-a-moment)) |
+| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. While charging, macOS may show the old limit until the percentage next changes. Give it a few minutes (see [Changes take a moment](#changes-take-a-moment)) |
 | Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
 | You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |
 | You want to turn one feature off but keep the helper | Click **Switch off** next to its check under **Hardware & Safety → Setting up on this Mac** |
