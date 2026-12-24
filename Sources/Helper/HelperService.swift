@@ -22,9 +22,8 @@ final class HelperService {
     private var repeats = RepeatLimiter()
     /// A fallback that keeps failing would otherwise log every 15 s watchdog tick, and the log isn't rotated.
     private func log(_ s: String) { if let line = repeats.admit(s, now: clock()) { sink(line) } }
-    /// A setting the app asked for and the helper made: always written, never held back as a repeat.
-    /// Stepping 85, 90, 95, 90, 85 must log all five, so the log's last value is the real one (seen on
-    /// 2026-12-21: the limiter held back the last two and the log ended at 95%).
+    /// A setting the app asked for and the helper made: always written, never held back as a repeat, so
+    /// the log's last value is the real one.
     private func logChange(_ s: String) { sink(s) }
     /// Waits between recovery attempts (the daemon sleeps; tests don't).
     private let pause: (TimeInterval) -> Void
@@ -41,7 +40,7 @@ final class HelperService {
     private(set) var power = PowerSampleCache()
     /// Runs the setup checks the person agreed to at install (nil: none here, as in most tests).
     let setup: SetupCheckRunner?
-    /// `pmset -g battlimit`, for following a limit check's restore (call 3).
+    /// `pmset -g battlimit`, for following a limit check's restore.
     private let readLimit: () -> SystemChargeLimit
     /// The runner's `policyGeneration` last reloaded into the controller.
     private var policySeen = 0
@@ -133,7 +132,8 @@ final class HelperService {
             syncPolicy()
             return HelperResponse(ok: ok, error: error, probe: controller.probe, applied: controller.current,
                                   policy: controller.policy, policyNote: controller.policyNote, refused: refused,
-                                  macOSLimitChanged: controller.macOSLimitChanged)
+                                  macOSLimitChanged: controller.macOSLimitChanged,
+                                  macOSLimitPrefs: setup?.running == nil ? controller.macOSLimitPrefs : nil)
         }
         func setupReply(_ why: String?) -> HelperResponse {
             var r = why.map { reply(ok: false, error: $0) } ?? reply()
@@ -195,7 +195,7 @@ final class HelperService {
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
             do {
-                try controller.setMacOSLimit(percent, onlyIfUnchanged: req.onlyIfUnchanged == true)
+                try controller.setMacOSLimit(percent, onlyOver: req.macOSLimitOnlyOver)
                 logChange("macOS charge limit set to \(percent)%")
                 return reply()
             } catch HelperError.changedElsewhere {
@@ -205,7 +205,9 @@ final class HelperService {
                 return r
             } catch {
                 // setMacOSLimit has already undone its own write, if it made one; nothing older is touched.
-                log("setting macOS charge limit to \(percent)% failed: \(error)")
+                // A number out of range isn't logged: a new one each time would never count as a repeat.
+                let value = MCLValues.allowedRange.contains(percent) ? "\(percent)%" : "a value out of range"
+                log("setting macOS charge limit to \(value) failed: \(error)")
                 return reply(ok: false, error: "\(error)")
             }
         case .setEnergyMode:
@@ -221,7 +223,7 @@ final class HelperService {
                     if let why = self.power.lastFailure { self.log("power sample failed: \(why)") }
                 }
             }
-            // No sample: say why, if the last run failed (engineer r1 minor 3), so the app can show it.
+            // No sample: say why, if the last run failed, so the app can show it.
             guard let sample = power.current(now: now) else {
                 return power.lastFailure.map { reply(ok: false, error: "No power sample: \($0)") } ?? reply()
             }
@@ -276,7 +278,7 @@ final class HelperService {
     /// (about a third of the ~30 s macOS and launchd allow).
     static let checkStopWaitOnSleep: TimeInterval = 10, checkStopWaitOnTerminate: TimeInterval = 15
     static let checkStopPoll: TimeInterval = 0.2
-    /// How often a limit check's restore is followed after the check ended (call 3).
+    /// How often a limit check's restore is followed after the check ended.
     static let restoreFollowSeconds: TimeInterval = 60
     private var lastRestoreFollow: Date?
 
@@ -292,7 +294,7 @@ final class HelperService {
         if setup.running != nil { log("setup check still running \(Int(limit)) s after \(why); restoring anyway") }
     }
 
-    /// Call 3: once a minute after a limit check ended `.restoring`, put its restore back if needed and
+    /// Once a minute after a limit check ended `.restoring`, put its restore back if needed and
     /// look whether macOS has taken it. When it has, the record ends as failed: the check didn't show
     /// what it needed in time, so it isn't a pass.
     private func followCheckRestore(_ controller: SMCController) {
@@ -422,6 +424,7 @@ final class HelperService {
             setup.stop(why: "Plateau stopped answering")
         }
         followCheckRestore(controller)
+        controller.settleMacOSLimitRecord()
         if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
             acted.append(.floor)
@@ -446,7 +449,7 @@ final class HelperService {
     // MARK: Sleep and shutdown
 
     static let goingToSleep = "disable adapter (the Mac is going to sleep)"
-    /// Engineer E6: set when macOS says it will sleep, cleared when it says it has powered on again. While
+    /// Set when macOS says it will sleep, cleared when it says it has powered on again. While
     /// set, no request can switch the charger off: an `apply` queued behind the sleep notification would
     /// otherwise undo what `willSleep` just did, with nothing awake to supervise it.
     private(set) var sleepingSince: Date?

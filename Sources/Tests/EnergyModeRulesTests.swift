@@ -112,7 +112,7 @@ struct EnergyModeRulesTests {
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 140
         #expect(EncodingGoldenTests.canon(r) == #"{"enabled":true,"maxBatteryTemperatureC":40,"minimumChargerWatts":140}"#)
         #expect(EncodingGoldenTests.canon(HelperRequest(command: .setEnergyMode, energyMode: .high, energyModeSource: .charger))
-                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":6}"#)
+                == #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":7}"#)
     }
 }
 
@@ -144,7 +144,7 @@ struct EnergyModeServiceTests {
         #expect(s.process(HelperRequest(command: .setEnergyMode, energyModeSource: .charger), now: t0).error == "Missing value")
         #expect(calls.all.isEmpty)
         // A mode outside 0-2 doesn't even decode.
-        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":6}"#.utf8))) == nil)
+        #expect((try? JSONDecoder().decode(HelperRequest.self, from: Data(#"{"command":"setEnergyMode","energyMode":3,"energyModeSource":"charger","protocolVersion":7}"#.utf8))) == nil)
     }
 
     @Test func allowedItRunsOnceForThatSourceAndReportsFailure() {
@@ -159,7 +159,7 @@ struct EnergyModeServiceTests {
                 == .run(.low, .battery))
     }
 
-    /// Architecture audit 4: the daemon carries a request out through `handle`, the same code `process`
+    /// The daemon carries a request out through `handle`, the same code `process`
     /// runs. The decision and the reply happen on the daemon's queue; `pmset` runs off it, so the
     /// watchdog and the rollback never wait for it.
     @Test func theDaemonsRouteRunsPmsetOffItsQueue() {
@@ -207,17 +207,11 @@ struct EnergyModeServiceTests {
 @Suite("Energy Mode rules, through the app")
 @MainActor
 struct EnergyModeModelTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func plugInWithAStrongChargerAndACoolBatterySetsHighPower() async {
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
         mac.cablePluggedIn = false
         mac.temperatureC = 31
-        let model = start(mac)
+        let model = mac.launch()
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 90
         model.energyModeRules = r
         mac.run(10, model: model)
@@ -252,7 +246,7 @@ struct EnergyModeModelTests {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.cablePluggedIn = false
         mac.temperatureC = 31
-        let model = start(mac)
+        let model = mac.launch()
         model.energyModeRules.enabled = true
         mac.run(10, model: model)
         mac.cablePluggedIn = true
@@ -272,7 +266,7 @@ struct EnergyModeModelTests {
         mac.temperatureC = 31
         mac.level.percent = 50
         mac.lowPower[.charger] = true
-        let model = start(mac)
+        let model = mac.launch()
         var lp = LowPowerRules(); lp.enabled = true; lp.onCharger = .turnOff; lp.onBattery = .turnOn
         model.lowPowerRules = lp
         model.energyModeRules.enabled = true
@@ -304,7 +298,7 @@ struct EnergyModeModelTests {
     /// Mode path, and turning it off never touches a source that isn't in Low Power (High Power stays).
     @Test func lowPowerModeGoesThroughEnergyMode() async {
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(10, model: model)
         #expect(model.canSwitchLowPowerMode)
         #expect(mac.energyMode[.charger] == .high)
@@ -323,7 +317,7 @@ struct EnergyModeModelTests {
     /// Without the Energy Mode check passed, Low Power Mode can't be switched and nothing is sent.
     @Test func lowPowerModeWaitsForTheEnergyModeCheck() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.run(10, model: model)
         #expect(!model.canSwitchLowPowerMode)
         model.setLowPowerMode(true)
@@ -338,21 +332,23 @@ struct EnergyModeModelTests {
         let storage = AppModel.Storage(defaults: store, historyDirectory: dir)
         // State saved before the rules existed (the frozen saved-state golden) loads, with the defaults.
         store.set(Data(try #require(EncodingGoldenTests.savedStateGolden).utf8), forKey: "plateau.state")
-        let old = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let mac = FakeMac()   // the models' hooks hold it unowned
+        defer { withExtendedLifetime(mac) {} }
+        let old = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(old.energyModeRules == EnergyModeRules() && old.tasks.count == 1)
         old.save()
         #expect(!String(decoding: try #require(store.data(forKey: "plateau.state")), as: UTF8.self).contains("energyModeRules"),
                 "at the defaults nothing new is written")
         var r = EnergyModeRules(); r.enabled = true; r.minimumChargerWatts = 140; r.maxBatteryTemperatureC = 38
         old.energyModeRules = r
-        let reloaded = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let reloaded = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(reloaded.energyModeRules == r)
         // An unreadable value falls back to the defaults without losing the rest.
         let saved = try #require(store.data(forKey: "plateau.state"))
         var raw = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
         raw["energyModeRules"] = "garbage"
         store.set(try JSONSerialization.data(withJSONObject: raw), forKey: "plateau.state")
-        let damaged = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let damaged = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(damaged.energyModeRules == EnergyModeRules() && damaged.tasks.count == 1)
     }
 }

@@ -8,3 +8,8 @@ public func signed(_ s: String) -> String {
     let isZero = !rest.contains { $0.isNumber && $0 != "0" }
     return isZero ? rest : "\u{2212}" + rest
 }
+
+extension BatterySnapshot {
+    /// The battery is taking charge: macOS says so, or current flows into it (the flag can lag the current).
+    public var chargingNow: Bool { isCharging || amperageMA > 50 }
+}

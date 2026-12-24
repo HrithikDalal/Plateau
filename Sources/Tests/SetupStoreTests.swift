@@ -22,7 +22,7 @@ struct SetupStoreTests {
         try JSONEncoder().encode(p).write(to: URL(fileURLWithPath: policyPath))
     }
 
-    /// Security audit L1: a switch counts only when the version of the check that passed, kept beside it
+    /// A switch counts only when the version of the check that passed, kept beside it
     /// in the policy file, is that check's current version.
     @Test func aPassRecordsTheChecksVersionInThePolicy() throws {
         try store.enable(.powerMode, evidence: "checked", stamp: stamp)
@@ -62,7 +62,7 @@ struct SetupStoreTests {
         #expect(try !policy().powerMode)
     }
 
-    /// Kiln review (minor 3): the check's thread and the service queue both read, change and rewrite the
+    /// The check's thread and the service queue both read, change and rewrite the
     /// policy. Changes made at the same moment must all land, and no write may fail on a shared temp name.
     @Test func changesFromSeveralThreadsAllLand() throws {
         let features: [SetupFeature] = [.powerMetrics, .powerMode, .adapterControl, .macOSChargeLimit]
@@ -158,10 +158,3 @@ struct SetupStoreTests {
     }
 }
 
-/// A count several threads can add to.
-final class LockedCount: @unchecked Sendable {
-    private let lock = NSLock()
-    private var n = 0
-    func add() { lock.lock(); n += 1; lock.unlock() }
-    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
-}

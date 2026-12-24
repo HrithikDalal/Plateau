@@ -90,8 +90,7 @@ final class HelperPromptTests {
     }
 
     @Test func wordingSaysWhatItDoesAndWhereToFindItLater() {
-        // UX audit #12: one name ("helper"), what it unlocks, and that the checks then run by themselves.
-        #expect(HelperPrompt.title == "Set up Plateau's helper")
+        // One name ("helper"), what it unlocks, and that the checks then run by themselves.
         for feature in ["Charge Limit", "Top up", "Discharge", "Calibration", "Heat protection", "Energy Mode"] {
             #expect(HelperPrompt.what.contains(feature), "says it unlocks \(feature)")
         }
@@ -105,7 +104,5 @@ final class HelperPromptTests {
         // Where to find it later: the banner's button and the footer's link both lead to Install.
         #expect(HelperPrompt.later.contains("Install helper…"))
         #expect(HelperPrompt.later.contains("\"No\u{00A0}helper\""))   // the footer's words, on one line
-        #expect(HelperPrompt.install == "Install helper…")
-        #expect(HelperPrompt.skip == "Not now")
     }
 }

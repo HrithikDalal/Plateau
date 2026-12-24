@@ -63,8 +63,6 @@ public struct PopoverLayout: Equatable, Sendable {
     /// The preset this layout matches exactly, or nil once it's been customised.
     public var preset: Preset? { Preset.allCases.first { Self.entries(for: $0) == entries } }
 
-    public func isVisible(_ s: Section) -> Bool { entries.first { $0.section == s }?.visible ?? false }
-
     public mutating func setVisible(_ s: Section, _ visible: Bool) {
         guard let i = entries.firstIndex(where: { $0.section == s }) else { return }
         entries[i].visible = visible

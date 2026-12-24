@@ -149,7 +149,7 @@ struct DischargeTests {
     }
 }
 
-@Suite("Heat protection")
+@Suite("Heat protection on the charger switch")
 struct HeatTests {
     @Test func pausesAboveThresholdAndHoldsFiveMinutes() {
         let c = Harness(); var s = ChargeSettings()
@@ -167,9 +167,8 @@ struct HeatTests {
         #expect(!c.step(snap(50, temp: 37, amps: 3000), settings: s, now: t0 + 602).adapterEnabled)
     }
 
-    /// Macs with no pause switch (Mac16,7): heat protection switches the charger off instead, so the Mac
-    /// runs from the battery and the charge stops.
-    @Test func withoutAPauseSwitchHeatSwitchesTheChargerOff() {
+    /// With the charger off the Mac runs from the battery and the charge stops.
+    @Test func heatSwitchesTheChargerOff() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         let hot = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0)
@@ -185,14 +184,14 @@ struct HeatTests {
 
     /// Under macOS's limit the battery can sit not charging (78% at an 80% limit): switching the charger
     /// off then would only drain it.
-    @Test func withoutAPauseSwitchHeatActsOnlyOnARealCharge() {
+    @Test func heatActsOnlyOnARealCharge() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         let held = c.step(snap(78, temp: 36, amps: 0), settings: s, now: t0)
         #expect(held.adapterEnabled && held.mode != .heatPaused)
     }
 
-    @Test func withoutAPauseSwitchHeatNeverDrainsALowBattery() {
+    @Test func heatNeverDrainsALowBattery() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         #expect(c.step(snap(20, temp: 36, amps: 3000), settings: s, now: t0).adapterEnabled)
@@ -203,7 +202,7 @@ struct HeatTests {
                         chargerHeldOff: true).adapterEnabled)
     }
 
-    @Test func withoutAPauseSwitchSleepBringsTheChargerBack() {
+    @Test func sleepBringsTheChargerBack() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         #expect(!c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0).adapterEnabled)
@@ -213,7 +212,7 @@ struct HeatTests {
     }
 
     /// Heat wins over macOS charging past its limit on purpose: macOS only does that above the limit.
-    @Test func withoutAPauseSwitchHeatWinsOverMacOSChargingToFull() {
+    @Test func heatWinsOverMacOSChargingToFull() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         let out = c.step(snap(85, temp: 40, amps: 3000), settings: s, now: t0, macOSChargingToFull: true)
@@ -222,7 +221,7 @@ struct HeatTests {
 
     /// A battery that stays warm (37 °C against 35 °C) under a steady load, for 10 hours. Running from the
     /// battery doesn't cool it, so the pause must not chain window after window down to the floor.
-    @Test func withoutAPauseSwitchAWarmBatteryIsntRunDown() {
+    @Test func aWarmBatteryIsntRunDown() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         var pct = 60.0, chargerOn = true, switches = 0, lowest = 60.0
@@ -244,7 +243,7 @@ struct HeatTests {
 
     /// A pause saved before a quit (or left from Top up) that has ended doesn't switch the charger off
     /// when nothing is charging.
-    @Test func withoutAPauseSwitchAnOldPauseDoesntSwitchTheChargerOff() {
+    @Test func anOldPauseDoesntSwitchTheChargerOff() {
         var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         let c = Harness(); c.heat = HeatProtection(); c.heat.phase = .paused(until: t0 - 3600)
@@ -256,7 +255,7 @@ struct HeatTests {
 
     /// A pause holds for its window although the battery may cool, or its temperature not read, meanwhile:
     /// the reason then says the battery was too warm, not that it is.
-    @Test func withoutAPauseSwitchTheReasonStaysTrueWhileAPauseHolds() {
+    @Test func theReasonStaysTrueWhileAPauseHolds() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         _ = c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0)
@@ -273,7 +272,7 @@ struct HeatTests {
         #expect(unread.reason == "Battery was above 35 °C: running from the battery for 5 minutes")
     }
 
-    @Test func withoutAPauseSwitchAMissingReadingDoesntEndAPause() {
+    @Test func aMissingReadingDoesntEndAPause() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         #expect(!c.step(snap(60, temp: 36, amps: 3000), settings: s, now: t0).adapterEnabled)
@@ -282,7 +281,7 @@ struct HeatTests {
     }
 
     /// After the floor ends a pause, a new one waits for 25%, so the charger doesn't flip at 21%.
-    @Test func withoutAPauseSwitchAfterTheFloorANewPauseWaitsFor25() {
+    @Test func afterTheFloorANewPauseWaitsFor25() {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         #expect(c.step(snap(24, temp: 37, amps: 3000), settings: s, now: t0).adapterEnabled)
@@ -292,7 +291,7 @@ struct HeatTests {
     /// The app passes heat protection as off while it can't act: no reply from the helper for a moment, or
     /// the first reading after a relaunch, before the helper's first reply. The charging window after a
     /// pause still holds when it can act again, so a moment like that doesn't start the next pause early.
-    @Test func withoutAPauseSwitchAChargingWindowOutlastsAMomentWhenHeatProtectionCantAct() {
+    @Test func aChargingWindowOutlastsAMomentWhenHeatProtectionCantAct() {
         let c = Harness(); var on = ChargeSettings()
         on.chargeLimit = 80; on.heatProtectionEnabled = true; on.maxTemperatureC = 35
         var off = on; off.heatProtectionEnabled = false
@@ -308,7 +307,7 @@ struct HeatTests {
 
     /// Heat protection switched off, or unable to act for a moment, mid-pause: the charger comes back at
     /// once, and a charging window follows, as it follows any pause.
-    @Test func withoutAPauseSwitchAPauseCutShortIsFollowedByAChargingWindow() {
+    @Test func aPauseCutShortIsFollowedByAChargingWindow() {
         let c = Harness(); var on = ChargeSettings()
         on.chargeLimit = 80; on.heatProtectionEnabled = true; on.maxTemperatureC = 35
         var off = on; off.heatProtectionEnabled = false
@@ -322,7 +321,7 @@ struct HeatTests {
 
     /// A discharge started by hand during a heat pause runs to its target. The charging window that follows
     /// a pause comes after it, before any new pause, however long the discharge took.
-    @Test func withoutAPauseSwitchADischargeStartedMidPauseIsFollowedByAChargingWindow() throws {
+    @Test func aDischargeStartedMidPauseIsFollowedByAChargingWindow() throws {
         let c = Harness(); var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         #expect(!c.step(snap(60, temp: 37, amps: 3000), settings: s, now: t0).adapterEnabled)
@@ -339,7 +338,7 @@ struct HeatTests {
     /// from this Mac's 100 Wh battery), 0.5% a minute into it while the charger is on. The battery gauge
     /// refreshes the charge once a minute (SAFETY §1), and Plateau reads it every 5 s (the default) or every
     /// 20 s (the slowest setting), at any offset from the gauge's refresh. No reading is 20% or below.
-    @Test func withoutAPauseSwitchAHeavyLoadNeverTakesTheBatteryTo20() {
+    @Test func aHeavyLoadNeverTakesTheBatteryTo20() {
         var s = ChargeSettings()
         s.chargeLimit = 80; s.heatProtectionEnabled = true; s.maxTemperatureC = 35
         var lowest: [String: Int] = [:]

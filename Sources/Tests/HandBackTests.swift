@@ -1,16 +1,14 @@
 import Foundation
 import Testing
 
-/// Review round 1: hand-backs that must reach a helper that may still be listening, and the one reset
-/// sent to a helper of another version.
-@Suite("Round 1: hand-backs during a link error, and a reset across versions")
+/// A helper that may still be listening gets the charger back, and one of another version gets a single reset.
+@Suite("Handing the charger back")
 @MainActor
-struct ReviewRound1HelperTests {
+struct HandBackTests {
     /// A discharge is confirmed, then replies start timing out: the link is in error, not gone.
     func dischargingWithLateReplies() -> (FakeMac, AppModel) {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startDischarge(to: 60)
         #expect(mac.chargerOff)
         mac.replyDelay = 5
@@ -20,7 +18,6 @@ struct ReviewRound1HelperTests {
         return (mac, model)
     }
 
-    /// Engineer r1 minor 2.
     @Test func quittingDuringALinkErrorStillHandsBack() {
         let (mac, model) = dischargingWithLateReplies()
         model.shutdown()
@@ -37,14 +34,13 @@ struct ReviewRound1HelperTests {
     @Test func nothingIsSentWhenTheHelperIsntInstalled() {
         let mac = FakeMac()
         mac.installed = false
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         let before = mac.sent.count
         model.shutdown()
         #expect(mac.sent.count == before)
     }
 
-    /// Architect r1 minor 3: one reset per mismatch, then status polls (to notice a reinstall).
+    /// One reset per mismatch, then status polls (to notice a reinstall).
     @Test func aHelperOfAnotherVersionGetsOneReset() {
         var link = HelperLink()
         let t0 = Date(timeIntervalSince1970: 2_000_000_000)
@@ -57,11 +53,10 @@ struct ReviewRound1HelperTests {
         #expect(link.pollRequest(wanted: AppliedState(), now: t0 + 120).command == .reset)
     }
 
-    /// Architect r2 minor 2: the reset to a helper of another version goes as soon as the mismatch shows.
+    /// The reset to a helper of another version goes as soon as the mismatch shows.
     @Test func aMismatchedHelperIsResetAtOnce() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startDischarge(to: 60)
         #expect(mac.chargerOff, "held for the earlier app")
         mac.helperProtocol = HelperIPC.protocolVersion + 1   // reinstalled from another build

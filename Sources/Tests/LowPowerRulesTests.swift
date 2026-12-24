@@ -421,3 +421,30 @@ struct LowPowerRulesModelTests {
         #expect(model.lowRuleBatteryBefore == nil)
     }
 }
+
+/// A scheduled Low Power task is logged when the helper answers, not before.
+@Suite("Schedule: Low Power waits for the helper")
+@MainActor
+struct ScheduleLowPowerOutcomeTests {
+    @Test func itSaysSentThenDone() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        let model = mac.launch(running: 10)
+        mac.replyDelay = 2
+        var final: String?
+        #expect(model.perform(.lowPowerMode(true)) { final = $0 } == AppModel.sentToHelperOutcome)
+        #expect(final == nil, "not settled before the helper answers")
+        mac.run(5, model: model)
+        #expect(final == "Done")
+        #expect(mac.pmsetCalls.count == 1)
+    }
+
+    @Test func aHelperThatDoesntAnswerIsLoggedAsFailed() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
+        let model = mac.launch(running: 10)
+        mac.replyDelay = 30                                  // past the client's timeout
+        var final: String?
+        _ = model.perform(.lowPowerMode(true)) { final = $0 }
+        mac.run(15, model: model)
+        #expect(final == "Failed: Low Power Mode wasn't changed: the helper didn't answer")
+    }
+}

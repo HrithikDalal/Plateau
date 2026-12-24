@@ -146,7 +146,7 @@ struct TimedCaptureTests {
         #expect(Self.goneSoon(Self.pattern(Self.uniqueSeconds.capture)), "the program was stopped, not left running")
     }
 
-    /// Engineer r1 minor 5: `run` must stop the program too, not just stop waiting for it.
+    /// `run` must stop the program too, not just stop waiting for it.
     @Test func runStopsAStuckProgram() {
         #expect(throws: TimedProcess.Failure.timedOut("/bin/sleep", 0.3)) {
             try TimedProcess.run("/bin/sleep", [Self.uniqueSeconds.run], timeout: 0.3)
@@ -161,7 +161,7 @@ struct TimedCaptureTests {
     }
 
     /// Sleep lengths no other test run uses: pgrep looks system-wide, and another copy of this suite
-    /// running at the same time (a reviewer's, say) would otherwise be mistaken for a leftover.
+    /// running at the same time would otherwise be mistaken for a leftover.
     static let uniqueSeconds: (capture: String, run: String) = {
         let tag = String(format: "%06d", Int(getpid()) % 1_000_000)
         return ("31.\(tag)1", "27.\(tag)2")
@@ -211,7 +211,7 @@ struct PowerSampleServiceTests {
         _ = s.process(HelperRequest(command: .powerSample), now: t0 + 10)
         #expect(runs.n == 2)
         // A failed run: no sample (an old one doesn't pass for new), the reply says why, and the next run
-        // waits 60 s, not 10 (engineer r1 minor 3).
+        // waits 60 s, not 10.
         runs.output = .failure(TimedProcess.Failure.timedOut(PowerMetrics.path, PowerMetrics.timeout))
         #expect(s.process(HelperRequest(command: .powerSample), now: t0 + 20).powerSample == nil)
         let failed = s.process(HelperRequest(command: .powerSample), now: t0 + 25)
@@ -263,15 +263,9 @@ struct PowerMetricsPolicyTests {
 @Suite("Power sample: the app asks only when allowed")
 @MainActor
 struct PowerSampleModelTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
     @Test func nothingIsAskedWithThePolicyOff() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = start(mac)
+        let model = mac.launch()
         model.powerBreakdown.wanted = true
         mac.run(60, model: model)
         #expect(!model.canSamplePower && !model.requestPowerSample())
@@ -282,7 +276,7 @@ struct PowerSampleModelTests {
     @Test func whileWantedItIsAskedEveryTenSecondsAndShown() {
         let mac = FakeMac(policy: WritePolicy(powerMetrics: true))
         mac.powerMetricsOutput = .success(PowerMetricsParseTests.modern)
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.canSamplePower)
         mac.run(30, model: model)
         #expect(!mac.sent.contains(.powerSample), "nothing until something wants it")
@@ -299,7 +293,7 @@ struct PowerSampleModelTests {
 
     @Test func aFailedSampleLeavesTheConnectionAlone() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMetrics: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         #expect(model.requestPowerSample())
         #expect(model.helper == .connected, "a sample is no judge of the link")
@@ -308,7 +302,7 @@ struct PowerSampleModelTests {
 
     @Test func neverInTheSimulator() {
         let mac = FakeMac(policy: WritePolicy(powerMetrics: true))
-        let model = start(mac)
+        let model = mac.launch()
         model.simulation = true
         #expect(!model.canSamplePower && !model.requestPowerSample())
     }

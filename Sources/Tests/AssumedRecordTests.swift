@@ -1,14 +1,12 @@
 import Foundation
 import Testing
 
-/// Engineer E14: an unreadable record is read as "the charger may be changed". On a Mac whose charger key
-/// exists but can't be read, that guess used to stay on record forever, so `--reset` exited 1 and
-/// uninstalling stopped, with nothing anyone could restore. Now an explicit
-/// `--reset` clears an entry that is only a guess, with no usable key on a fresh probe; the service keeps
-/// it listed and retries (the key may read again, and the guess may be true); a real entry always stays.
+/// An unreadable record is taken to mean "the charger may be changed". When its key can't be read either,
+/// an explicit `--reset` clears that guess instead of failing forever; the service keeps it listed and
+/// retries, since the key may read again and the guess may be true. A real entry always stays.
 @Suite("Rollback record: a guess from an unreadable record doesn't stay forever")
 struct AssumedRecordTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-e14-\(UUID().uuidString)").path
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-assumed-\(UUID().uuidString)").path
     var path: String { dir + "/helper-state.json" }
     func store(root: Bool = false) -> HelperStateStore { HelperStateStore(path: path, requireRootOwner: root) }
 

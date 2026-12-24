@@ -57,6 +57,14 @@ struct NotificationPlannerTests {
         #expect(kinds(st(.holding, 80, helper: .lostContact), st(.holding, 80, helper: .protocolMismatch), settings: d) == [.helperProblem])
     }
 
+    /// Everywhere the same instruction, naming the button that does it.
+    @Test func aHelperFromAnotherVersionSaysWhatToClick() {
+        var p = NotificationPlanner()
+        let what = "The helper is from another version of Plateau. Click Update helper… in Hardware & Safety."
+        let posted = p.plan(previous: st(.holding, 80), current: st(.holding, 80, helper: .protocolMismatch), settings: NotificationSettings(), isSimulation: false, now: n0)
+        #expect(posted.first?.body == what && HelperConnection.incompatible(6).label == what)
+    }
+
     @Test func eachKindIsRateLimitedOnItsOwn() {
         var p = NotificationPlanner()
         let s = NotificationSettings()
@@ -195,8 +203,8 @@ struct ForegroundNotificationTests {
 @Suite("Notifications: the helper's first answer")
 @MainActor
 struct HelperBaselineNotificationTests {
-    /// E12: the first status reply arrives after the first reading. A helper of another version was
-    /// "news" against the starting "not installed", so it was posted at every launch.
+    /// The first status reply arrives after the first reading. A helper of another version isn't "news"
+    /// against the starting "not installed", or it would be posted at every launch.
     @Test func aMismatchedHelperIsNotNewsAtLaunch() {
         let mac = FakeMac()
         let port = FakeNotificationPort()
@@ -222,11 +230,10 @@ struct HelperBaselineNotificationTests {
 @Suite("Notification switches for events that can't happen")
 @MainActor
 struct NotificationAvailabilityTests {
-    /// UX #10: a switch for an event that can't happen here says so (its setting is kept).
+    /// A switch for an event that can't happen here says so (its setting is kept).
     @Test func eventsThatCantHappenHereSaySo() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.notificationUnavailable(.dischargeDone)?.hasPrefix("Can't happen on this Mac") == true)
         #expect(model.notificationUnavailable(.calibrationDone) != nil)
         #expect(model.notificationUnavailable(.limitReached) == nil)
@@ -237,8 +244,7 @@ struct NotificationAvailabilityTests {
 
     @Test func whereDischargeWorksItsNotificationCanHappen() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.notificationUnavailable(.dischargeDone) == nil)
     }
 }

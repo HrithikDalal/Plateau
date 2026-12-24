@@ -2,7 +2,7 @@ import Foundation
 
 /// Hardware & Safety's list, grouped by what a feature's state means here, so each meaning (and a
 /// reason every row in a group shares) is said once, above the group, not on every row. Key names and
-/// commands aren't here: the page keeps them under Technical details (UX audit #5).
+/// commands aren't here: the page keeps them under Technical details.
 struct FeatureGroup: Equatable, Identifiable {
     struct Row: Equatable, Identifiable {
         var id: String { name }
@@ -31,9 +31,9 @@ struct FeatureGroup: Equatable, Identifiable {
 
 enum FeatureGrouping {
     /// The order groups appear in: what works first, then what switches on once set up, then what this
-    /// Mac can't do, then what isn't built.
+    /// Mac can't do.
     private enum Kind: Int, CaseIterable {
-        case simulated, works, waiting, notPossible, notImplemented
+        case simulated, works, waiting, notPossible
     }
 
     private static func kind(_ f: FeatureStatus, simulated: Bool) -> Kind {
@@ -41,7 +41,6 @@ enum FeatureGrouping {
         case .works, .approximate, .byMacOS: return simulated ? .simulated : .works
         case .writeDisabled, .needsHelper: return .waiting
         case .unsupported: return .notPossible
-        case .notImplemented: return .notImplemented
         }
     }
 
@@ -65,9 +64,6 @@ enum FeatureGrouping {
         case .notPossible:
             return ("Not possible here", .unsupported, FeatureState.unsupported.displayTitle,
                     "This Mac doesn't have what these need. Each row says what's missing.")
-        case .notImplemented:
-            return ("Not implemented", .notImplemented, FeatureState.notImplemented.displayTitle,
-                    "Plateau doesn't do this.")
         }
     }
 
@@ -113,7 +109,7 @@ enum FeatureGrouping {
 
 /// What a feature that a setup check switches on is waiting for, from the helper's setup status.
 /// The feature matrix (AppCore) knows only the helper and its policy; this says which check, and how it went, so a
-/// badge, a tile and a refusal can say what will switch the feature on (UX audit #1, #6).
+/// badge, a tile and a refusal can say what will switch the feature on.
 enum FeatureWait: Equatable {
     /// Plateau's helper isn't installed or isn't answering.
     case helper
@@ -131,7 +127,7 @@ enum FeatureWait: Equatable {
     /// nil for a feature that works, or that no check can switch on.
     static func of(_ f: FeatureStatus, setup: SetupStatus?, policy: WritePolicy, macOSLimitOff: Bool,
                    stamp: String) -> FeatureWait? {
-        guard let check = f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
+        guard let check = f.waitsFor ?? f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
         // The limit's features wait for System Settings first: until Charge Limit is on, macOS holds no
         // limit, and the check has nothing to change. Not once the check has passed: Plateau then sets one.
         if check == .macOSChargeLimit, macOSLimitOff, !policy.macOSChargeLimit { return .chargeLimitOff }
@@ -220,7 +216,7 @@ extension AppModel {
     var limitControlEditable: Bool { canSetMacOSLimit || !realCapabilities }
 
     /// macOS's Charge Limit is off and Plateau can't set one: nothing stops the charge at a limit on this
-    /// Mac until it's turned on in System Settings (UX audit #2).
+    /// Mac until it's turned on in System Settings.
     var nothingHoldsALimit: Bool { realCapabilities && macOSLimitOff && !canSetMacOSLimit }
 
     /// The helper as the screens count it. The renderer's preview has none, unless it pretends one: a
@@ -232,7 +228,7 @@ extension AppModel {
 
     /// The Monitoring only banner's words while the helper runs and neither the limit nor the charger
     /// switch is on: which of the two checks wait, which didn't pass, and the person's step if macOS's
-    /// Charge Limit is off (UX audit #4). Energy Mode may well be on: this speaks of charging only.
+    /// Charge Limit is off. Energy Mode may well be on: this speaks of charging only.
     var chargingWaitWords: String {
         var waiting: [String] = [], failed: [String] = [], off: [String] = []
         var limitOff = false
@@ -273,7 +269,7 @@ extension AppModel {
         return list.map { f in
             // The preview's pretend helper: what needs a helper then waits for its check.
             let state: FeatureState = f.state == .needsHelper && f.id.setupCheck != nil && helperShownConnected ? .writeDisabled : f.state
-            let shown = FeatureStatus(id: f.id, state: state, detail: f.detail, technical: f.technical, label: f.label, hidden: f.hidden)
+            let shown = FeatureStatus(id: f.id, state: state, detail: f.detail, technical: f.technical, label: f.label, waitsFor: f.waitsFor, hidden: f.hidden)
             if f.id == .chargeLimit, f.state == .byMacOS,
                case .failed? = FeatureWait.of(FeatureStatus(id: .chargeLimit, state: .writeDisabled, detail: ""), setup: setup,
                                               policy: policy, macOSLimitOff: false, stamp: Self.machineStamp) {
@@ -311,7 +307,7 @@ extension AppModel {
     static let turnOnChargeLimit = "macOS's Charge Limit is off, so nothing stops the charge at a limit. Turn it on in System Settings → Battery, at 90% or lower, so Plateau's helper can check it and then change it from here."
 }
 
-/// Where a click on a feature's badge or greyed tile lands on Hardware & Safety (UX audit #4): the Helper
+/// Where a click on a feature's badge or greyed tile lands on Hardware & Safety: the Helper
 /// section when the helper is what's missing, the check's setup row when that check is, else the
 /// feature's own row.
 enum HardwareTarget: Equatable {

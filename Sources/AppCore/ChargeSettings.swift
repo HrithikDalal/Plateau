@@ -24,14 +24,17 @@ public struct ControlOutput: Codable, Equatable, Sendable {
     public var preventSleep: Bool
     public var mode: ControlMode
     public var reason: String
+    /// A pause: where macOS's Charge Limit is to be held for now, so charging stops there. Nil: no pause.
+    public var limitHold: Int?
 
     public init(allowCharging: Bool, adapterEnabled: Bool,
-                preventSleep: Bool = false, mode: ControlMode, reason: String) {
+                preventSleep: Bool = false, mode: ControlMode, reason: String, limitHold: Int? = nil) {
         self.allowCharging = allowCharging
         self.adapterEnabled = adapterEnabled
         self.preventSleep = preventSleep
         self.mode = mode
         self.reason = reason
+        self.limitHold = limitHold
     }
 
     /// The Mac's own default behaviour.

@@ -4,7 +4,7 @@ import Testing
 /// The rollback record's exact bytes on disk (`helper-state.json`), as `HelperStateStore.save` writes
 /// them. The installed helper, `--reset` from an older copy and the uninstall script all read this file:
 /// a renamed field or mechanism name would leave a change on record that nothing recognises. Frozen
-/// before the mechanism names became an enum (architect 13); change only with a migration.
+/// before the mechanism names became an enum; change only with a migration.
 ///
 /// Foundation's JSONEncoder on this macOS writes an object's keys in no fixed order (two runs of the same
 /// code wrote `{"dirty":[],"schema":1}` and `{"schema":1,"dirty":[]}`), and a set has no order of its
@@ -45,13 +45,20 @@ struct RollbackRecordGoldenTests {
             let actual = try bytes(state)
             #expect(actual == golden)
         }
+        // Only while a write isn't confirmed.
+        var unconfirmed = HelperState(dirty: ["macoslimit"], macOSLimitOriginal: MCLValues(featureState: 1, limit: 80),
+                                      macOSLimitWritten: MCLValues(featureState: 1, limit: 90))
+        unconfirmed.macOSLimitReplaced = MCLValues(featureState: 1, limit: 61)
+        let golden = #"{"dirty":["macoslimit"],"macOSLimitOriginal":{"featureState":1,"limit":80},"macOSLimitReplaced":{"featureState":1,"limit":61},"macOSLimitWritten":{"featureState":1,"limit":90},"schema":1}"#
+        #expect(try bytes(unconfirmed) == golden)
+        #expect(try JSONDecoder().decode(HelperState.self, from: Data(golden.utf8)) == unconfirmed)
     }
 
     @Test func twoMechanismsAreBothListed() throws {
         #expect(try bytes(HelperState(dirty: ["macoslimit", "adapter"])) == #"{"dirty":["adapter","macoslimit"],"schema":1}"#)
     }
 
-    /// Architect 13: the names are an enum in the code, spelled exactly as before on disk.
+    /// The names are an enum in the code, spelled exactly as before on disk.
     @Test func mechanismNamesAreSpelledAsOnDisk() throws {
         #expect(Mechanism.allCases.map(\.rawValue) == ["adapter", "macoslimit"])
         #expect(Mechanism.allCases.map(\.description) == ["adapter", "macoslimit"], "log lines unchanged")

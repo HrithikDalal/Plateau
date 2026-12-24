@@ -1,13 +1,6 @@
 import Foundation
 import Testing
 
-/// An in-memory stand-in for UserDefaults: nothing is written to disk.
-final class MemoryStateStore: StateStore {
-    var values: [String: Any] = [:]
-    func data(forKey key: String) -> Data? { values[key] as? Data }
-    func set(_ value: Any?, forKey key: String) { values[key] = value }
-}
-
 private func tempHistoryDir() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("plateau-app-\(UUID().uuidString)", isDirectory: true)
 }
@@ -21,7 +14,7 @@ private func launch(_ mac: FakeMac, prefs: FakeMacOSLimit? = nil, storage: AppMo
     return model
 }
 
-/// B1: nothing started in the simulator reaches the real Mac.
+/// Nothing started in the simulator reaches the real Mac.
 @Suite("Simulator and real Mac stay apart")
 @MainActor
 struct SimulatorSeparationTests {
@@ -50,15 +43,23 @@ struct SimulatorSeparationTests {
         #expect(!model.controller.topUpActive && model.controller.calibration == nil)
     }
 
-    /// The reverse direction: a real lift isn't lost by visiting the simulator; it's put back.
-    @Test func aRealLiftSurvivesAVisitToTheSimulatorAndIsPutBack() {
+    /// The reverse direction: a real lift ends on entering the simulator, where nothing would put it back.
+    /// With no helper to do it, it stays on record until the simulator is left.
+    @Test func aRealLiftIsPutBackOnEnteringTheSimulatorOrAfterIt() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)
         let model = launch(mac, prefs: prefs)
         model.toggleTopUp()
         #expect(prefs.values.limit == 100)
         model.simulation = true
-        #expect(model.controller.macOSLimitLiftedFrom == 80, "the record describes macOS, so it stays")
+        #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
+        model.simulation = false
+        mac.run(10, model: model)
+        model.toggleTopUp()
+        mac.helperDown = true
+        model.simulation = true
+        #expect(prefs.values.limit == 100 && model.controller.macOSLimitLiftedFrom == 80, "still on record")
+        mac.helperDown = false
         model.simulation = false
         mac.run(70, model: model)
         #expect(prefs.values.limit == 80 && model.controller.macOSLimitLiftedFrom == nil)
@@ -107,19 +108,32 @@ struct SimulatorSeparationTests {
         #expect(mac.energyModeCalls.isEmpty, "\(mac.energyModeCalls)")
         #expect(!model.sim.lowPowerMode, "nor applied to the pretend battery after leaving it")
     }
+
+    /// Quitting while simulating sends the helper nothing from the simulator: only a reset.
+    @Test func quittingWhileSimulatingKeepsNothing() {
+        let mac = FakeMac(policy: WritePolicy(adapterControl: true))
+        mac.level.percent = 40
+        var requests: [HelperRequest] = []
+        var hooks = mac.hooks
+        let send = hooks.sendToHelper
+        hooks.sendToHelper = { r, done in requests.append(r); send(r, done) }
+        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
+        model.start()
+        mac.run(10, model: model)
+        model.sim = SimulatedBattery(charge: 90, pluggedIn: true)
+        model.simulation = true
+        mac.run(10, model: model)
+        #expect(!model.requested.allowCharging, "the simulator holds its limit")
+        requests.removeAll()
+        model.shutdown()
+        #expect(requests.last?.command == .reset, "nothing from the simulator is kept")
+        #expect(!requests.contains { $0.state?.adapterEnabled == false })
+    }
 }
 
-/// B3: "no limit" and 100% are treated alike when deciding whether the lift is still in place.
-@Suite("macOS's limit: 100% and no limit")
+@Suite("Top up: macOS reports 100% as no limit")
 @MainActor
-struct ChargesToFullTests {
-    @Test func theReadingsAgree() {
-        #expect(SystemChargeLimit(.none).chargesToFull == true)
-        #expect(SystemChargeLimit(.limits([.init(soc: 100, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == true)
-        #expect(SystemChargeLimit(.limits([.init(soc: 80, reason: "manualChargeLimit", terminated: false, drain: true)])).chargesToFull == false)
-        #expect(SystemChargeLimit(.unknown("timeout")).chargesToFull == nil)
-    }
-
+struct LiftReportedAsNoLimitTests {
     /// If macOS reports "no limit" after Plateau writes 100%, Top up must still put the limit back.
     @Test func aLiftThatMacOSReportsAsNoLimitIsStillPutBack() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -134,7 +148,7 @@ struct ChargesToFullTests {
     }
 }
 
-/// B5: what has to survive a relaunch, through a real save and load.
+/// What has to survive a relaunch, through a real save and load.
 @Suite("Relaunch: saved and loaded")
 @MainActor
 struct RelaunchTests {
@@ -224,7 +238,7 @@ struct RelaunchTests {
         withExtendedLifetime(first) {}
     }
 
-    /// B4, app side: one field that doesn't decode doesn't lose the lifted-limit record.
+    /// One field that doesn't decode doesn't lose the lifted-limit record.
     @Test func aDamagedControllerFieldKeepsTheLiftRecord() throws {
         let json = #"{"controller":{"macOSLimitLiftedFrom":85,"heat":"not an object","futureField":[1,2,3]},"simulation":false}"#
         (storage.defaults as! MemoryStateStore).values["plateau.state"] = Data(json.utf8)

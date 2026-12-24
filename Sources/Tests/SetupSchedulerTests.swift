@@ -82,7 +82,7 @@ struct SetupSchedulerTests {
         }
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(88, ma: 300), macOSLimit: limit(nil))
                 == "Waiting: Plateau can't check this yet on a Mac with no limit set")
-        // Once the form is approved (plan Task 15), the same moment qualifies.
+        // Once the form is approved, the same moment qualifies.
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(88, ma: 300), macOSLimit: limit(nil), noLimitApproved: true) == nil)
         #expect(SetupScheduler.waiting(for: .macOSChargeLimit, battery: battery(84, ma: 300), macOSLimit: limit(nil), noLimitApproved: true)
                 == "Waiting: the battery needs to be at 85% or more and charging")
@@ -166,7 +166,7 @@ struct SetupSchedulerTests {
         if starts.count == 2 { #expect(starts[1].timeIntervalSince(starts[0]) < 3600 + 2 * 60, "about an hour apart, not two") }
     }
 
-    /// Review Focus 5: after a macOS update every pass is stale, and Plateau's own held limit doesn't
+    /// After a macOS update every pass is stale, and Plateau's own held limit doesn't
     /// stop the re-checks.
     @Test func macOSUpdateRechecksWithPlateausLimitHeld() {
         var sched = SetupScheduler()

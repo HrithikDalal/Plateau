@@ -141,7 +141,7 @@ struct SetupCheckRunnerTests {
         #expect(r.setup?.state(.adapterControl)?.record?.result == .passed)
     }
 
-    /// Final review I6: a feature whose check fails is off, whatever passed before (an older pass, a
+    /// A feature whose check fails is off, whatever passed before (an older pass, a
     /// hand-written policy, a re-check after a macOS or check update): its row says "Didn't pass".
     @Test func aFailureSwitchesTheFeatureOff() throws {
         let rig = SetupRig(consent: [.adapterControl])
@@ -289,7 +289,7 @@ struct SetupCheckRunnerTests {
         #expect(svc.controller?.current.adapterEnabled == true, "the charger was switched back on first")
     }
 
-    /// Call 2: switching off doesn't withdraw consent; "Check and switch on" runs the check again.
+    /// Switching off doesn't withdraw consent; "Check and switch on" runs the check again.
     @Test func runAfterSwitchOffIsAllowed() {
         let rig = SetupRig(consent: [.adapterControl])
         rig.passing(.adapterControl)
@@ -302,7 +302,7 @@ struct SetupCheckRunnerTests {
         #expect(rig.policyOnDisk?.adapterControl == true)
     }
 
-    /// Review Focus 3: an unplugged charger is a condition not met, never a failure.
+    /// An unplugged charger is a condition not met, never a failure.
     @Test func unpluggedIsRefusedNotFailed() {
         let rig = SetupRig(consent: [.adapterControl])
         rig.checks[.adapterControl] = { _, _ in .refused("plug in the charger first") }
@@ -341,7 +341,7 @@ struct SetupCheckRunnerTests {
         #expect(r.applied?.adapterEnabled == false, "the record says the charger may still be off")
     }
 
-    /// Final review I4: with no request after the check, the watchdog still sees what it left on record,
+    /// With no request after the check, the watchdog still sees what it left on record,
     /// so a lost app's fallback (and the floor) act on the charger the check couldn't put back.
     @Test func theWatchdogSeesWhatACheckLeftOnRecord() {
         let rig = SetupRig(consent: [.adapterControl])
@@ -374,7 +374,6 @@ struct SetupCheckRunnerTests {
 
 @Suite("Setup checks stop safely")
 struct SetupCheckSafetyTests {
-    /// Review Focus 1.
     @Test func sleepStopsTheCheckFirst() throws {
         let rig = SetupRig(consent: [.adapterControl])
         rig.midwayChargerCheck()
@@ -389,7 +388,7 @@ struct SetupCheckSafetyTests {
         #expect(rig.runner.running == nil)
     }
 
-    /// Final review I3: a check that switches the charger off must not start once sleep is under way
+    /// A check that switches the charger off must not start once sleep is under way
     /// (its thread would freeze with the charger off), nor without sleep notifications, as `apply` refuses.
     @Test func noCheckStartsWhileTheMacGoesToSleep() throws {
         let rig = SetupRig(consent: [.adapterControl])
@@ -405,7 +404,6 @@ struct SetupCheckSafetyTests {
         #expect(!r2.ok && rig.runner.running == nil)
     }
 
-    /// Review Focus 2.
     @Test func lostAppStopsTheCheck() throws {
         let rig = SetupRig(consent: [.adapterControl])
         rig.midwayChargerCheck()
@@ -419,7 +417,7 @@ struct SetupCheckSafetyTests {
         #expect(record?.result == .stopped && record?.detail == "Plateau stopped answering")
     }
 
-    /// Review Focus 2, from the app's side: the stop Plateau sends as it quits is recorded as cut short, so
+    /// The stop Plateau sends as it quits is recorded as cut short, so
     /// the check runs again later; the person's Stop stays theirs.
     @Test func aStopSentAsPlateauQuitsIsntThePersons() {
         for quitting in [true, false] {
@@ -448,7 +446,23 @@ struct SetupCheckSafetyTests {
         #expect(rig.store.record(.adapterControl)?.detail == "not stopped")
     }
 
-    /// Kiln review (minor 1): with no check running, setup requests (a script polling checkStatus) must
+    /// A limit check has its own limit in the preferences for a while: the app never takes that for one
+    /// somebody chose.
+    @Test func thePreferencesArentReportedWhileACheckRuns() {
+        let rig = SetupRig(consent: [.macOSChargeLimit])
+        rig.passing(.macOSChargeLimit)
+        rig.deferStart = true
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let svc = rig.service(prefs: prefs)
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs?.limit == 80)
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
+        prefs.values = MCLValues(featureState: 1, limit: 90)
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs == nil)
+        rig.pending.removeFirst()()
+        #expect(svc.process(HelperRequest(command: .status), now: setupT0).macOSLimitPrefs?.limit == 90)
+    }
+
+    /// With no check running, setup requests (a script polling checkStatus) must
     /// not keep a dead app's charger-off alive; only `apply` counts then, as SAFETY §3 says.
     @Test func setupPollsWithNoCheckRunningDontKeepADischargeAlive() throws {
         let rig = SetupRig(consent: [.adapterControl])
@@ -462,7 +476,7 @@ struct SetupCheckSafetyTests {
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
     }
 
-    /// Kiln review (minor 2): a check that fails switches its feature off on the check's thread; the
+    /// A check that fails switches its feature off on the check's thread; the
     /// very next request must already act under that, not under the policy from before.
     @Test func aFailedCheckSwitchesTheFeatureOffBeforeTheNextRequestActs() throws {
         let rig = SetupRig(consent: [.adapterControl])
@@ -481,7 +495,7 @@ struct SetupCheckSafetyTests {
         #expect(rig.smc.keys["CHIE"]!.bytes == [0x00])
     }
 
-    /// Security audit L1, end to end: the check passes on its own thread (policy written, then the
+    /// The check passes on its own thread (policy written, then the
     /// record); the very next request must already find the feature on.
     @Test func theFirstRequestAfterAPassFindsTheFeatureOn() throws {
         let rig = SetupRig(consent: [.adapterControl])

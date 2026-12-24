@@ -9,12 +9,12 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     /// Disable the adapter (run from battery while plugged in) via CHIE.
     public var adapterControl = false
     /// Set macOS's own Charge Limit (root's `com.apple.smartcharging.topoffprotection` preferences,
-    /// 80–100% only). Not an SMC write, but a system-setting change through undocumented preferences,
+    /// 50–100% only). Not an SMC write, but a system-setting change through undocumented preferences,
     /// so it is off until checked on this Mac with `--verify-macos-limit`.
     public var macOSChargeLimit = false
     /// Run `/usr/bin/powermetrics` (fixed arguments, at most once every 10 s) for power by component.
     /// Read-only, but a new root process and an output format not yet checked on this Mac, so it is off
-    /// until that check (docs/HANDOFF-NEXT.md, helper-next). Absent in older files: off.
+    /// until its setup check passes. Absent in older files: off.
     public var powerMetrics = false
     /// `pmset -b|-c powermode 0|1|2` (Energy Mode for one power source: Automatic, Low Power, High
     /// Power). A system setting change through an option this Mac's `pmset` manual page doesn't list,
@@ -28,9 +28,8 @@ public struct WritePolicy: Codable, Equatable, Sendable {
     public var verifiedOn: [String: String] = [:]
     /// For each mechanism a setup check switched on, the version of that check that passed
     /// (`SetupFeature.checkVersion`). A mechanism with a setup check is loaded as disabled unless this is
-    /// the check's current version, so a pass from a check that has since changed doesn't count
-    /// (security audit L1). A missing entry means 1: every file from before this key was written by
-    /// version 1 of each check.
+    /// the check's current version, so a pass from a check that has since changed doesn't count. A missing
+    /// entry means 1: every file from before this key was written by version 1 of each check.
     public var checkVersions: [String: Int] = [:]
 
     public init(adapterControl: Bool = false,

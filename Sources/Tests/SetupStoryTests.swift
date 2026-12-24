@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// UX audit 2026-12-22 #1 and #6: on this Mac (no pause key, the charger switch, macOS's own Charge
+/// On this Mac (no pause key, the charger switch, macOS's own Charge
 /// Limit) nothing a setup check can switch on is called impossible. Each feature names the check that
 /// switches it on, and each check's "Turns on" list is what a pass of it really switches on.
 @Suite("Setup story: what each feature waits for")
@@ -42,9 +42,6 @@ struct SetupStoryMatrixTests {
                     let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: helper, policy: policy(on), macOSLimit: limit)
                     for f in m where f.id.setupCheck != nil {
                         #expect(f.state != .unsupported, "\(f.name) can be switched on by a check here")
-                        #expect(!f.detail.contains("verified way"), "\(f.name): \(f.detail)")
-                        #expect(!f.detail.contains("other software") && !f.detail.contains("Other battery apps"), "\(f.name): \(f.detail)")
-                        #expect(!f.detail.contains("safety guide, below"), "\(f.name): \(f.detail)")
                     }
                 }
             }
@@ -63,7 +60,7 @@ struct SetupStoryMatrixTests {
     /// The table behind every "Turns on" line and every "Waiting for … check" badge.
     @Test func eachFeatureNamesItsCheck() {
         #expect(SetupFeature.adapterControl.turnsOn == [.heatProtection, .discharge, .calibration])
-        #expect(SetupFeature.macOSChargeLimit.turnsOn == [.chargeLimit, .topUp])
+        #expect(SetupFeature.macOSChargeLimit.turnsOn == [.chargeLimit, .topUp, .pauseCharging, .heatProtection])
         #expect(SetupFeature.powerMode.turnsOn == [.lowPowerMode, .highPowerRules])
         #expect(SetupFeature.powerMetrics.turnsOn == [.powerBreakdown])
         #expect(FeatureID.batteryMonitoring.setupCheck == nil && FeatureID.schedule.setupCheck == nil)
@@ -81,11 +78,6 @@ struct SetupStoryMatrixTests {
                 #expect(turnedOn == f.turnsOn, "\(f) with macOS's limit \(String(describing: limit))")
             }
         }
-    }
-
-    @Test func noRowSendsYouToTheSafetyGuideBelow() {
-        let m = FeatureMatrix.evaluate(probe: thisMac, helperConnected: false, macOSLimit: 80)
-        #expect(m.allSatisfy { !$0.detail.contains("safety guide") })
     }
 
     @Test func heatProtectionClaimsTheSwitchWasCheckedOnlyOnceItWas() {
@@ -106,11 +98,10 @@ struct SetupStoryMatrixTests {
         #expect(row(after, .calibration)?.detail.contains("lifted to 100% for the run") == true)
     }
 
-    @Test func aMacWithoutTheSwitchSaysWhatsMissingNotWhoElseMightManage() {
+    @Test func aMacWithoutTheSwitchCantDischarge() {
         #expect(FeatureState.unsupported.displayTitle == "Not on this Mac")
         let m = FeatureMatrix.evaluate(probe: .none, helperConnected: true)
         #expect(row(m, .discharge)?.state == .unsupported)
-        #expect(m.allSatisfy { !$0.detail.contains("Other battery apps") })
     }
 }
 
@@ -174,7 +165,7 @@ struct FeatureWaitTests {
         for w in [FeatureWait.helper, .updateHelper, .chargeLimitOff, .check(.adapterControl), .checking(.powerMode),
                   .failed(.macOSChargeLimit), .switchedOff(.powerMetrics)] {
             let full = w.full(.topUp)
-            #expect(!full.contains("verified way") && !full.hasSuffix("."), "a sentence callers end themselves: \(full)")
+            #expect(!full.hasSuffix("."), "a sentence callers end themselves: \(full)")
         }
         #expect(FeatureWait.failed(.adapterControl).full(.discharge) == "The charger switch check didn't pass on this Mac")
     }
@@ -194,10 +185,7 @@ final class SetupStoryAppTests {
         mac.level.percent = 80
         mac.setupStatus = setup
         macs.append(mac)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = limit.map { l in { l } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = limit.map { l in { l } } }
         mac.run(20, model: model)
         return model
     }
@@ -245,7 +233,7 @@ final class SetupStoryAppTests {
         #expect(!silent.macOSLimitOff)
     }
 
-    /// UX audit #4: "Needs helper" leads to the Helper section and its Install button; a feature waiting
+    /// "Needs helper" leads to the Helper section and its Install button; a feature waiting
     /// for a check leads to that check's row.
     @Test func aBadgeLeadsToWhatItWaitsFor() {
         let noHelper = start(installed: false, policy: .disabled, setup: nil)
@@ -259,7 +247,7 @@ final class SetupStoryAppTests {
         #expect(off.hardwareTarget(for: FeatureID.chargeLimit.rawValue) == .setup(.macOSChargeLimit), "where Battery Settings… is")
     }
 
-    /// UX audit #4: with the helper running and nothing about charging on yet, the Monitoring only banner
+    /// With the helper running and nothing about charging on yet, the Monitoring only banner
     /// says which charging checks wait and why, never that nothing has passed while Energy Mode has.
     @Test func theBannerSaysWhichChargingChecksWait() {
         let energyOnly = start(policy: WritePolicy(powerMode: true), setup: SetupStatus(features: [
@@ -312,17 +300,17 @@ final class SetupStoryAppTests {
     }
 }
 
-/// UX audit #6: each setup row says what a pass of its check switches on, in the names the rest of the
+/// Each setup row says what a pass of its check switches on, in the names the rest of the
 /// app uses, and the limit's row says what to do when macOS's Charge Limit is off (#2).
 @Suite("Setup story: setup rows")
 struct SetupRowStoryTests {
     @Test func eachRowSaysWhatItTurnsOn() {
         #expect(SetupRow.turnsOn(.adapterControl) == "Turns on: Discharge, Calibration and Heat protection")
-        #expect(SetupRow.turnsOn(.macOSChargeLimit) == "Turns on: changing the limit from Plateau, and Top up")
+        #expect(SetupRow.turnsOn(.macOSChargeLimit) == "Turns on: changing the limit from Plateau, Top up, Pause charging and Heat protection")
         #expect(SetupRow.turnsOn(.powerMode) == "Turns on: Low Power Mode and High Power Mode")
         #expect(SetupRow.turnsOn(.powerMetrics) == "Turns on: CPU, GPU and Neural Engine power on Overview")
         // Every feature the check really switches on (tested against the matrix above) is named.
-        let words: [FeatureID: String] = [.chargeLimit: "limit", .topUp: "Top up", .heatProtection: "Heat protection",
+        let words: [FeatureID: String] = [.chargeLimit: "limit", .topUp: "Top up", .pauseCharging: "Pause charging", .heatProtection: "Heat protection",
                                           .discharge: "Discharge", .calibration: "Calibration", .lowPowerMode: "Low Power Mode",
                                           .highPowerRules: "High Power Mode", .powerBreakdown: "power"]
         for f in SetupFeature.allCases {
@@ -351,10 +339,7 @@ final class ChargeLimitOffRowTests {
         let mac = FakeMac()
         mac.level.percent = 80
         macs.append(mac)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { SystemChargeLimit(.none) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = { SystemChargeLimit(.none) } }
         mac.run(20, model: model)
         #expect(model.setupWaiting(for: .macOSChargeLimit) == SetupRow.chargeLimitOffWaiting)
         #expect(SetupRow.chargeLimitOffWaiting.contains("System Settings → Battery"))

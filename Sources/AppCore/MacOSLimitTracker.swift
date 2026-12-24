@@ -1,8 +1,8 @@
 import Foundation
 
-/// Architect 10: what Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit`
-/// readings, and what a limit Plateau sent is still waiting for. Pure decisions, moved out of AppModel
-/// unchanged: no I/O and no clock of its own. AppModel reads macOS, sends to the helper and saves.
+/// What Plateau knows about macOS's own Charge Limit from its `pmset -g battlimit` readings, and what a
+/// limit Plateau sent is still waiting for. Pure decisions: no I/O and no clock of its own. AppModel reads
+/// macOS, sends to the helper and saves.
 public struct MacOSLimitTracker: Equatable, Sendable {
     /// The last limit macOS reported, saved with Plateau's state, so a launch on battery while macOS is
     /// silent still knows the limit. Replaced by macOS's next report.
@@ -56,8 +56,9 @@ public struct MacOSLimitTracker: Equatable, Sendable {
     /// How long a sent limit is shown before `battlimit` must confirm it.
     public static let pendingWindow: TimeInterval = 30
     public static let awaitingGrace: TimeInterval = 90
-    /// The longest Plateau waits with neither happening.
-    public static let awaitingCap: TimeInterval = 900
+    /// The longest Plateau waits with neither happening: on a weak charger under load a percent can take
+    /// most of an hour.
+    public static let awaitingCap: TimeInterval = 3600
     public static let notReportedOnBattery = "macOS isn't reporting its Charge Limit on battery right now"
 
     /// macOS's own charge limit as last read (nil: not read yet).
@@ -69,8 +70,23 @@ public struct MacOSLimitTracker: Equatable, Sendable {
     public var lastReported: ReportedLimit?
     public var pending: Pending?
     public var awaiting: Awaiting?
+    /// When the clock was last seen here: for `followClock`.
+    private var lastSeen: Date?
+    /// Readings come at least once a minute. A longer step is the clock being changed, or the Mac asleep.
+    private static let longestStep: TimeInterval = 300
 
     public init() {}
+
+    /// The waiting times count time in which macOS could be read: a clock that was changed, or a night
+    /// asleep, moves them along instead of using them up (or stretching them by hours).
+    private mutating func followClock(_ now: Date) {
+        defer { lastSeen = now }
+        guard let step = lastSeen.map({ now.timeIntervalSince($0) }), step < 0 || step > Self.longestStep else { return }
+        pending?.sentAt += step
+        awaiting?.sentAt += step
+        if let at = awaiting?.triggeredAt { awaiting?.triggeredAt = at + step }
+        if step < 0 { lastGood = min(lastGood, now) }
+    }
 
     public static func shown(_ limit: Int?) -> String { limit.map { "\($0)%" } ?? "no limit" }
 
@@ -84,12 +100,14 @@ public struct MacOSLimitTracker: Equatable, Sendable {
     public mutating func sent(_ value: Int, at now: Date) {
         pending = Pending(value: value, sentAt: now)
         awaiting = nil
+        lastSeen = now
     }
 
     /// Keeps the last good reading through brief failures (a pmset timeout), so one bad read doesn't
     /// unlock the limit controls or change what the controller plans around.
     public mutating func absorb(_ reading: SystemChargeLimit, battery: Battery?, now: Date) -> Outcome {
         var out = Outcome()
+        followClock(now)
         if reading.reading == .none, let b = battery, !b.pluggedIn {
             absorbSilenceOnBattery(percent: b.percent, now: now)
             return out
@@ -105,10 +123,9 @@ public struct MacOSLimitTracker: Equatable, Sendable {
         // while charging means it's waiting for the next percent, not that it failed.
         if let p = pending, reading.effectiveLimit == p.value || now.timeIntervalSince(p.sentAt) > Self.pendingWindow {
             if reading.effectiveLimit != p.value {
-                // With no battery reading there's no telling whether it's mid-charge: wait, as for a charging
-                // battery, rather than call it not taken, so the put-back still counts the lift as Plateau's
-                // (code r7 MAJOR 1).
-                if battery.map({ $0.pluggedIn && $0.charging }) ?? true {
+                // With no battery reading there's no telling whether it's mid-charge, and a failed read says
+                // nothing about the limit: wait, as for a charging battery, rather than call it not taken.
+                if reading.isUnknown || battery.map({ $0.pluggedIn && $0.charging }) ?? true {
                     awaiting = Awaiting(value: p.value, fromPercent: battery?.percent ?? -1, sentAt: p.sentAt)
                 } else {
                     out.message = "macOS hasn't shown the \(p.value)% limit yet; it reports \(Self.shown(reading.effectiveLimit))."
@@ -116,17 +133,29 @@ public struct MacOSLimitTracker: Equatable, Sendable {
             }
             pending = nil
         }
+        if reading.isUnknown {
+            // The grace and the cap start again once macOS can be read.
+            awaiting?.sentAt = now
+            awaiting?.triggeredAt = nil
+        }
         if var a = awaiting, !reading.isUnknown {
             if reading.effectiveLimit == a.value {
                 awaiting = nil
                 return out
             }
-            if a.triggeredAt == nil, let b = battery, b.percent != a.fromPercent || !b.charging || !b.pluggedIn {
-                a.triggeredAt = now
+            if let b = battery {
+                if b.percent == a.fromPercent && b.charging && b.pluggedIn {
+                    a.triggeredAt = nil     // still the same charge: one odd "not charging" reading doesn't count
+                } else if a.triggeredAt == nil {
+                    a.triggeredAt = now
+                }
             }
             let overdue = a.triggeredAt.map { now.timeIntervalSince($0) > Self.awaitingGrace } ?? false
             if overdue || now.timeIntervalSince(a.sentAt) > Self.awaitingCap {
-                out.message = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). Set it in System Settings → Battery."
+                out.message = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). "
+                    + (a.value < SystemChargeLimit.systemSettingsMinimum
+                       ? "This Mac may not take limits under 80%: try 80% or more."
+                       : "Set it in System Settings → Battery.")
                 awaiting = nil
             } else {
                 awaiting = a

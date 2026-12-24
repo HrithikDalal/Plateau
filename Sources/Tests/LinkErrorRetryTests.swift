@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Engineer round 1, MAJOR: while the link is in error the app's policy reads as disabled, so its rules
+/// While the link is in error the app's policy reads as disabled, so its rules
 /// compute a state as if nothing were allowed. The retry must not carry that state: it repeats the last
 /// state sent while connected, and the only change it takes is the charger coming back on.
 @Suite("Link error: the retry never switches the charger off anew")
@@ -14,10 +14,7 @@ struct LinkErrorRetryTests {
     @Test func aDischargeThatWasntRunningDoesntStart() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true))
         mac.level.percent = 95
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { SystemChargeLimit(.none) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch { $0.readSystemLimit = { SystemChargeLimit(.none) } }
         model.settings.automaticDischarge = true
         mac.run(120, model: model)
         #expect(!mac.chargerOff, "connected, macOS has no limit: the limit in force is 100%, nothing to discharge")
@@ -31,8 +28,7 @@ struct LinkErrorRetryTests {
     @Test func aRunningAutomaticDischargeIsntToggled() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.automaticDischarge = true
         mac.run(20, model: model)
         let start = mac.smc.writes.count
@@ -52,8 +48,7 @@ struct LinkErrorRetryTests {
         mac.charging = true
         mac.amperageMA = 3000
         mac.temperatureC = 41
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.settings.heatProtectionEnabled = true
         mac.run(20, model: model)
         #expect(mac.chargerOff, "connected and too warm: the charger is off")
@@ -68,9 +63,7 @@ struct LinkErrorRetryTests {
     @Test func aStopStillGetsThrough() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
         mac.level.percent = 90
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 60)
         mac.run(20, model: model)
         #expect(mac.chargerOff)
@@ -105,7 +98,7 @@ struct LinkErrorRetryTests {
     }
 }
 
-/// Engineer round 1, minor 4: a wall clock set back must not stop the heartbeat until it catches up.
+/// A wall clock set back must not stop the heartbeat until it catches up.
 @Suite("Link: a clock set back doesn't stop the heartbeat")
 struct LinkClockSetBackTests {
     let t0 = Date(timeIntervalSince1970: 2_000_000_000)
@@ -127,7 +120,7 @@ struct LinkClockSetBackTests {
     }
 }
 
-/// Engineer r2 MAJOR: a charger held off by a discharge isn't held by the retry for good.
+/// A charger held off by a discharge isn't held by the retry for good.
 @Suite("Link error: the retry can't hold the charger off past the watchdog")
 @MainActor
 struct RetryPauseBoundTests {
@@ -178,7 +171,7 @@ struct RetryPauseBoundTests {
     }
 }
 
-/// Code r4 MINOR 1 on helper-next: the retry carries the release, so a link error ends an automatic
+/// The retry carries the release, so a link error ends an automatic
 /// discharge within seconds, not at the helper's watchdog.
 @Suite("Link error: automatic discharge ends within seconds")
 @MainActor
@@ -186,14 +179,13 @@ struct LinkErrorAutomaticDischargeTests {
     @Test func theRetryLetsTheChargerBackOn() {
         let mac = FakeMac()
         mac.level.percent = 95
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         model.settings.automaticDischarge = true
         mac.run(10, model: model)
         #expect(mac.chargerOff)
         mac.replyDelay = 30
         mac.run(30, model: model)
+        #expect(model.requested.adapterEnabled, "the app no longer asks for it off")
         #expect(!mac.chargerOff, "back on within seconds of the link error")
         #expect(!mac.watchdogActions.contains(.heartbeatLost))
     }

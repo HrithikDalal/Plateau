@@ -123,10 +123,7 @@ struct MacOSFullChargeControllerTests {
 struct MacOSFullChargeAppTests {
     func start(_ prefs: FakeMacOSLimit, policy: WritePolicy = WritePolicy()) -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 

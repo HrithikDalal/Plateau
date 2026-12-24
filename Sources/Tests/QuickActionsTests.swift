@@ -9,17 +9,14 @@ struct QuickActionsTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         mac.level.percent = percent
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
     @Test func withEverySwitchOffEachSaysWhyAndRunningItDoesNothing() {
         let (mac, model) = start(policy: WritePolicy())
         let items = model.quickItems
-        #expect(items.map(\.action) == [.discharge, .topUp, .calibrate])
+        #expect(items.map(\.action) == [.discharge, .topUp, .calibrate, .pause])
         #expect(items.allSatisfy { $0.disabledReason != nil })
         #expect(items[0].disabledReason == "Waiting for the charger switch check on this Mac")
         model.run(.discharge)
@@ -28,19 +25,18 @@ struct QuickActionsTests {
         #expect(!mac.chargerOff)
     }
 
-    /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
-    /// UX #7: without the helper, the first step named is installing it, not checking the switch.
+    /// Without the helper, the first step named is installing it, not checking the switch.
     @Test func withoutTheHelperTheReasonIsTheHelper() {
         let mac = FakeMac()
         mac.installed = false
         mac.helperDown = true
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.feature(.discharge)?.state == .needsHelper)
         #expect(model.dischargeBlocker?.short == "Needs helper")
         #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
     }
 
+    /// A plateau:// link, once confirmed, still can't start what the button wouldn't.
     @Test func linksPassTheSameChecksAsTheButtons() throws {
         let (mac, model) = start(policy: WritePolicy())
         model.confirmLink = { _ in true }
@@ -83,7 +79,7 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
-    /// UX #6: a tile blocked because its feature can't be used here explains itself (Hardware & Safety,
+    /// A tile blocked because its feature can't be used here explains itself (Hardware & Safety,
     /// at that feature's row) and runs nothing; a tile blocked for a reason of the moment does nothing.
     @Test func aBlockedTileExplainsWhereThePageCanAndRunsNothing() {
         let (mac, model) = start(policy: WritePolicy())
@@ -117,7 +113,7 @@ struct QuickActionsTests {
         #expect(model.controller.manualDischargeTarget == nil && !mac.chargerOff)
     }
 
-    /// Architect #9: one decision, five ways in (popover, menu, link, schedule, Charge Control). Each
+    /// One decision, five ways in (popover, menu, link, schedule, Charge Control). Each
     /// gets the same refusal; none starts anything.
     @Test func everyWayInPassesTheSameCheck() throws {
         let (mac, model) = start(policy: WritePolicy())
@@ -171,9 +167,58 @@ struct QuickActionsTests {
         #expect(!model.controller.topUpActive)
         withExtendedLifetime(mac) {}
     }
+
+    /// Top up works through macOS's limit, so it waits for that check, and says so.
+    @Test func topUpSaysWhichCheckItWaitsFor() {
+        let (_, model) = start(policy: WritePolicy(adapterControl: true))
+        #expect(model.feature(.topUp)?.state == .writeDisabled)
+        #expect(model.topUpBlocker?.full.hasPrefix("Waiting for the macOS Charge Limit check") == true)
+    }
+
+    @Test func anAutomaticDischargeCanBeStoppedFromThePopover() {
+        let (mac, model) = start(policy: WritePolicy(adapterControl: true), percent: 95)
+        model.settings.automaticDischarge = true
+        mac.run(20, model: model)
+        #expect(model.automaticDischargeRunning && mac.chargerOff)
+        #expect(model.quickItems.first == AppModel.QuickItem(title: "Stop discharge", action: .stopDischarge))
+        model.run(.stopDischarge)
+        mac.run(10, model: model)
+        #expect(!model.settings.automaticDischarge && !mac.chargerOff)
+        #expect(model.lastActionMessage == "Automatic discharge is off now. Switch it on again in Charge Control.")
+    }
+
+    /// No Top up or Discharge alongside a calibration.
+    @Test func noTopUpOrDischargeDuringACalibration() {
+        let mac = FakeMac()
+        let model = mac.launch()
+        model.simulation = true
+        model.sim.charge = 70
+        model.tick(advanceSimulation: false)
+        model.startCalibration()
+        #expect(model.controller.calibration != nil)
+        #expect(model.topUpBlocker?.short == "Calibrating")
+        #expect(model.dischargeBlocker?.short == "Calibrating")
+        #expect(model.startDischarge(to: 50) != nil)
+        model.toggleTopUp()
+        #expect(!model.controller.topUpActive)
+    }
+
+    /// A saved Automatic discharge doesn't steer where it can't run.
+    @Test func aSavedAutomaticDischargeIsIgnoredWithoutTheHelper() {
+        let mac = FakeMac()
+        mac.installed = false
+        mac.level.percent = 95
+        let model = mac.launch()
+        model.settings.automaticDischarge = true
+        mac.run(10, model: model)
+        #expect(model.requested.adapterEnabled, "nothing asks for the charger off")
+        #expect(!model.automaticDischargeRunning)
+        #expect(!model.quickItems.contains { $0.action == .stopDischarge })
+        #expect(!model.notices.contains { $0.contains("Discharge needs the helper") })
+    }
 }
 
-/// E11: overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
+/// Overlapping macOS-limit sends (arrow keys on the slider), with replies arriving late.
 @Suite("macOS's limit: overlapping sends")
 @MainActor
 struct OverlappingLimitSendTests {
@@ -209,8 +254,7 @@ struct OverlappingLimitSendTests {
 struct ActionMessageTests {
     @Test func aMessageClearsAfterFiveMinutesOrWhenDismissed() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         model.startCalibration()
         #expect(model.lastActionMessage?.hasPrefix("Calibration didn't start") == true)
         mac.run(295, model: model)
@@ -221,36 +265,51 @@ struct ActionMessageTests {
         model.dismissActionMessage()
         #expect(model.lastActionMessage == nil && model.lastActionMessageAt == nil)
     }
+
+    @Test func theSameRefusalTwiceRenewsItsTimeAndCounts() {
+        let mac = FakeMac()
+        mac.cablePluggedIn = false
+        let model = mac.launch()
+        model.toggleTopUp()
+        let first = model.lastActionMessageAt
+        #expect(model.lastActionMessage?.hasPrefix("Top up didn't start") == true)
+        mac.run(60, model: model)
+        model.toggleTopUp()
+        #expect(model.actionMessageRepeats == 1)
+        #expect((model.lastActionMessageAt ?? .distantPast) > (first ?? .distantFuture), "the five minutes start again")
+    }
+
+    @Test func aMessageFromReadingsIsntCountedAsARepeat() {
+        let mac = FakeMac()
+        let model = mac.launch()
+        model.lastActionMessage = "x"
+        model.lastActionMessage = "x"
+        #expect(model.actionMessageRepeats == 0)
+    }
 }
 
-@Suite("Set limit to the current charge")
+@Suite("The pause and limit links where Plateau can't set the limit")
 @MainActor
 struct PauseChargingTests {
-    /// UX #8: where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
+    /// Where macOS's limit holds the battery and Plateau can't set it, nothing saved changes.
     @Test func whereMacOSHoldsTheLimitNothingSavedChanges() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
         mac.level.percent = 70
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.confirmLink = { _ in true }
         let before = model.settings.chargeLimit
         #expect(model.limitHeldByMacOS && !model.canSetMacOSLimit)
         model.handle(url: try #require(URL(string: "plateau://pause")))
         #expect(model.settings.chargeLimit == before)
-        #expect(model.lastActionMessage?.hasPrefix("The limit wasn't changed") == true)
+        #expect(model.lastActionMessage?.hasPrefix("Charging wasn't paused: ") == true)
     }
 
-    /// UX r1 M13: a limit link asked, then nothing changed, with no word.
+    /// A limit link asked, then nothing changed, with no word.
     @Test func aLimitLinkWhereMacOSHoldsTheLimitSaysWhy() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         model.confirmLink = { _ in true }
         let before = model.settings.chargeLimit
         model.handle(url: try #require(URL(string: "plateau://limit/70")))
@@ -258,15 +317,6 @@ struct PauseChargingTests {
         #expect(model.lastActionMessage?.contains("System Settings → Battery") == true)
     }
 
-    @Test func inTheSimulatorItSetsTheLimit() {
-        let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        model.simulation = true
-        let p = model.snapshot?.percent ?? 0
-        model.pauseChargingNow()
-        #expect(model.settings.chargeLimit == max(ChargeSettings.limitRange.lowerBound, p))
-    }
 }
 
 @Suite("Schedule form hints")
@@ -274,14 +324,10 @@ struct PauseChargingTests {
 struct ScheduleHintTests {
     func start(policy: WritePolicy, prefs: FakeMacOSLimit? = FakeMacOSLimit(state: 1, limit: 80)) -> AppModel {
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
-        var hooks = mac.hooks
-        if let prefs { hooks.readSystemLimit = { prefs.limitReading } }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        return model
+        return mac.launch(limit: prefs)
     }
 
-    /// UX #9: before a task is added, the form says what it would really do on this Mac.
+    /// Before a task is added, the form says what it would really do on this Mac.
     @Test func whereMacOSHoldsTheLimitALimitTaskWouldBeSkipped() {
         let model = start(policy: WritePolicy())
         #expect(model.scheduleHint(for: .setChargeLimit(70))?.contains("would be skipped") == true)
@@ -291,12 +337,13 @@ struct ScheduleHintTests {
         #expect(model.scheduleHint(for: .startCalibration)?.hasPrefix("As things stand this would be skipped") == true)
     }
 
-    @Test func whereMacOSsLimitIsSettableBelow80IsRaised() {
+    @Test func whereMacOSsLimitIsSettableBelow50IsRaised() {
         let model = start(policy: WritePolicy(macOSChargeLimit: true))
         #expect(model.canSetMacOSLimit)
-        #expect(model.scheduleHint(for: .setChargeLimit(70)) == "macOS's Charge Limit goes no lower than 80%, so this would set 80%.")
+        #expect(model.scheduleHint(for: .setChargeLimit(30)) == "Plateau sets macOS's Charge Limit no lower than 50%, so this would set 50%.")
+        #expect(model.scheduleHint(for: .setChargeLimit(70)) == nil)
         #expect(model.scheduleHint(for: .setChargeLimit(85)) == nil)
-        #expect(model.limitInputRange.lowerBound == 80)
+        #expect(model.limitInputRange.lowerBound == 50)
     }
 
     @Test func noHintWhenItWouldSimplyRun() {
@@ -311,12 +358,11 @@ struct CalibrationConfirmTests {
     /// The fake Mac must outlive the model: its hooks hold it unowned.
     func start() -> (FakeMac, AppModel) {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true))
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         return (mac, model)
     }
 
-    /// UX #12: hours long and a full cycle of wear, so a button or the menu asks before starting.
+    /// Hours long and a full cycle of wear, so a button or the menu asks before starting.
     @Test func cancellingLeavesNothingStarted() {
         let (mac, model) = start()
         defer { withExtendedLifetime(mac) {} }
@@ -331,8 +377,7 @@ struct CalibrationConfirmTests {
 
     @Test func aBlockedCalibrationDoesntAsk() {
         let mac = FakeMac(policy: WritePolicy())
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         var asked = false
         model.confirmCalibration = { asked = true; return true }
         model.startCalibrationAfterConfirming()

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architecture audit 3: features are named by an enum, not by their display title, so a renamed or
+/// Features are named by an enum, not by their display title, so a renamed or
 /// misspelled row is a compile error, and a row that isn't in the matrix can't be used.
 @MainActor
 @Suite("Feature identity")

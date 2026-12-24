@@ -1,7 +1,7 @@
 import Foundation
 
 /// The things Plateau can notify about. Each is one switch in Settings.
-/// (Design after Aryan Jasala's planner on origin/main, rebuilt for this code.)
+/// (Design after Aryan Jasala's planner, rebuilt for this code.)
 public enum NotificationKind: String, CaseIterable, Codable, Sendable, Hashable {
     case limitReached, topUpDone, dischargeDone, calibrationDone, tooWarm, weakCharger, helperProblem, featureChecks
 
@@ -192,7 +192,7 @@ public struct NotificationPlanner: Codable, Equatable, Sendable {
             guard let problem = new.helperProblem, problem != old.helperProblem else { return nil }
             switch problem {
             case .lostContact: return note("Plateau lost contact with its helper, so it can't change charging. macOS's own settings still apply.")
-            case .protocolMismatch: return note("The helper is a different version from the app. Reinstall it from the same build.")
+            case .protocolMismatch: return note(HelperConnection.incompatible(nil).label)
             }
         case .featureChecks:
             return nil   // from the helper's setup status, not from a battery reading

@@ -68,7 +68,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 
     /// Sidebar groups: the structure tells you what kind of page it is. Hardware & Safety, where the
     /// helper is installed and its checks show, leads Plateau's own pages; the Simulator, a tool, ends
-    /// them (UX audit #15).
+    /// them.
     static let groups: [(String, [DashboardPage])] = [
         ("Battery", [.overview, .history]),
         ("Charging", [.control, .calibration, .schedule]),
@@ -80,11 +80,11 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 struct PageShell: View {
     @Environment(AppModel.self) private var model
     let page: DashboardPage
-    /// Off in the window, which pins the banner above the scrolling page instead (designer r2 MAJOR:
-    /// scrolled out of view, pretend readings looked real).
+    /// Off in the window, which pins the banner above the scrolling page instead (scrolled out of view,
+    /// pretend readings looked real).
     var showsModeBanner = true
     /// Off in the window too: the answer to a button press is pinned under the banner, so it shows
-    /// however far down the button was (UX r3 R3-3).
+    /// however far down the button was.
     var showsActionMessage = true
 
     var body: some View {
@@ -125,7 +125,7 @@ final class DashboardNavigation {
     /// A Hardware & Safety row to scroll to once the page shows; cleared after use.
     var focusFeature: String?
     /// The row just scrolled to, tinted so the eye finds it, until another row is asked for or the page
-    /// is left (UX r1 M3: two seconds was easy to miss).
+    /// is left (two seconds was easy to miss).
     var highlightedFeature: String?
     /// Scroll Hardware & Safety to its Helper section once the page shows; cleared after use.
     var focusHelper = false
@@ -163,19 +163,15 @@ struct DashboardView: View {
                 // page's scroll area and never makes the window taller (as an ideal-size layout would).
                 GeometryReader { geo in
                     VStack(spacing: 0) {
-                        // Pinned: the mode stays in view however far the page scrolls (designer r2 MAJOR).
+                        // Pinned: the mode stays in view however far the page scrolls.
                         let banner = ModeBannerView.isShown(model)
                         let message = model.lastActionMessage != nil
                         let unreadable = model.batteryReadFailing
                         if banner || message || unreadable {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if banner { ModeBannerView(linksToHardware: page != .hardware) }
-                                // A present fault stays in view on every page (UI r5 M2).
-                                if unreadable {
-                                    // One message, one warning sign (UX audit #14).
-                                    WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
-                                               color: Theme.slate, symbol: "exclamationmark.triangle")
-                                }
+                                // A present fault stays in view on every page.
+                                if unreadable { WarningBox.batteryUnreadable }
                                 if message { ActionMessageBar() }
                             }
                             .padding(.horizontal, Space.xxl).padding(.top, Space.l).padding(.bottom, Space.m)
@@ -215,7 +211,7 @@ extension DashboardView {
     /// Brings the requested Hardware & Safety row into view, from its group's heading, which holds the
     /// reason the group's rows share. Waits a moment so a window that has only just opened is laid out
     /// first, then tints the row (and Hardware & Safety moves VoiceOver to it).
-    /// UX audit #4: a feature that needs the helper lands on the Helper section, with its Install button;
+    /// A feature that needs the helper lands on the Helper section, with its Install button;
     /// one waiting for a check lands on that check's row.
     func scrollToFocus(_ proxy: ScrollViewProxy) {
         if page == .hardware, nav.focusHelper {
@@ -284,7 +280,7 @@ struct OverviewPage: View {
                         if let reason = model.reasonLineUnderGauge {
                             Text(reason).font(TypeScale.body).foregroundStyle(Theme.muted)
                         }
-                        // UX audit #2: nothing holds a limit here, so say what does, and where it's set.
+                        // Nothing holds a limit here, so say what does, and where it's set.
                         if model.nothingHoldsALimit {
                             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                                 Text(AppModel.turnOnChargeLimit).font(TypeScale.caption).foregroundStyle(Theme.muted)

@@ -10,10 +10,7 @@ struct StatusLookTests {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: policy, macOSLimit: prefs)
         mac.level.percent = percent
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         return (mac, model)
     }
 
@@ -48,10 +45,7 @@ struct StatusLookTests {
         let prefs = FakeMacOSLimit(state: 0, limit: 80)
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
         mac.level.percent = 85
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch(limit: prefs)
         mac.charging = true
         mac.run(10, model: model)
         #expect(!model.isEnforced && model.observed == .charging)
@@ -60,7 +54,7 @@ struct StatusLookTests {
     }
 }
 
-/// Designer r2 minor 9: the limit mark isn't solid while the battery charges above the limit.
+/// The limit mark isn't solid while the battery charges above the limit.
 @Suite("Limit mark: dashed while charging above the limit")
 @MainActor
 struct LimitMarkTests {
@@ -69,11 +63,7 @@ struct LimitMarkTests {
         let mac = FakeMac(policy: WritePolicy(), macOSLimit: prefs)
         mac.level.percent = percent
         mac.charging = charging
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { prefs.limitReading }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        mac.run(5, model: model)
+        let model = mac.launch(limit: prefs, running: 5)
         return (mac, model)
     }
 
@@ -91,7 +81,7 @@ struct LimitMarkTests {
     }
 }
 
-/// Architect r3 M1: the power-flow diagram's charger follows what the helper confirmed, not the request.
+/// The power-flow diagram's charger follows what the helper confirmed, not the request.
 @Suite("Power flow: the charger as confirmed")
 @MainActor
 struct PowerFlowChargerTests {
@@ -99,9 +89,7 @@ struct PowerFlowChargerTests {
         let mac = FakeMac()
         mac.level.percent = 70
         mac.smc.failWrite = { key, bytes in key == "CHIE" && bytes == [0x08] }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 50)
         mac.run(10, model: model)
         #expect(!model.requested.adapterEnabled, "Plateau asked for the charger off")
@@ -112,9 +100,7 @@ struct PowerFlowChargerTests {
     @Test func aConfirmedSwitchDrawsItOff() {
         let mac = FakeMac()
         mac.level.percent = 70
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        mac.run(10, model: model)
+        let model = mac.launch(running: 10)
         _ = model.startDischarge(to: 50)
         #expect(!model.powerFlowChargerOn)
     }

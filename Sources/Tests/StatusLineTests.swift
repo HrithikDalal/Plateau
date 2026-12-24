@@ -29,7 +29,7 @@ struct StatusLineTests {
                                   enforced: true, limit: 80, physical: p) == "At the 80% limit, running from the charger")
     }
 
-    /// The review's case: 85% with an 80% limit held by macOS must not say "At the 80% limit".
+    /// 85% with an 80% limit held by macOS must not say "At the 80% limit".
     @Test func aboveTheLimitIsNeverCalledAtTheLimit() {
         let p = P(percent: 85, pluggedIn: true, charging: false, drawingOnBattery: false)
         for enforced in [true, false] {
@@ -90,7 +90,8 @@ struct StatusLineTests {
     }
 
     @Test func limitInputOffersOnlyWhatCanBeSet() {
-        #expect(LimitInput.range(macOSLimit: true) == 80...100)
+        #expect(LimitInput.range(macOSLimit: true) == 50...100)
+        #expect(LimitInput.macOSRange == SystemChargeLimit.settableRange, "the app offers what the helper accepts")
         #expect(LimitInput.range(macOSLimit: false) == ChargeSettings.limitRange)
         #expect(LimitInput.snap(23, range: 80...100, step: 5) == 80)
         #expect(LimitInput.snap(87.4, range: 80...100, step: 5) == 85)
@@ -98,5 +99,11 @@ struct StatusLineTests {
         #expect(LimitInput.snap(140, range: 80...100, step: 5) == 100)
         #expect(LimitInput.snap(5, range: ChargeSettings.limitRange, step: 1) == ChargeSettings.limitRange.lowerBound)
         #expect(LimitInput.snap(63.4, range: ChargeSettings.limitRange, step: 1) == 63)
+    }
+
+    /// The app's name keeps its capital.
+    @Test func namesKeepTheirCapital() {
+        #expect("Plateau can't read the battery".lowercasedFirst == "Plateau can't read the battery")
+        #expect("Plug in first".lowercasedFirst == "plug in first")
     }
 }

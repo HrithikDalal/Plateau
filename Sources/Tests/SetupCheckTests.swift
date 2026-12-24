@@ -23,8 +23,7 @@ struct SetupCheckTests {
         #expect(!record(.failed, stamp: here).stillCounts(stamp: here))
     }
 
-    @Test func protocolIsFour() throws {
-        #expect(HelperIPC.protocolVersion >= 5)
+    @Test func aCheckRequestRoundTrips() throws {
         let req = HelperRequest(command: .runCheck, setupFeature: .adapterControl)
         let back = try JSONDecoder().decode(HelperRequest.self, from: JSONEncoder().encode(req))
         #expect(back == req)

@@ -216,7 +216,7 @@ struct HeroSurface<Content: View>: View {
     }
 }
 
-/// The readout's signature (bold pass): contour lines of a plateau, as on a topographic map, rising
+/// The readout's signature: contour lines of a plateau, as on a topographic map, rising
 /// from the top trailing corner in the state colour. Every fourth line is an index contour, drawn
 /// heavier. Decoration only: hidden from VoiceOver, faint enough that text over it keeps its contrast,
 /// fading out under the numbers, and left out with Increase Contrast.
@@ -447,6 +447,12 @@ struct ActionMessageBar: View {
 /// Real conditions that need attention. Solid, in the colour of the state they describe (a weak
 /// charger means the battery is spending stored energy: ochre), unlike the dashed `NoticeBox`.
 struct WarningBox: View {
+    /// The battery can't be read, and what to do about it: one message, one warning sign.
+    @MainActor static var batteryUnreadable: WarningBox {
+        WarningBox(lines: [AppModel.batteryUnreadableNotice + " " + AppModel.batteryUnreadableAdvice],
+                   color: Theme.slate, symbol: "exclamationmark.triangle")
+    }
+
     let lines: [String]
     var color: Color = Theme.ochre
     var symbol = "powerplug"
@@ -480,7 +486,7 @@ struct ModeBanner: View {
     /// A link under the message, such as "See why in Hardware & Safety".
     var link: (title: String, action: () -> Void)? = nil
     /// Plain words in the link's place, where the link would lead to the page already shown: the banner
-    /// keeps one height on every page, so pages don't jump under it (designer r3 minor 2).
+    /// keeps one height on every page, so pages don't jump under it.
     var note: String? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -493,7 +499,7 @@ struct ModeBanner: View {
                     Button(link.title, action: link.action)
                         .buttonStyle(.link)
                         .font(TypeScale.caption)
-                        .underline()   // UX r1 M10: reads as a link, like the footer's
+                        .underline()   // reads as a link, like the footer's
                         .foregroundStyle(Theme.ink(color))
                         .padding(.top, 2)
                 } else if let note {
@@ -559,7 +565,7 @@ struct FeatureBadge: View {
                 if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
             } label: {
                 // The pill is about 18 pt tall; the click area reaches 4 pt above and below it without
-                // moving anything around it (UX audit #16: small hit targets).
+                // moving anything around it (small hit targets).
                 Chip(text: s.title, color: Theme.color(s.state), symbol: Theme.symbol(s.state), dashed: Theme.isDashed(s.state), links: true)
                     .padding(.vertical, 4).contentShape(Rectangle())
             }
@@ -582,6 +588,26 @@ func showHelperSection(_ openWindow: OpenWindowAction) {
 
 // MARK: - Buttons
 
+/// Renderer only: draws every usable button and tile as if the pointer were on it. Never set by the app itself.
+private struct RenderHoveredKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var plateauRenderHovered: Bool {
+        get { self[RenderHoveredKey.self] }
+        set { self[RenderHoveredKey.self] = newValue }
+    }
+}
+
+private extension View {
+    /// Follows the pointer for a hover highlight. A click can close the menu-bar window under the pointer
+    /// without the pointer ever leaving the button, so a window losing the keyboard ends the hover too.
+    func tracksHover(_ hovering: Binding<Bool>) -> some View {
+        onHover { hovering.wrappedValue = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+                if hovering.wrappedValue { hovering.wrappedValue = false }
+            }
+    }
+}
+
 /// The one button style. Primary = filled; secondary = tinted; quiet = neutral.
 struct PlateauButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, quiet }
@@ -597,6 +623,10 @@ struct PlateauButtonStyle: ButtonStyle {
         let kind: Kind
         let tint: Color
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.plateauRenderHovered) private var renderHovered
+        // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+        private let _hovering = State<Bool>(initialValue: false)
+        private var hovered: Bool { isEnabled && (_hovering.wrappedValue || renderHovered) }
 
         var body: some View {
             configuration.label
@@ -606,13 +636,14 @@ struct PlateauButtonStyle: ButtonStyle {
                 .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .contentShape(Rectangle())
+                .tracksHover(_hovering.projectedValue)
         }
 
         private var background: Color {
             switch kind {
-            case .primary: return Theme.strong(tint)
-            case .secondary: return tint.opacity(0.14)
-            case .quiet: return Color.primary.opacity(0.06)
+            case .primary: return hovered ? Theme.strongHover(tint) : Theme.strong(tint)
+            case .secondary: return tint.opacity(hovered ? Palette.hoverTint : 0.14)
+            case .quiet: return Color.primary.opacity(hovered ? 0.13 : 0.06)
             }
         }
     }
@@ -641,7 +672,7 @@ struct DisabledAwareBackground: View {
 
 /// The plain style fades a disabled button's whole label, background included; tiles draw their own
 /// disabled look (dashed outline, readable text), so this style only reacts to pressing.
-private struct TileButtonStyle: ButtonStyle {
+struct TileButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
     }
@@ -665,6 +696,12 @@ struct ActionTile: View {
     var explains = false
     let action: () -> Void
 
+    @Environment(\.plateauRenderHovered) private var renderHovered
+    // Stored directly, as in `PlateauButtonStyle`.
+    private let _hovering = State<Bool>(initialValue: false)
+    /// Only a tile that can be used lights up; an unavailable one keeps its dashed look.
+    private var hovered: Bool { !disabled && (_hovering.wrappedValue || renderHovered) }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -684,8 +721,8 @@ struct ActionTile: View {
                 Text(title).font(TypeScale.label).lineLimit(1)
                     .foregroundStyle(disabled ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(Theme.ink(tint)))
                 if let shown = disabled ? disabledCaption : caption {
-                    // A tile that opens its explanation says so with a chevron (UX r1 M10), tied to the last
-                    // word by a no-break space so it never wraps onto a line of its own (designer r3 minor 3).
+                    // A tile that opens its explanation says so with a chevron, tied to the last
+                    // word by a no-break space so it never wraps onto a line of its own.
                     (disabled && explains ? Text("\(Text(shown))\u{00A0}\(Image(systemName: "chevron.forward"))") : Text(shown))
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         .lineLimit(2).multilineTextAlignment(.center)
@@ -700,18 +737,19 @@ struct ActionTile: View {
                     DisabledAwareBackground(enabled: false, fill: .clear)
                 } else {
                     RoundedRectangle(cornerRadius: Theme.controlRadius)
-                        .fill(LinearGradient(colors: [tint.opacity(0.12), tint.opacity(0.24)], startPoint: .top, endPoint: .bottom))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.7), lineWidth: 1.5))
+                        .fill(LinearGradient(colors: [tint.opacity(hovered ? Palette.hoverTint : 0.12), tint.opacity(Palette.hoverTint)], startPoint: .top, endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, hovered ? 1 : 0.7), lineWidth: 1.5))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(TileButtonStyle())
+        .tracksHover(_hovering.projectedValue)
         .disabled(disabled && !explains)
         .help(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Click for Hardware & Safety." : "") : title)
         .accessibilityLabel(disabled && explains ? "\(title), unavailable" : (caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title))
         .accessibilityHint(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Opens Hardware & Safety to show why." : "") : "")
-        // The short reason as the value too, so it's heard with hints off (UX r1 M9).
+        // The short reason as the value too, so it's heard with hints off.
         .accessibilityValue(disabled ? (disabledCaption ?? "") : "")
     }
 }
@@ -766,7 +804,7 @@ struct InfoButton: View {
     var body: some View {
         Button { _shown.wrappedValue.toggle() } label: {
             // The glyph is about 13 pt; the click area reaches 4 pt past it on every side without
-            // moving anything around it (UX audit #16: small hit targets).
+            // moving anything around it (small hit targets).
             Image(systemName: "info.circle").font(TypeScale.footnote)
                 .padding(4).contentShape(Rectangle())
         }
@@ -814,6 +852,8 @@ struct PowerFlowView: View {
                  tint: batteryW > 0.5 ? Theme.meadow : (batteryW < -0.5 ? Theme.ochre : nil))
         }
         .frame(maxWidth: .infinity)
+        // macOS refreshes the battery's current about once a minute; the Mac's and the charger's are live.
+        .help("The battery's reading can be up to a minute old, and the others are live, so these don't always add up.")
     }
 
     private func node(_ symbol: String, _ title: String, _ value: String, active: Bool, tint: Color? = nil) -> some View {
@@ -890,7 +930,7 @@ struct SettingRow<Control: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.s) {
                     // The title and the explanation are heard as one; the badge stays its own element
-                    // after them, so VoiceOver can still press it (UX audit #16).
+                    // after them, so VoiceOver can still press it.
                     Text(title).font(TypeScale.heading)
                         .accessibilityLabel(detail.isEmpty ? title : "\(title). \(detail)")
                     FeatureBadge(status: feature)

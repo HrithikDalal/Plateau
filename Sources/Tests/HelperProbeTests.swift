@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// Architect 8: the app and the helper each probe the SMC; the app used to ignore the helper's. Now,
-/// while the helper is connected, its control mechanisms win (it runs as root and is what writes).
+/// While connected, the app goes by the helper's probe for what the helper controls and by its own for
+/// the readings.
 @Suite("The app goes by the helper's probe for what the helper controls")
 @MainActor
 struct HelperProbeTests {
@@ -26,14 +26,13 @@ struct HelperProbeTests {
         #expect(merged.adapterControl == .chie)
     }
 
-    /// E5 through the app: the helper couldn't read CHIE when it started; the app can now. The app offers
+    /// The helper couldn't read CHIE when it started; the app can now. The app offers
     /// Discharge from its own probe, the helper finds the key when the write needs it, and its replies
     /// carry it from then on.
     @Test func aKeyTheHelperCouldntReadAtStartIsStillReachableFromTheApp() {
         let mac = FakeMac(unreadableAtStart: ["CHIE"])
         mac.smc.unreadableKeys = []
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.helper == .connected)
         #expect(mac.service.controller!.probe.adapterControl == nil, "the helper hasn't looked again yet")
         #expect(model.probe.adapterControl == .chie)
@@ -63,10 +62,9 @@ struct HelperProbeTests {
 
     @Test func theModelUsesItWhileConnectedAndItsOwnOtherwise() {
         let mac = FakeMac()
-        var hooks = mac.hooks
-        hooks.probe = appOwn                     // the app's own probe saw no charger key
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch {
+            $0.probe = appOwn                     // the app's own probe saw no charger key
+        }
         #expect(model.helper == .connected)
         #expect(model.probe.adapterControl == .chie, "the helper's probe found it")
         #expect(model.feature(.discharge)?.state == .works)

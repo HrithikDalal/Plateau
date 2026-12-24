@@ -1,10 +1,11 @@
 import Foundation
 import Testing
 
-/// The exact bytes of what Plateau saves and what it sends to the helper, frozen before any refactor
-/// (architect 12 and 13). The installed helper and the user's saved settings read these: a renamed key or
-/// raw value would fail silently there, so it must fail loudly here. Change a golden only together with a
-/// protocol bump (wire) or a migration (saved state), never to make a refactor pass.
+/// The exact bytes of what Plateau saves and what it sends to the helper, frozen before any refactor. The
+/// installed helper and the user's saved settings read these: a renamed key or raw value would fail
+/// silently there, so it must fail loudly here. Change a golden only together with a migration
+/// (saved state) or a new `HelperIPC.protocolVersion` (wire), unless the current one was never released
+/// (0.2.0 is 6): an installed helper would otherwise be taken for one that understands the change.
 @Suite("Encodings frozen: saved state and helper messages")
 @MainActor
 struct EncodingGoldenTests {
@@ -42,7 +43,7 @@ struct EncodingGoldenTests {
             ("WritePolicy", canon(WritePolicy(adapterControl: true, evidence: ["adapterControl": "checked"], verifiedOn: ["adapterControl": "Mac16,7"]))),
             ("AppliedState", canon(AppliedState(adapterEnabled: false))),
             ("HelperRequest.apply", canon(HelperRequest(command: .apply, state: AppliedState()))),
-            ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, onlyIfUnchanged: true))),
+            ("HelperRequest.macOSLimit", canon(HelperRequest(command: .setMacOSLimit, macOSLimit: 85, macOSLimitOnlyOver: 80))),
             ("HelperResponse", canon(HelperResponse(ok: true, applied: AppliedState(), policy: WritePolicy(), policyNote: "off",
                                                     refused: ["adapterControl"], macOSLimitChanged: false, helperBuild: "abc"))),
             ("HelperRequest.powerSample", canon(HelperRequest(command: .powerSample))),
@@ -73,13 +74,13 @@ struct EncodingGoldenTests {
         // Protocol 6: the pause key went (`chargeInhibit`, `allowCharging`, `holdOnDisconnect`; PauseKeyRemovalTests).
         "WritePolicy": #"{"adapterControl":true,"evidence":{"adapterControl":"checked"},"macOSChargeLimit":false,"verifiedOn":{"adapterControl":"Mac16,7"}}"#,
         "AppliedState": #"{"adapterEnabled":false}"#,
-        "HelperRequest.apply": #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":true}}"#,
-        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"onlyIfUnchanged":true,"protocolVersion":6}"#,
-        "HelperResponse": #"{"applied":{"adapterEnabled":true},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":6,"refused":["adapterControl"]}"#,
+        "HelperRequest.apply": #"{"command":"apply","protocolVersion":7,"state":{"adapterEnabled":true}}"#,
+        "HelperRequest.macOSLimit": #"{"command":"setMacOSLimit","macOSLimit":85,"macOSLimitOnlyOver":80,"protocolVersion":7}"#,
+        "HelperResponse": #"{"applied":{"adapterEnabled":true},"helperBuild":"abc","macOSLimitChanged":false,"ok":true,"policy":{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"verifiedOn":{}},"policyNote":"off","protocolVersion":7,"refused":["adapterControl"]}"#,
         // Protocol 3, new: the power sample request, and a reply carrying one; a policy with the new switch on.
-        "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":6}"#,
-        "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":6}"#,
-        "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":6}"#,
+        "HelperRequest.powerSample": #"{"command":"powerSample","protocolVersion":7}"#,
+        "HelperResponse.powerSample": #"{"ok":true,"powerSample":{"ageSeconds":2.5,"aneMilliwatts":0,"cpuMilliwatts":1234.5,"gpuMilliwatts":56},"protocolVersion":7}"#,
+        "HelperRequest.energyMode": #"{"command":"setEnergyMode","energyMode":2,"energyModeSource":"charger","protocolVersion":7}"#,
         // Saved only once changed from these defaults (AppModel.Stored.energyModeRules, optional).
         "EnergyModeRules": #"{"enabled":false,"maxBatteryTemperatureC":40,"minimumChargerWatts":90}"#,
         "WritePolicy.powerMode": #"{"adapterControl":false,"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
@@ -88,7 +89,7 @@ struct EncodingGoldenTests {
         "WritePolicy.checkVersions": #"{"adapterControl":false,"checkVersions":{"powerMode":2},"evidence":{},"macOSChargeLimit":false,"powerMode":true,"verifiedOn":{"powerMode":"Mac16,7 macOS 26C62"}}"#,
         // The stop Plateau sends as it quits (optional, same protocol: a helper without the field takes it
         // as the person's Stop, and the person's Stop is sent without it).
-        "HelperRequest.stopCheckAtQuit": #"{"appQuitting":true,"command":"stopCheck","protocolVersion":6}"#,
+        "HelperRequest.stopCheckAtQuit": #"{"appQuitting":true,"command":"stopCheck","protocolVersion":7}"#,
     ]
 
     @Test func eachTypeEncodesExactlyAsFrozen() {

@@ -16,21 +16,6 @@ private func reply(adapterEnabled: Bool, policy: WritePolicy = WritePolicy(adapt
     HelperResponse(ok: true, applied: AppliedState(adapterEnabled: adapterEnabled), policy: policy, policyNote: "test")
 }
 
-private func tempDir() -> String {
-    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-it-\(UUID().uuidString)").path
-    try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
-    return d
-}
-
-private func makeController(_ smc: FakeSMC, policy: WritePolicy, level: BatteryLevel, dir: String,
-                            macOSLimit: MacOSLimitAccess? = nil) -> SMCController {
-    SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: policy, policyNote: "test",
-                  store: HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false),
-                  batteryPercent: { level.percent }, macOSLimit: macOSLimit)
-}
-
-final class BatteryLevel { var percent: Int? = 80 }
-
 // MARK: - HelperLink (pure)
 
 @Suite("Helper link: what the app sends and believes")
@@ -61,6 +46,22 @@ struct HelperLinkTests {
         link.absorbFailure("no answer", notInstalled: false)
         #expect(link.statusPollDue(lastCheck: t0 + 20, now: t0 + 25), "after a failure: at the next tick 5 s on")
         #expect(!link.statusPollDue(lastCheck: t0 + 20, now: t0 + 22), "not faster: a hung helper would collect a queue")
+    }
+
+    /// What macOS's preferences held is still the best answer after one lost reply. A helper that's gone or
+    /// of another version says nothing about them: whoever comes next has to be asked first.
+    @Test func theLimitPreferencesAreForgottenWithTheHelperNotWithAReply() {
+        let held = MCLValues(featureState: 1, limit: 61)
+        var link = HelperLink()
+        func hear() {
+            link.absorb(HelperResponse(ok: true, applied: .safeDefault, policy: .disabled, macOSLimitPrefs: held), now: t0)
+        }
+        hear(); link.absorbFailure("timed out", notInstalled: false)
+        #expect(link.macOSLimitPrefs == held && link.macOSLimitPrefsCount == 1)
+        link.markNotInstalled()
+        #expect(link.macOSLimitPrefs == nil)
+        hear(); link.markIncompatible(5)
+        #expect(link.macOSLimitPrefs == nil && link.macOSLimitPrefsCount == 2)
     }
 
     @Test func heldOffOnlyWhenTheHelperConfirmsIt() {
@@ -235,7 +236,7 @@ struct HelperServiceTests {
         #expect(s.process(HelperRequest(command: .apply, state: dischargeState), from: 501, now: t0 + 30).ok)
     }
 
-    /// Security audit L4: a request that holds nothing on the hardware doesn't lock the other user out.
+    /// A request that holds nothing on the hardware doesn't lock the other user out.
     @Test func anInstructionForLaterAloneHoldsNothing() {
         let smc = FakeSMC.thisMac()
         let s = make(smc)
@@ -380,7 +381,15 @@ struct HelperSocketTests {
         #expect(handled == 0)
     }
 
-    /// A6: the version is checked before anything else, so another version's request is named as
+    /// Ending in the 513th open bracket, with no newline, crashes Foundation's JSON decoder (macOS 27.3) and
+    /// would take the helper down.
+    @Test func deepNestingIsRefusedBeforeItIsDecoded() {
+        for depth in [17, 512, 513, 514, 5000] {
+            #expect(IncomingRequest.decode(Data(repeating: UInt8(ascii: "["), count: depth)) == .malformed)
+        }
+    }
+
+    /// The version is checked before anything else, so another version's request is named as
     /// that, even when it wouldn't decode, and is never handled.
     @Test func aRequestFromAnotherProtocolVersionIsRefusedAsSuch() throws {
         var handled = 0
@@ -390,13 +399,13 @@ struct HelperSocketTests {
                      "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"status\"}",
                      "{\"protocolVersion\":\(HelperIPC.protocolVersion + 1),\"command\":\"somethingNew\",\"state\":{\"x\":1}}"] {
             let resp = try rawRequest(body)
-            #expect(!resp.ok && resp.error?.contains("reinstall the helper") == true, "\(body)")
+            #expect(!resp.ok && resp.error?.contains("Click Update helper") == true, "\(body)")
             #expect(resp.protocolVersion == HelperIPC.protocolVersion)
         }
         #expect(handled == 0)
     }
 
-    /// Architect r1 minor 3: a reset is the one request honoured from another version (it only moves
+    /// A reset is the one request honoured from another version (it only moves
     /// back to the Mac's defaults), so an app that no longer matches can release a held pause.
     @Test func aResetFromAnotherProtocolVersionIsCarriedOut() throws {
         var got: [HelperRequest.Command] = []
@@ -478,184 +487,18 @@ struct HelperSocketTests {
     }
 }
 
-final class Counter { var n = 0 }
-
 // MARK: - AppModel ↔ helper, end to end
-
-/// A Mac in memory: fake SMC, the helper's real decision code, a clock, and a battery that reports
-/// "unplugged" while CHIE holds the charger off.
-@MainActor
-final class FakeMac {
-    let smc = FakeSMC.thisMac()
-    let level = BatteryLevel()
-    var cablePluggedIn = true
-    /// Whether the battery reports charging (only while the charger is connected and on).
-    var charging = false
-    /// Battery current: negative while the battery helps power the Mac.
-    var amperageMA = 0
-    /// macOS's time to 100% while plugged in.
-    var minutesToFull: Int? = nil
-    var temperatureC: Double? = nil
-    /// The charger's rating and the Mac's draw, for the weak-charger rule (nil: not reported).
-    var adapterWatts: Double? = nil
-    /// Architect #11: how long a reply takes to reach the app (0: at once, as before). The helper acts
-    /// when the request arrives; the app hears `replyDelay` later. Past the real client's 2 s socket
-    /// timeout the app gets a timeout error instead, though the helper has already acted.
-    var replyDelay: TimeInterval = 0
-    static let clientTimeout: TimeInterval = 2
-    /// Replies on their way, in the order sent (the real client's queue is serial).
-    private var inTransit: [(due: Date, deliver: () -> Void)] = []
-    /// Replies the app has received.
-    private(set) var delivered = 0
-    var systemPowerW: Double? = nil
-    /// What the charger delivers (SMC), read only while it's connected and switched on.
-    var adapterInputW: Double? = nil
-    /// Some Macs keep saying "plugged in" with the charger switched off (Mac16,7 doesn't).
-    var reportsPluggedWhileChargerOff = false
-    var now = t0
-    var installed = true
-    /// While true, every send fails as if the helper weren't answering.
-    var helperDown = false
-    /// A helper of another protocol version: it carries out only a reset (as the real one does, through
-    /// `IncomingRequest`), and every reply reads as a version mismatch.
-    var helperProtocol: Int?
-    var sent: [HelperRequest.Command] = []
-    /// Low Power Mode per source: Energy Mode's Low Power, as macOS keeps it.
-    var lowPower: [PowerSourceScope: Bool] {
-        get { [.battery: energyMode[.battery] == .low, .charger: energyMode[.charger] == .low] }
-        set { for (scope, on) in newValue where on != (energyMode[scope] == .low) { energyMode[scope] = on ? .low : .automatic } }
-    }
-    /// Each Low Power Mode change made through the helper, in order: Energy Mode set to Low Power, or
-    /// from Low Power back to Automatic.
-    var pmsetCalls: [LowPowerChange] = []
-    var watchdogActions: [HelperService.WatchdogAction] = []
-    /// What the fake helper answers to the five setup requests (nil: a helper without setup checks).
-    var setupStatus: SetupStatus?
-    /// Every setup request the app sent, in order.
-    var setupRequests: [HelperRequest] = []
-    let service: HelperService
-    private var lastWatchdog = t0
-
-    /// What the fake powermetrics prints (protocol 3), and how many times it ran.
-    var powerMetricsOutput: Result<Data, Error> = .failure(HelperError.unsupported("no powermetrics in this test"))
-    var powerMetricsRuns = 0
-    /// Energy Mode per source as the fake pmset keeps it, and each change made (protocol 3).
-    var energyMode: [PowerSourceScope: EnergyMode] = [.battery: .automatic, .charger: .high]
-    var energyModeCalls: [EnergyModeChange] = []
-    /// The fake pmset's exit status for powermode (0: done; anything else: failed, nothing changed).
-    var energyModeExitStatus: Int32 = 0
-
-    /// `unreadableAtStart`: SMC keys that can't be read while the helper starts (and probes).
-    init(policy: WritePolicy = WritePolicy(adapterControl: true), macOSLimit: MacOSLimitAccess? = nil,
-         unreadableAtStart: Set<String> = []) {
-        smc.unreadableKeys = unreadableAtStart
-        let power = PowerBox()
-        let energy = EnergyBox()
-        service = HelperService(controller: makeController(smc, policy: policy, level: level, dir: tempDir(), macOSLimit: macOSLimit),
-                                now: t0, runPowerMetrics: { done in power.run?(done) },
-                                setEnergyMode: { mode, scope in energy.run?(mode, scope) ?? 1 })
-        energy.run = { [unowned self] mode, scope in
-            guard policy.powerMode else { Issue.record("pmset powermode must not run"); return 1 }
-            energyModeCalls.append(EnergyModeChange(mode, scope))
-            guard energyModeExitStatus == 0 else { return energyModeExitStatus }
-            if mode == .low || (mode == .automatic && energyMode[scope] == .low) { pmsetCalls.append(LowPowerChange(mode == .low, scope)) }
-            energyMode[scope] = mode
-            return 0
-        }
-        power.run = { [unowned self] done in
-            guard policy.powerMetrics else { Issue.record("powermetrics must not run"); return }
-            powerMetricsRuns += 1
-            done(powerMetricsOutput)
-        }
-        (macOSLimit as? FakeMacOSLimit)?.onCharger = { [unowned self] in cablePluggedIn && !chargerOff }
-    }
-
-    var chargerOff: Bool { smc.keys["CHIE"]!.bytes != [0x00] }
-
-    var hooks: AppHooks {
-        AppHooks(probe: HardwareProber.probe(smc: smc),
-                 readBattery: { [unowned self] at in
-                     BatterySnapshot(timestamp: at, percent: level.percent ?? 0,
-                                     isPluggedIn: cablePluggedIn && !chargerOff, isCharging: charging && cablePluggedIn && !chargerOff,
-                                     amperageMA: amperageMA, temperatureC: temperatureC,
-                                     adapterRatedWatts: cablePluggedIn && (!chargerOff || reportsPluggedWhileChargerOff) ? adapterWatts : nil,
-                                     systemPowerW: systemPowerW, adapterInputW: cablePluggedIn && !chargerOff ? adapterInputW : nil,
-                                     minutesToFull: minutesToFull,
-                                     lowPowerMode: lowPower[cablePluggedIn && !chargerOff ? .charger : .battery] ?? false) },
-                 helperInstalled: { [unowned self] in installed },
-                 sendToHelper: { [unowned self] req, done in
-                     sent.append(req.command)
-                     if helperDown { done(.failure(HelperClient.ClientError.connectFailed(ECONNREFUSED))); return }
-                     if let other = helperProtocol {
-                         if req.command == .reset { _ = service.process(HelperRequest(command: .reset), now: now) }
-                         done(.failure(HelperClient.ClientError.incompatible(other))); return
-                     }
-                     var reply: HelperResponse
-                     switch req.command {
-                     case .runCheck, .stopCheck, .checkStatus, .switchOff:
-                         setupRequests.append(req)
-                         reply = HelperResponse(ok: setupStatus != nil, error: setupStatus == nil ? HelperService.setupUnavailable : nil)
-                         reply.setup = setupStatus
-                     default:
-                         reply = service.process(req, now: now)
-                     }
-                     guard replyDelay > 0 else { delivered += 1; done(.success(reply)); return }
-                     let late = replyDelay > Self.clientTimeout
-                     inTransit.append((due: now + min(replyDelay, Self.clientTimeout), deliver: { [unowned self] in
-                         delivered += 1
-                         done(late ? .failure(HelperClient.ClientError.io("timed out")) : .success(reply))
-                     }))
-                 },
-                 now: { [unowned self] in now })
-    }
-
-    /// Advances the clock, running the daemon's 15 s watchdog on schedule and the app's tick.
-    func run(_ seconds: TimeInterval, every step: TimeInterval = 5, model: AppModel, check: (() -> Void)? = nil) {
-        let end = now + seconds
-        while now < end {
-            now += step
-            while now.timeIntervalSince(lastWatchdog) >= 15 {
-                lastWatchdog += 15
-                watchdogActions += service.watchdogTick(now: lastWatchdog)
-            }
-            deliverDueReplies()
-            model.tick()
-            check?()
-        }
-    }
-}
-
-extension FakeMac {
-    /// Hands the app every reply whose time has come, oldest first.
-    func deliverDueReplies() {
-        while let first = inTransit.first, first.due <= now {
-            inTransit.removeFirst()
-            first.deliver()
-        }
-    }
-    var repliesInTransit: Int { inTransit.count }
-}
-
-/// Lets the fake's pmset runner refer to the fake, which owns the service it is handed to.
-final class EnergyBox { var run: ((EnergyMode, PowerSourceScope) -> Int32)? }
-final class PowerBox { var run: ((@escaping (Result<Data, Error>) -> Void) -> Void)? }
 
 @Suite("App ↔ helper wiring, end to end")
 @MainActor
 struct AppHelperWiringTests {
-    func start(_ mac: FakeMac) -> AppModel {
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
-        return model
-    }
-
-    /// E1/E13: the low-battery rule's battery setting is put back at the next plug-in, through the
+    /// The low-battery rule's battery setting is put back at the next plug-in, through the
     /// helper, battery first, and the charger's own setting is only touched by the charger rule.
     @Test func lowPowerRulesReachTheHelperForTheRightSource() async {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
         mac.cablePluggedIn = false
         mac.level.percent = 25
-        let model = start(mac)
+        let model = mac.launch()
         var r = LowPowerRules(); r.enabled = true; r.onCharger = .leave; r.onBattery = .leave; r.lowPercent = 20
         model.lowPowerRules = r
         mac.run(10, model: model)
@@ -685,7 +528,7 @@ struct AppHelperWiringTests {
 
     @Test func aLowPowerChangeTheHelperCantMakeIsReported() {
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, powerMode: true))
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         model.setLowPowerMode(true)
         #expect(model.lastActionMessage?.hasPrefix("Low Power Mode wasn't changed") == true)
@@ -694,10 +537,9 @@ struct AppHelperWiringTests {
     @Test func macOSsLimitIsReadAtMostOnceAMinuteAndShown() {
         let mac = FakeMac()
         var reads = 0
-        var hooks = mac.hooks
-        hooks.readSystemLimit = { reads += 1; return SystemChargeLimit.parse(battlimitTwoEntries) }
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
+        let model = mac.launch {
+            $0.readSystemLimit = { reads += 1; return SystemChargeLimit.parse(battlimitTwoEntries) }
+        }
         #expect(reads == 1)
         #expect(model.macOSLimit == 80)
         #expect(model.feature(.chargeLimit)?.state == .byMacOS)
@@ -711,7 +553,7 @@ struct AppHelperWiringTests {
 
     @Test func dischargeRunsWhileMacOSSaysUnpluggedThenStopsAtTarget() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.helper == .connected && model.policy.adapterControl)
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
@@ -730,7 +572,7 @@ struct AppHelperWiringTests {
     @Test func heartbeatKeepsTheHelperFromStepping_inAtTheSlowestTickRate() {
         for step in [2.0, 5.0, 20.0] {
             let mac = FakeMac()
-            let model = start(mac)
+            let model = mac.launch()
             model.startDischarge(to: 50)
             mac.run(600, every: step, model: model)
             #expect(mac.watchdogActions.isEmpty, "tick every \(step) s")
@@ -740,7 +582,7 @@ struct AppHelperWiringTests {
 
     @Test func oneDroppedReplyDoesNotCancelTheDischarge() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(25, model: model)
         mac.helperDown = true
@@ -756,14 +598,14 @@ struct AppHelperWiringTests {
 
     @Test func aHelperDownForMinutesIsAskedAtMostEveryFiveSeconds() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         mac.helperDown = true
         mac.run(5, every: 1, model: model)          // the first failure
         let before = mac.sent.count
         mac.run(300, every: 1, model: model)        // ticks every second for five minutes
         // Every request counts: while the link is in error the retry is an apply (the wanted state),
         // not a status poll (HelperLink.pollRequest), but still one per 5 s slot. Past the helper's
-        // 90 s watchdog with no reply, only status polls (engineer r2 MAJOR).
+        // 90 s watchdog with no reply, only status polls.
         let polls = mac.sent.count - before
         #expect(polls <= 61 && polls >= 55, "\(polls) requests in 300 s")
         let sent = Array(mac.sent.suffix(polls))
@@ -780,7 +622,7 @@ struct AppHelperWiringTests {
     @Test func oneFailureAtATwentySecondIntervalNeverReachesTheWatchdog() {
         for failing in 1...6 {
             let mac = FakeMac()
-            let model = start(mac)
+            let model = mac.launch()
             mac.level.percent = 95
             model.startDischarge(to: 60)
             var tick = 0
@@ -796,7 +638,7 @@ struct AppHelperWiringTests {
 
     @Test func helperSilentPastTheWatchdogEndsInTheChargerOn() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.helperDown = true
         mac.run(120, model: model)
@@ -807,7 +649,7 @@ struct AppHelperWiringTests {
 
     @Test func sleepPausesTheDischargeAndWakeResumesIt() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -827,7 +669,7 @@ struct AppHelperWiringTests {
     /// half-wakes must still ask for the charger on: it hasn't had "did wake" (sent only on full wake).
     @Test func maintenanceWakesKeepTheChargerOnAfterTheHelpersLatchTimesOut() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -866,6 +708,16 @@ struct AppHelperWiringTests {
         #expect(set == [85, 90, 95, 90, 85].map { "macOS charge limit set to \($0)%" }, "\(set)")
     }
 
+    /// Refusals with a different number each time can't fill the log.
+    @Test func limitsOutOfRangeAreLoggedAsOneLine() {
+        let logs = LogBox()
+        let service = HelperService(controller: makeController(FakeSMC.thisMac(), policy: WritePolicy(macOSChargeLimit: true), level: BatteryLevel(),
+                                                               dir: tempDir(), macOSLimit: FakeMacOSLimit(state: 1, limit: 80)),
+                                    now: t0, log: { logs.lines.append($0) })
+        for v in 101...200 { #expect(!service.process(HelperRequest(command: .setMacOSLimit, macOSLimit: v), now: t0).ok) }
+        #expect(logs.lines.filter { $0.contains("macOS charge limit") }.count == 1)
+    }
+
     /// Seen on 2026-12-21: 85% and back to the original 80% left "outstanding changes: macoslimit".
     @Test func settingTheOriginalLimitAgainClearsTheRecord() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
@@ -881,16 +733,17 @@ struct AppHelperWiringTests {
 
     @Test func quittingSwitchesTheChargerBackOn() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
         model.shutdown()
         #expect(!mac.chargerOff)
+        #expect(mac.sent.last == .reset)
     }
 
     @Test func switchingToTheSimulatorHandsTheHardwareBack() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         #expect(mac.chargerOff)
         model.simulation = true
@@ -900,8 +753,8 @@ struct AppHelperWiringTests {
 
     @Test func policyOffMeansNothingIsWrittenAndTheUISaysSo() {
         let mac = FakeMac(policy: .disabled)
-        let model = start(mac)
-        // Architect #9: the command itself refuses, so nothing is even asked of the helper.
+        let model = mac.launch()
+        // The command itself refuses, so nothing is even asked of the helper.
         #expect(model.startDischarge(to: 77) == "Waiting for the charger switch check on this Mac")
         mac.run(30, model: model)
         #expect(mac.smc.writes.isEmpty)
@@ -912,7 +765,7 @@ struct AppHelperWiringTests {
     @Test func noHelperMeansNoTrafficAndAPlainNotice() {
         let mac = FakeMac()
         mac.installed = false
-        let model = start(mac)
+        let model = mac.launch()
         #expect(model.startDischarge(to: 77)?.contains("helper") == true, "the refusal names the helper")
         mac.run(60, model: model)
         #expect(mac.sent.isEmpty && mac.smc.writes.isEmpty)
@@ -921,7 +774,7 @@ struct AppHelperWiringTests {
 
     @Test func aRealUnplugAfterTheConfirmationExpiresEndsTheDischarge() {
         let mac = FakeMac()
-        let model = start(mac)
+        let model = mac.launch()
         model.startDischarge(to: 77)
         mac.helperDown = true
         mac.cablePluggedIn = false
@@ -930,7 +783,3 @@ struct AppHelperWiringTests {
         #expect(!mac.chargerOff)
     }
 }
-
-/// Runs work the model queued on the main queue (rule-driven changes are sent on the next turn).
-/// Suspending lets the main queue run them: a test running on it can't spin the run loop for that.
-@MainActor func drainMain() async { try? await Task.sleep(nanoseconds: 50_000_000) }

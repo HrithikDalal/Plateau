@@ -41,15 +41,8 @@ enum HelperExit {
     }
 }
 
-/// Checks that a file is root-owned and not writable by group/others (when we're root).
+/// Reading and writing files that only root may change.
 enum FileTrust {
-    static func isTrusted(_ path: String, requireRoot: Bool) -> Bool {
-        guard requireRoot else { return true }
-        var st = stat()
-        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return false }
-        return st.st_uid == 0 && (st.st_mode & 0o022) == 0 && folderIsTrusted(path)
-    }
-
     /// The folder holding `path` is a real folder, root-owned and not writable by group or others, so
     /// nobody but root can swap the file inside it.
     static func folderIsTrusted(_ path: String) -> Bool {
@@ -129,13 +122,13 @@ enum PolicyLoader {
                 return (.disabled, "Policy folder isn't root-owned, or others can write to it: ignored, writes disabled.")
             }
             // The file alone decides what may be written: its switches, this Mac's stamp and the
-            // version of the check that passed (security audit L1). A check's record is for showing.
+            // version of the check that passed. A check's record is for showing.
             return WritePolicy.load(data: data, ownerUID: uid, mode: mode, identity: identity)
         }
     }
 }
 
-/// What the rollback record lists as changed (architect 13: no bare strings in root code). The raw values
+/// What the rollback record lists as changed (no bare strings in root code). The raw values
 /// are the record's spelling on disk, frozen by `RollbackRecordGoldenTests`: never rename one.
 enum Mechanism: String, CaseIterable, Sendable, CustomStringConvertible {
     case adapter
@@ -171,17 +164,21 @@ struct HelperState: Codable, Equatable {
     /// Mechanisms currently holding a non-default value (`Mechanism` raw values; an unknown name from a
     /// newer helper is kept and counts as outstanding).
     var dirty: Set<String> = []
-    /// macOS's charge-limit preferences as they were before Plateau first changed them.
+    /// macOS's charge-limit preferences as they were before Plateau first changed them, or a limit chosen
+    /// elsewhere since that a temporary change then replaced.
     var macOSLimitOriginal: MCLValues?
     /// What Plateau last wrote there (recorded before the write). A later restore leaves the
     /// preferences alone if they no longer hold this: someone has chosen a newer limit since.
     var macOSLimitWritten: MCLValues?
-    /// Engineer E14: entries of `dirty` that are there only because an unreadable record was taken to
+    /// Plateau's own earlier values, while the write that replaces them isn't confirmed: after a crash in
+    /// between they may still be there. Written only when set.
+    var macOSLimitReplaced: MCLValues?
+    /// Entries of `dirty` that are there only because an unreadable record was taken to
     /// mean "may be changed" (`assumedFromUnreadable`), not because Plateau recorded a write. Kept on disk
     /// once the record is rewritten, so a restart still knows. Written only when not empty: every other
     /// record keeps its format, and an older helper ignores the field (records are read field by field).
     var assumed: Set<String> = []
-    /// Call 3: what an open macOS-limit check found and must leave behind, set before its first write
+    /// What an open macOS-limit check found and must leave behind, set before its first write
     /// and cleared once macOS reports it again. Start-up puts it back after a crash; the setup runner
     /// follows it until macOS takes it. Written only when set, so every other record keeps its format.
     var checkRestore: MCLValues?
@@ -195,8 +192,19 @@ struct HelperState: Codable, Equatable {
         self.checkRestore = checkRestore
     }
 
+    /// macOS's limit is no longer Plateau's to put back: the change and both of its values go together.
+    mutating func forgetMacOSLimit() {
+        dirty.remove(.macOSLimit)
+        macOSLimitOriginal = nil
+        macOSLimitWritten = nil
+        macOSLimitReplaced = nil
+    }
+
+    /// Whether Plateau set `values`, as far as the record tells. Anything else there is a newer choice.
+    func wrote(_ values: MCLValues) -> Bool { values == macOSLimitWritten || values == macOSLimitReplaced }
+
     /// A record from before the MagSafe light was removed may hold `ledOriginal`: ignored.
-    private enum CodingKeys: String, CodingKey { case schema, dirty, macOSLimitOriginal, macOSLimitWritten, assumed, checkRestore }
+    private enum CodingKeys: String, CodingKey { case schema, dirty, macOSLimitOriginal, macOSLimitWritten, macOSLimitReplaced, assumed, checkRestore }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -204,6 +212,7 @@ struct HelperState: Codable, Equatable {
         try c.encode(dirty, forKey: .dirty)
         try c.encodeIfPresent(macOSLimitOriginal, forKey: .macOSLimitOriginal)
         try c.encodeIfPresent(macOSLimitWritten, forKey: .macOSLimitWritten)
+        try c.encodeIfPresent(macOSLimitReplaced, forKey: .macOSLimitReplaced)
         if !assumed.isEmpty { try c.encode(assumed, forKey: .assumed) }
         try c.encodeIfPresent(checkRestore, forKey: .checkRestore)
     }
@@ -214,6 +223,7 @@ struct HelperState: Codable, Equatable {
         dirty = (try c.decodeIfPresent(Set<String>.self, forKey: .dirty) ?? []).subtracting(Mechanism.retired)
         macOSLimitOriginal = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitOriginal)
         macOSLimitWritten = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitWritten)
+        macOSLimitReplaced = try? c.decodeIfPresent(MCLValues.self, forKey: .macOSLimitReplaced)
         assumed = (((try? c.decodeIfPresent(Set<String>.self, forKey: .assumed)) ?? nil) ?? []).subtracting(Mechanism.retired)
         checkRestore = try? c.decodeIfPresent(MCLValues.self, forKey: .checkRestore)
     }
@@ -248,7 +258,7 @@ struct HelperStateStore {
     /// Where builds from before the `locks` folder lock the record: beside it. Such a build may still
     /// change the record (the helper still installed while this build's commands run by hand, or an older
     /// copy run by hand beside this build's daemon), so `update` takes this lock too when the file is
-    /// there. Never created here (security audit H1).
+    /// there. Never created here.
     var oldLockPath: String { path + ".lock" }
     /// Where an unreadable record is kept for inspection before it is replaced.
     var corruptCopyPath: String { path + ".corrupt" }
@@ -279,14 +289,12 @@ struct HelperStateStore {
         if !trusted {
             s.macOSLimitOriginal = nil
             s.macOSLimitWritten = nil
+            s.macOSLimitReplaced = nil
             s.checkRestore = nil
             s.assumed = []          // an untrusted record can't make a listed change look like a guess
         }
         return Loaded(state: s, trusted: trusted, unreadable: false)
     }
-
-    /// Kept for callers that only need the state and its trust.
-    func load() -> (HelperState, trusted: Bool) { let l = read(); return (l.state, l.trusted) }
 
     /// Locks, re-reads from disk, applies `change` and saves. Throws (and saves nothing) if the lock
     /// can't be taken in time, `change` throws, or the save fails. An unreadable record is copied to
@@ -371,7 +379,7 @@ struct HelperStateStore {
 
 /// Lock files live in `locks/`, a folder only its owner (root, in production) can enter: anyone who can
 /// open a lock file can hold it (flock works on a read-only descriptor), and could then stop the daemon
-/// starting or freeze the rollback record (security audit H1). The old names beside the record
+/// starting or freeze the rollback record. The old names beside the record
 /// (`helper-state.json.lock`, `helper-running.lock`) are never created here, and nothing that keeps
 /// the daemon from starting or the record from clearing waits on them: a descriptor someone already
 /// holds on one of them still works, so new names are what count. They are only looked at, when there,
@@ -406,15 +414,6 @@ enum LockFile {
 enum ServiceLock {
     static let path = LockFile.folder(beside: WritePolicy.statePath) + "/helper-running.lock"
 
-    /// Takes the lock without waiting. Returns the open descriptor (keep it open to hold the lock),
-    /// or nil if another process holds it or it can't be opened.
-    static func tryHold(path: String = ServiceLock.path) -> Int32? {
-        let fd = LockFile.open(path)
-        guard fd >= 0 else { return nil }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }
-        return fd
-    }
-
     static func release(_ fd: Int32) { flock(fd, LOCK_UN); close(fd) }
 
     enum Attempt: Equatable { case held(Int32), busy, unavailable(String) }
@@ -427,7 +426,7 @@ enum ServiceLock {
     /// that helper running counts as busy too. When the old file is there and free, it is held as well
     /// (`oldFD`), so that helper can't start in the middle. The old file is never created, and a link there
     /// is never followed. The daemon never looks at the old name: anyone can hold a descriptor on that
-    /// world-readable file (security audit H1), and launchd and the installer already keep a second
+    /// world-readable file, and launchd and the installer already keep a second
     /// daemon from running.
     static func attemptBesideOlderHelper(path: String = ServiceLock.path,
                                          oldPath: String = ServiceLock.oldPath) -> (Attempt, oldFD: Int32?) {
@@ -446,8 +445,9 @@ enum ServiceLock {
         return (attempt, old)
     }
 
-    /// Like `tryHold`, but tells "another process holds it" from "it couldn't be opened at all". The
-    /// daemon stays off only in the first case; a broken lock file must not stop its start-up rollback.
+    /// Takes the lock without waiting; keep the descriptor open to hold it. Tells "another process holds
+    /// it" from "it couldn't be opened at all": the daemon stays off only in the first case, since a broken
+    /// lock file must not stop its start-up rollback.
     static func attempt(path: String = ServiceLock.path) -> Attempt {
         let fd = LockFile.open(path)
         guard fd >= 0 else { return .unavailable(String(cString: strerror(errno))) }
@@ -561,9 +561,9 @@ final class SMCController {
         try mutate { if dirty { $0.dirty.insert(m); $0.assumed.remove(m) } else { $0.dirty.remove(m) } }
     }
 
-    /// Writes a key and reads it back. Throws unless it reads back exactly as written.
-    /// Writes and reads back. A write that reports an error but reads back as wanted counts as done
-    /// (for example a switch-on when the key already reads "on"), so such a record can still clear.
+    /// Writes a key and throws unless it reads back as written. A write that reports an error but reads
+    /// back as wanted counts as done (a switch-on when the key already reads "on"), so such a record can
+    /// still clear.
     private func writeConfirmed(_ key: String, _ bytes: [UInt8]) throws {
         var failure: Error?
         do { try smc.write(key, bytes: bytes) } catch { failure = error }
@@ -581,7 +581,7 @@ final class SMCController {
         }
     }
 
-    /// Engineer E5: the probe a write goes by. When the mechanism it needs is unknown but its keys aren't
+    /// The probe a write goes by. When the mechanism it needs is unknown but its keys aren't
     /// all definitely missing (one failed to read at start-up, say), the SMC is examined again and the
     /// result kept, so a key that was briefly unreadable doesn't refuse every later write until restart.
     /// Only gaps are filled: a mechanism already known stays as it is, whatever a passing error says now,
@@ -631,11 +631,12 @@ final class SMCController {
     /// limit chosen in System Settings since is never overwritten by a later failure.
     /// `verifying`: the supervised `--verify-macos-limit` check, which runs before the policy allows it.
     ///
-    /// `onlyIfUnchanged`: write only if the preferences still hold what Plateau last wrote (else
-    /// `changedElsewhere`, the record cleared, nothing written; with no written value on record, only
-    /// over the exact 100% lift, else `changedElsewhere` with the record left as it is). For the
-    /// put-back after Top up.
-    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyIfUnchanged: Bool = false) throws {
+    /// `onlyOver`: write only while the preferences hold exactly that limit, switched on; else
+    /// `changedElsewhere`, nothing written, and what Plateau has on record as its own is cleared if it's
+    /// no longer what's there (the newer choice wins, as for `--reset`). For every temporary change and
+    /// put-back; the reply then tells the app what is there. A limit there that Plateau didn't write is
+    /// somebody's newer choice, so it becomes the one to put back.
+    func setMacOSLimit(_ percent: Int, verifying: Bool = false, onlyOver: Int? = nil) throws {
         guard policy.macOSChargeLimit || verifying else { throw HelperError.unsupported("Setting macOS's Charge Limit is disabled in the write policy") }
         guard MCLValues.allowedRange.contains(percent) else {
             throw HelperError.unsupported("macOS's Charge Limit can only be set between \(MCLValues.allowedRange.lowerBound)% and \(MCLValues.allowedRange.upperBound)%")
@@ -643,30 +644,25 @@ final class SMCController {
         guard let macOSLimit else { throw HelperError.unsupported("macOS's charge-limit preferences aren't available") }
         let want = MCLValues(featureState: 1, limit: percent)
         let before = macOSLimit.read()
-        if onlyIfUnchanged {
+        if let onlyOver, before != MCLValues(featureState: 1, limit: onlyOver) {
             reload()
-            // Nothing of Plateau's on record (undone, `--reset` mid-Top up, a lost record): put back only
-            // over the exact 100% lift Top up sets; anything else there now is the person's choice, and
-            // the record is left as it is for `--reset`.
-            guard let written = state.macOSLimitWritten else {
-                guard before == MCLValues(featureState: 1, limit: 100) else { throw HelperError.changedElsewhere }
-                return try setMacOSLimit(percent, verifying: verifying)
-            }
-            if before != written {
+            if state.macOSLimitWritten != nil, !state.wrote(before) {
                 try? mutate { s in
-                    s.dirty.remove(.macOSLimit)
-                    s.macOSLimitOriginal = nil
-                    s.macOSLimitWritten = nil
+                    s.forgetMacOSLimit()
                 }
-                throw HelperError.changedElsewhere
             }
+            throw HelperError.changedElsewhere
         }
-        var wasRecorded = false
-        var previousWritten: MCLValues?
+        var previous: MacOSLimitHold?
         try mutate { s in
-            wasRecorded = s.dirty.contains(.macOSLimit) && s.macOSLimitOriginal != nil
-            previousWritten = s.macOSLimitWritten
-            if !wasRecorded {
+            if s.dirty.contains(.macOSLimit), s.macOSLimitOriginal != nil {
+                previous = MacOSLimitHold(original: s.macOSLimitOriginal, written: s.macOSLimitWritten, replaced: s.macOSLimitReplaced)
+            }
+            // A check's limit is temporary too. (With macOS's limit off, "off" isn't what to go back to.)
+            let temporary = onlyOver != nil || (verifying && before.featureState == 1)
+            let chosenSince = temporary && s.macOSLimitWritten != nil && !s.wrote(before)
+            s.macOSLimitReplaced = previous != nil && s.wrote(before) ? before : nil
+            if previous == nil || chosenSince {
                 s.macOSLimitOriginal = before
                 s.dirty.insert(.macOSLimit)
             }
@@ -678,23 +674,42 @@ final class SMCController {
             let got = macOSLimit.read()
             guard got == want else { throw MacOSLimitError.notConfirmed(got) }
         } catch {
-            undoOwnWrite(back: before, wasRecorded: wasRecorded, previousWritten: previousWritten)
+            undoOwnWrite(back: before, record: previous)
             throw error
         }
-        // Back to exactly what macOS had before Plateau's first change: nothing is left to put back, so
-        // the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
-        if state.macOSLimitOriginal == want {
-            try? mutate { s in
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+        // A check puts back what it found: until then the record names both values.
+        if !verifying { settleMacOSLimitRecord() }
+    }
+
+    /// Brings the record in line once a write is through. The value it replaced is no longer Plateau's: chosen
+    /// again, it's somebody's choice. And back at exactly the recorded original nothing is left to put back, so
+    /// the record is cleared and --record says "none" (seen 2026-12-21: 85% and back to 80% left it set).
+    /// Also at start-up and on every watchdog tick, for a helper that died, or couldn't save, right after a write.
+    /// `atStart`: no write can be under way, so if the replaced value (or the original) is still there, the last
+    /// write never happened, and what it would have set isn't Plateau's either.
+    func settleMacOSLimitRecord(atStart: Bool = false) {
+        reload()
+        guard state.checkRestore == nil, let written = state.macOSLimitWritten,
+              atStart || state.macOSLimitReplaced != nil || state.macOSLimitOriginal == written,
+              let now = macOSLimit?.read(), now.featureState == 1,      // off may be Charge to Full Now: the number comes back
+              state.macOSLimitReplaced != nil || state.macOSLimitOriginal == now else { return }
+        try? mutate { s in
+            // A check, or --reset, may have changed the record since.
+            guard s.checkRestore == nil, s.macOSLimitWritten == written else { return }
+            if s.macOSLimitOriginal == now, atStart || now == written {
+                s.forgetMacOSLimit()
+            } else if now == written || now != s.macOSLimitReplaced {
+                s.macOSLimitReplaced = nil
+            } else if atStart {
+                s.macOSLimitWritten = now
+                s.macOSLimitReplaced = nil
             }
         }
     }
 
     /// Puts back what the preferences held just before a failed `setMacOSLimit`, and the record with it.
     /// If that can't be confirmed, the record stays as written (dirty) so `--reset` still knows.
-    private func undoOwnWrite(back before: MCLValues, wasRecorded: Bool, previousWritten: MCLValues?) {
+    private func undoOwnWrite(back before: MCLValues, record previous: MacOSLimitHold?) {
         guard let macOSLimit else { return }
         if macOSLimit.read() != before {
             guard (try? macOSLimit.write(before)) != nil else { return }
@@ -702,12 +717,12 @@ final class SMCController {
             guard macOSLimit.read() == before else { return }
         }
         try? mutate { s in
-            if wasRecorded {
-                s.macOSLimitWritten = previousWritten
+            if let previous {
+                s.macOSLimitOriginal = previous.original
+                s.macOSLimitWritten = previous.written
+                s.macOSLimitReplaced = previous.replaced
             } else {
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             }
         }
     }
@@ -725,15 +740,13 @@ final class SMCController {
         guard let macOSLimit else { return .failed }
         func clear() -> Bool {
             (try? mutate { s in
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             }) != nil
         }
         guard let original = state.macOSLimitOriginal else {
             return clear() ? .leftAsIs("record untrusted or missing") : .failed
         }
-        if !force, let written = state.macOSLimitWritten, macOSLimit.read() != written {
+        if !force, state.macOSLimitWritten != nil, !state.wrote(macOSLimit.read()) {
             return clear() ? .leftAsIs("changed since Plateau set it") : .failed
         }
         do {
@@ -762,7 +775,7 @@ final class SMCController {
         current = Self.derive(from: state)
     }
 
-    /// What an open macOS-limit check found and must leave behind (call 3); nil when none is open.
+    /// What an open macOS-limit check found and must leave behind; nil when none is open.
     var checkRestore: MCLValues? { reload(); return state.checkRestore }
 
     /// Sets or clears the open check's restore. Throws if it can't be saved: the check must not write then.
@@ -791,17 +804,16 @@ final class SMCController {
         try? mutate { s in
             s.checkRestore = nil
             if s.macOSLimitOriginal == mark {
-                s.dirty.remove(.macOSLimit)
-                s.macOSLimitOriginal = nil
-                s.macOSLimitWritten = nil
+                s.forgetMacOSLimit()
             } else {
                 s.macOSLimitWritten = mark
+                s.macOSLimitReplaced = nil
             }
         }
         return "macOS's limit put back to what an interrupted check found"
     }
 
-    /// One step of following a limit check that ended before macOS took its restore (call 3): puts the
+    /// One step of following a limit check that ended before macOS took its restore: puts the
     /// preferences back if a marker is still open (as at start-up), then returns true once macOS reports
     /// what the preferences hold. Driven by the check's `.restoring` record, not by the marker, which
     /// closes as soon as the preferences read back.
@@ -815,6 +827,9 @@ final class SMCController {
         return !reading.isUnknown && reading.effectiveLimit == want
     }
 
+    /// macOS's Charge Limit preferences right now (nil: not available here).
+    var macOSLimitPrefs: MCLValues? { macOSLimit?.read() }
+
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     var macOSLimitChanged: Bool { state.dirty.contains(.macOSLimit) }
 
@@ -823,12 +838,13 @@ final class SMCController {
     struct MacOSLimitHold: Equatable, Sendable {
         var original: MCLValues?
         var written: MCLValues?
+        var replaced: MCLValues?
     }
 
     var macOSLimitHold: MacOSLimitHold? {
         reload()
         guard state.dirty.contains(.macOSLimit) else { return nil }
-        return MacOSLimitHold(original: state.macOSLimitOriginal, written: state.macOSLimitWritten)
+        return MacOSLimitHold(original: state.macOSLimitOriginal, written: state.macOSLimitWritten, replaced: state.macOSLimitReplaced)
     }
 
     /// For a check run while Plateau holds macOS's limit: writes back the values the check `found`,
@@ -845,6 +861,7 @@ final class SMCController {
             s.dirty.insert(.macOSLimit)
             s.macOSLimitOriginal = hold.original
             s.macOSLimitWritten = hold.written
+            s.macOSLimitReplaced = hold.replaced
         }) != nil
         return kept ? .restored : .failed
     }
@@ -947,7 +964,7 @@ final class SMCController {
     /// override: start-up, the watchdog, sleep and the app's own reset leave it alone. Only an explicit
     /// `--reset` (which uninstalling runs) or the app's "restore" request puts it back.
     ///
-    /// `clearingGuesses` is for the explicit `--reset` only (E14): an entry listed only because the record
+    /// `clearingGuesses` is for the explicit `--reset` only: an entry listed only because the record
     /// was unreadable, whose key can't be found even on a fresh probe, is cleared there so the reset (and
     /// uninstalling) can finish. Everywhere else such an entry stays listed and is retried, because the
     /// key may read again later and the guess may be true (a charger left off).
@@ -970,7 +987,7 @@ final class SMCController {
             guard definitelyAbsent(keys) else {
                 dirty.remove(m)
                 // The key couldn't be read when the helper started. Probe again: if it reads now, restore
-                // through it (this path only ever switches back on). What it finds is kept (E5), so later
+                // through it (this path only ever switches back on). What it finds is kept, so later
                 // writes, the floor and sleep use the same key instead of refusing until a restart.
                 let fresh = refreshProbe(why: "rollback")
                 do {
@@ -981,11 +998,9 @@ final class SMCController {
                     log("\(m) found on a fresh probe but NOT restored: \(error). Left on record for the next try")
                     continue
                 }
-                // E14: listed only because an unreadable record was read as "may be changed", and no usable
-                // key turns up. Nothing says Plateau ever wrote it, and nothing here could restore it, so
-                // keeping it would block --reset (and uninstalling) forever. Only an explicit --reset clears
-                // it: the service keeps it listed and retries, in case the key reads again and the guess was
-                // right. A real entry always stays.
+                // Listed only because the record was unreadable, and no usable key turns up. An explicit
+                // --reset clears it, or uninstalling could never finish; the service keeps it, in case the
+                // key reads again and the guess was right. A real entry always stays.
                 if clearingGuesses && state.assumed.contains(m) {
                     if (try? record(m, dirty: false)) != nil {
                         restored.append("\(m): listed only because the record was unreadable, and no usable key was found: record cleared")
@@ -1009,7 +1024,10 @@ final class SMCController {
             do { try writeAdapter(enabled: true); restored.append("adapter re-enabled") }
             catch { log("adapter NOT re-enabled: \(error)"); stillOff = true }
         }
-        if why == "startup", let line = reapplyCheckRestore() { restored.append(line) }
+        if why == "startup" {
+            if let line = reapplyCheckRestore() { restored.append(line) }
+            settleMacOSLimitRecord(atStart: true)
+        }
         if includingMacOSLimit, dirty.contains(.macOSLimit) {
             restored.append((restoreMacOSLimit() ?? .failed).logLine)
         }
@@ -1043,7 +1061,7 @@ final class SMCController {
     var outstandingChanges: [String] { store.read().state.dirty.sorted() }
 
     /// The same, optionally without `macoslimit`: a limit Plateau holds for the person is its normal
-    /// state, not a leftover, so the setup checks run alongside it (call 1).
+    /// state, not a leftover, so the setup checks run alongside it.
     func outstandingChanges(ignoringMacOSLimit: Bool) -> [String] {
         outstandingChanges.filter { !(ignoringMacOSLimit && $0 == Mechanism.macOSLimit.rawValue) }
     }

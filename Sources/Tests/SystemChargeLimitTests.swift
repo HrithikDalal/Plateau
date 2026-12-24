@@ -184,7 +184,7 @@ struct MacOSLimitAppTests {
         failing = true
         mac.run(65, model: model)
         #expect(model.limitHeldByMacOS && model.limitInForce == 80, "a failed re-read keeps the last good reading")
-        mac.run(AppModel.systemLimitGrace, model: model)
+        mac.run(MacOSLimitTracker.grace, model: model)
         #expect(!model.limitHeldByMacOS, "after the grace period an unknown reading is shown as unknown")
         #expect(model.systemLimit?.isUnknown == true)
         #expect(model.limitInForce == 60)
@@ -203,7 +203,7 @@ struct MacOSLimitAppTests {
         let mac = FakeMac()
         let model = start(mac) { SystemChargeLimit(.none) }
         #expect(!model.limitHeldByMacOS && model.limitInForce == 60)
-        // UX audit #2: nothing holds a limit until macOS's Charge Limit is on, and the row says how.
+        // Nothing holds a limit until macOS's Charge Limit is on, and the row says how.
         #expect(model.feature(.chargeLimit)?.state == .writeDisabled)
         #expect(model.feature(.chargeLimit)?.title == "Turn on Charge Limit")
     }

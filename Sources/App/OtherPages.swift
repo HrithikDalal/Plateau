@@ -28,7 +28,7 @@ struct SchedulePage: View {
         Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).gridColumnAlignment(.leading)
     }
 
-    /// What the form offers on this Mac (UX audit #13): an action it can't do as things stand says so
+    /// What the form offers on this Mac: an action it can't do as things stand says so
     /// in its menu item; one that would always be skipped here isn't offered.
     private var choices: [ScheduleChoice] { model.scheduleChoices }
     /// The chosen action, or the first offered if the chosen one no longer is.
@@ -100,7 +100,7 @@ struct SchedulePage: View {
                                 if kind.takesPercent {
                                     // Never cut to "…" by a long action name beside it.
                                     Text("\(value)%").font(TypeScale.smallValue).fixedSize()
-                                    // A limit task offers only what this Mac's limit takes (80–100% where macOS sets it).
+                                    // A limit task offers only what this Mac's limit takes (50–100% where macOS sets it).
                                     Stepper(kind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
                                             in: kind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }
@@ -342,7 +342,7 @@ struct HardwarePage: View {
         return model.helperSetupShown(asNormal: asNormal)
     }
 
-    /// UX audit #5: the helper and its checks first, since they decide everything below; then what works
+    /// The helper and its checks first, since they decide everything below; then what works
     /// and what waits, in plain words; key names, commands and builds last, folded away.
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
@@ -472,7 +472,7 @@ struct HardwarePage: View {
         FeatureGrouping.groups(model.features, simulated: model.isPureSimulation, names: Self.displayName)
     }
 
-    /// Where a greyed tile's click lands: VoiceOver moves to the row too (UX r1 M3).
+    /// Where a greyed tile's click lands: VoiceOver moves to the row too.
     @AccessibilityFocusState private var voiceOverRow: String?
 
     private func featureRow(_ row: FeatureGroup.Row) -> some View {

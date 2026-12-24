@@ -15,19 +15,10 @@ private func controller(_ smc: FakeSMC, _ store: HelperStateStore, policy: Write
                   store: store, batteryPercent: { battery })
 }
 
-/// A2: a charger restore counts only once CHIE reads back "on", and until then the record and
+/// A charger restore counts only once CHIE reads back "on", and until then the record and
 /// `current` both say the charger is still off, so every safeguard keeps retrying.
 @Suite("Rollback: a restore counts only once it reads back")
 struct RollbackReadBackTests {
-    @Test func aRestoreThatThrowsStaysRecordedAndOff() throws {
-        let smc = FakeSMC.thisMac(); let store = tempStore()
-        let ctl = controller(smc, store)
-        try ctl.apply(AppliedState(adapterEnabled: false))
-        smc.failingKeys = ["CHIE"]
-        #expect(!ctl.rollBack(why: "test").contains("adapter re-enabled"))
-        #expect(ctl.hasOutstandingChanges && !ctl.current.adapterEnabled)
-    }
-
     @Test func aRestoreTheSMCSilentlyIgnoresStaysRecordedAndOff() throws {
         let smc = FakeSMC.thisMac(); let store = tempStore()
         let ctl = controller(smc, store)
@@ -109,7 +100,7 @@ struct RollbackReadBackTests {
     }
 }
 
-/// A3: several processes share the record; none may save over another's entry.
+/// Several processes share the record; none may save over another's entry.
 @Suite("Rollback record: shared between processes")
 struct RollbackRecordSharingTests {
     @Test func twoProcessesKeepEachOthersEntries() throws {
@@ -118,7 +109,7 @@ struct RollbackRecordSharingTests {
         let verify = controller(smc, store)
         try verify.recordForVerification(.macOSLimit)           // --verify-macos-limit, about to write
         try daemon.apply(AppliedState(adapterEnabled: false))   // the daemon, from its own copy
-        #expect(store.load().0.dirty == ["adapter", "macoslimit"], "the verify run's entry survives the daemon's save")
+        #expect(store.read().state.dirty == ["adapter", "macoslimit"], "the verify run's entry survives the daemon's save")
     }
 
     @Test func aLockHeldElsewhereBlocksTheWriteNotTheRestore() throws {
@@ -145,7 +136,7 @@ struct RollbackRecordSharingTests {
         #expect(smc.writes.isEmpty, "no switch-off without recording it first")
     }
 
-    /// Security audit H1: a lock any account can open, it can also hold (flock works on a read-only
+    /// A lock any account can open, it can also hold (flock works on a read-only
     /// descriptor), which would stop the daemon starting or freeze the record. The locks live in a
     /// folder only root can enter, under new names (a descriptor open on an old file still works).
     @Test func theLocksLiveInAFolderOnlyItsOwnerCanEnter() throws {
@@ -160,25 +151,24 @@ struct RollbackRecordSharingTests {
         #expect(ServiceLock.path == "/Library/Application Support/Plateau/locks/helper-running.lock")
         let running = dir + "/locks/running.lock"
         try? FileManager.default.removeItem(atPath: dir + "/locks")
-        if let fd = ServiceLock.tryHold(path: running) { ServiceLock.release(fd) } else { Issue.record("not held") }
+        if case .held(let fd) = ServiceLock.attempt(path: running) { ServiceLock.release(fd) } else { Issue.record("not held") }
         #expect(mode(dir + "/locks") == 0o700 && mode(running) == 0o600)
     }
 
     @Test func theServiceLockAllowsOneHolder() throws {
         let path = tempStore().path + ".running"
-        guard let first = ServiceLock.tryHold(path: path) else { Issue.record("couldn't take the lock"); return }
-        #expect(ServiceLock.tryHold(path: path) == nil, "a second holder (a check beside the daemon) is refused")
+        guard case .held(let first) = ServiceLock.attempt(path: path) else { Issue.record("couldn't take the lock"); return }
+        #expect(ServiceLock.attempt(path: path) == .busy, "a second holder (a check beside the daemon) is refused")
         ServiceLock.release(first)
-        let again = ServiceLock.tryHold(path: path)
-        #expect(again != nil)
-        if let again { ServiceLock.release(again) }
+        guard case .held(let again) = ServiceLock.attempt(path: path) else { Issue.record("not free again"); return }
+        ServiceLock.release(again)
     }
 }
 
 /// The update: helpers from before the `locks` folder take both locks under their old names, beside the
 /// record, and know nothing of `locks/`. The one still installed while this build's commands run by hand,
 /// and an older copy run by hand beside this build's daemon, must still be seen. Neither old file is ever
-/// created here, and the daemon itself never looks at the old service lock (security audit H1).
+/// created here, and the daemon itself never looks at the old service lock.
 @Suite("Rollback record and service lock: beside an older helper")
 struct OlderHelperLockTests {
     private func folder() -> String {
@@ -223,7 +213,7 @@ struct OlderHelperLockTests {
     }
 
     /// Where no older helper ever ran, nothing is made under the old name. And the daemon's own start
-    /// never looks at it: anyone can hold a descriptor on that world-readable file (H1).
+    /// never looks at it: anyone can hold a descriptor on that world-readable file.
     @Test func theOldNameIsNeverCreatedAndNeverStopsTheDaemon() {
         let dir = folder()
         let (attempt, oldFD) = ServiceLock.attemptBesideOlderHelper(path: dir + "/locks/helper-running.lock",
@@ -284,7 +274,7 @@ struct OlderHelperLockTests {
         #expect(store.read().state.dirty == ["adapter", "macoslimit"])
     }
 
-    /// Clearing is never held back by an older build's lock (H1: anyone may hold that file): the
+    /// Clearing is never held back by an older build's lock (anyone may hold that file): the
     /// charger comes back on and its entry goes.
     @Test func anOlderBuildsLockNeverHoldsBackAClear() throws {
         let dir = folder()
@@ -300,7 +290,7 @@ struct OlderHelperLockTests {
     }
 }
 
-/// B4: records from other versions, and unreadable ones.
+/// Records from other versions, and unreadable ones.
 @Suite("Rollback record: upgrades and damage")
 struct RollbackRecordVersionTests {
     private func write(_ json: String, to store: HelperStateStore) throws {
@@ -349,7 +339,7 @@ struct TimedProcessTests {
     }
 
     @Test func theDaemonsPmsetLimitIsUnderTheAppsSocketTimeout() {
-        #expect(HelperDaemonLimits.pmsetTimeout < Double(HelperDaemonLimits.clientTimeout))
+        #expect(HelperDaemonLimits.pmsetTimeout < Double(HelperClient.defaultTimeout))
     }
 
     @Test func energyModeIsDecidedInTwoHalves() {

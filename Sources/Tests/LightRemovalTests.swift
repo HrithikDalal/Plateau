@@ -13,37 +13,9 @@ struct LightRemovalTests {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
 
-    // 1. The protocol: AppliedState lost `led` and `confirmLED` went, so the version moved on.
-    @Test func theProtocolIsVersionFive() {
-        #expect(HelperIPC.protocolVersion >= 5)
+    // 1. The protocol. Messages of version 4 are in OlderVersionsTests.
+    @Test func theLightsCommandIsGone() {
         #expect(HelperRequest.Command(rawValue: "confirmLED") == nil)
-    }
-
-    @Test func aVersionFourRequestIsAnotherVersionNotAFailure() {
-        let apply = #"{"protocolVersion":4,"command":"apply","state":{"allowCharging":true,"adapterEnabled":true,"led":"orange","holdOnDisconnect":false}}"#
-        #expect(IncomingRequest.decode(Data(apply.utf8)) == .otherVersion(app: 4))
-        let confirm = #"{"protocolVersion":4,"command":"confirmLED","ledLooked":true}"#
-        #expect(IncomingRequest.decode(Data(confirm.utf8)) == .otherVersion(app: 4))
-        let reset = #"{"protocolVersion":4,"command":"reset"}"#
-        #expect(IncomingRequest.decode(Data(reset.utf8)) == .resetFromOtherVersion(app: 4))
-    }
-
-    /// The other direction: this app and a version 4 helper still installed, whose reply names the light
-    /// (`applied.led`, `policy.magsafeLED`, a `magsafeLED` setup row). Another version, not a broken reply.
-    @Test func aVersionFourReplyIsAnotherVersionNotAFailure() {
-        let reply = #"""
-        {"protocolVersion":4,"ok":true,"helperBuild":"6b1bbd32674a",
-         "applied":{"allowCharging":true,"adapterEnabled":true,"led":"system","holdOnDisconnect":false},
-         "policy":{"adapterControl":true,"chargeInhibit":false,"magsafeLED":false,"lowPowerMode":false,"macOSChargeLimit":true,
-                   "evidence":{},"verifiedOn":{"adapterControl":"Mac16,7 macOS 26C62"}},
-         "setup":{"features":[{"feature":"magsafeLED","consented":true,
-                               "record":{"checkVersion":1,"feature":"magsafeLED","finishedAt":"2026-12-22T11:10:06Z",
-                                         "helperSource":"6b1bbd32674a","lines":[],"result":"failed","stamp":"Mac16,7 macOS 26C62",
-                                         "switchedOffByYou":false}}]}}
-        """#
-        #expect(throws: HelperClient.ClientError.incompatible(4)) {
-            try HelperClient.decodeReply(Data(reply.utf8), wrote: true)
-        }
     }
 
     @Test func aStateThatStillNamesALightDecodes() throws {

@@ -17,11 +17,18 @@ public struct HelperLink: Equatable, Sendable {
     public private(set) var policyNote = HelperLink.notInstalledNote
     /// The helper has changed macOS's Charge Limit and not put it back (from its last reply).
     public private(set) var macOSLimitChanged = false
+    /// macOS's Charge Limit preferences from the last reply that carried them, kept through a dropped
+    /// reply: only the helper can read them. Nil: never heard, or there's no helper to hear them from.
+    public private(set) var macOSLimitPrefs: MCLValues?
+    /// Counts the replies that carried them, so the app can tell a report made after its last request.
+    public private(set) var macOSLimitPrefsCount = 0
+    /// The first of those replies that carried the values held now.
+    public private(set) var macOSLimitPrefsSince = 0
     /// The source tree the connected helper was built from (nil: not connected, or it didn't say).
     public private(set) var helperBuild: String?
     /// The helper's own probe, from its last reply (nil: it didn't send one).
     private var helperProbe: HardwareProbe?
-    /// The helper's probe while it's connected (architect 8), else nil.
+    /// The helper's probe while it's connected, else nil.
     public var probeFromHelper: HardwareProbe? { connection == .connected ? helperProbe : nil }
     private var lastSent: AppliedState?
     private var lastSentAt = Date.distantPast
@@ -39,46 +46,38 @@ public struct HelperLink: Equatable, Sendable {
     /// After a failed request, the status is asked for again at most this often.
     public static let retryInterval: TimeInterval = 5
 
-    /// Whether to ask the helper for its status now. Every 30 s while all is well; after a failed
-    /// request, at the next tick at least 5 s on, so one dropped reply can't run past the helper's 90 s
-    /// heartbeat timeout (at a 20 s update interval, waiting 30 s more for the poll could, and the
-    /// charger would come back on mid-discharge). The 5 s keeps a hung helper from collecting a queue of
-    /// requests (each can take 2 s to time out; ticks can come every 2 s, or 0.35 s after a change).
+    /// Whether to ask for the helper's status now: every 30 s, or 5 s after a failed request. Sooner, a
+    /// hung helper would collect a queue of requests; later, one dropped reply could run past the
+    /// helper's 90 s heartbeat timeout, and the charger would come back on mid-discharge.
     public func statusPollDue(lastCheck: Date, now: Date) -> Bool {
-        // The wall clock was set back (engineer r1 minor 4): without this nothing would be due until it
+        // The wall clock was set back: without this nothing would be due until it
         // caught up again, and the heartbeat would stop.
         if now < lastCheck { return true }
         if case .error = connection { return now.timeIntervalSince(lastCheck) >= Self.retryInterval }
         return now.timeIntervalSince(lastCheck) > Self.heartbeatInterval
     }
 
-    /// What the periodic check (`statusPollDue`) sends. Normally a status poll. While the link is in
-    /// error (a request failed or timed out; not "not installed", not another protocol), the retry
-    /// carries an instruction: `apply`. A reply that never reaches the app doesn't mean the helper didn't
-    /// act, so with only status polls neither a Stop nor a discharge's heartbeat would reach it until the
-    /// link recovered, and the helper's 90 s timeout would be what switched the charger back on. One
-    /// request per retry slot (every `retryInterval`): it counts as the heartbeat, and `stateToSend` waits
-    /// until a reply says the link is back.
+    /// What the periodic check (`statusPollDue`) sends. Normally a status poll. In a link error the helper
+    /// may still be acting, with only its replies lost, so the retry is an `apply`: it counts as the
+    /// heartbeat and carries a Stop, which would otherwise wait for the helper's 90 s timeout.
     ///
-    /// What it carries is NOT the app's state of the moment: a failed reply disables the policy, and the
-    /// rules then compute a state as if nothing were allowed (a different limit, no heat pause), which
-    /// could switch the charger off unasked. The retry repeats the last state sent while connected, and
-    /// the only change it takes from `wanted` is the charger coming back on (a Stop, the end of a
-    /// discharge or of a heat pause): never switched off anew, nothing else.
-    /// With nothing sent while connected, it stays a status poll.
+    /// It repeats the last state sent while connected and takes one change from `wanted`: the charger
+    /// coming back on. The app's state of the moment isn't used: a failed reply disables the policy, and
+    /// rules worked out without it could switch the charger off unasked. With nothing sent while
+    /// connected, it stays a status poll.
     public mutating func pollRequest(wanted: AppliedState?, now: Date) -> HelperRequest {
         // Another protocol version: one reset, the only request a helper of another version honours, so
-        // a charger it holds off for an app that no longer matches comes back on (architect r1 minor 3).
+        // a charger it holds off for an app that no longer matches comes back on.
         if case .incompatible = connection, !resetSentWhileIncompatible {
             resetSentWhileIncompatible = true
             return HelperRequest(command: .reset)
         }
         guard case .error = connection, let wanted, var base = connectedState else { return HelperRequest(command: .status) }
-        // The charger coming back on is decided before the bound below (architect r3 minor 1): a Stop
+        // The charger coming back on is decided before the bound below: a Stop
         // pressed late in an outage goes at once, not when the helper's watchdog gets round to it. It is
         // sent once (connectedState then has the charger on), so it can't keep the watchdog away for good.
         let releasing = wanted.adapterEnabled && !base.adapterEnabled
-        // Engineer r2 MAJOR: each retry counts as contact, so repeating a state for good would keep
+        // Each retry counts as contact, so repeating a state for good would keep
         // the helper's watchdog from ever restoring the defaults. Past its timeout with no reply,
         // only status polls go (they don't count), and the watchdog does what it's for.
         let withinBound = now >= lastReplyAt && now.timeIntervalSince(lastReplyAt) <= HelperIPC.heartbeatTimeout
@@ -124,6 +123,11 @@ public struct HelperLink: Equatable, Sendable {
         helperBuild = r.helperBuild
         if let p = r.probe { helperProbe = p }
         if let changed = r.macOSLimitChanged { macOSLimitChanged = changed }
+        if let prefs = r.macOSLimitPrefs {
+            macOSLimitPrefsCount += 1
+            if prefs != macOSLimitPrefs { macOSLimitPrefsSince = macOSLimitPrefsCount }
+            macOSLimitPrefs = prefs
+        }
         return r.ok ? nil : r.error
     }
 
@@ -140,32 +144,31 @@ public struct HelperLink: Equatable, Sendable {
 
     /// The helper answered in another protocol version: writes count as disabled until it's reinstalled.
     public mutating func markIncompatible(_ helperVersion: Int?) {
-        known = true
-        connection = .incompatible(helperVersion)
-        policy = .disabled
-        policyNote = "Helper from another version of Plateau: it changes nothing until it's updated."
-        lastSent = nil
-        connectedState = nil
-        confirmedOff = false
-        helperProbe = nil
+        loseHelper(.incompatible(helperVersion), note: "Helper from another version of Plateau: it changes nothing until it's updated.")
     }
 
     /// The socket isn't there at all: the helper is not installed (or not running).
     public mutating func markNotInstalled() {
+        loseHelper(.notInstalled, note: Self.notInstalledNote)
+    }
+
+    /// No helper to work with: nothing it said or was sent counts any more.
+    private mutating func loseHelper(_ now: HelperConnection, note: String) {
         known = true
-        connection = .notInstalled
+        connection = now
         policy = .disabled
-        policyNote = Self.notInstalledNote
+        policyNote = note
         lastSent = nil
         connectedState = nil
         confirmedOff = false
         helperProbe = nil
+        macOSLimitPrefs = nil
     }
 
     /// Whether Plateau has the charger switched off right now, as far as the helper last confirmed.
     /// Expires when the helper's watchdog would have switched it back on without hearing from the app.
     public func chargerHeldOff(now: Date) -> Bool {
-        // A clock set back doesn't stretch it (engineer r2 minor 4).
+        // A clock set back doesn't stretch it.
         confirmedOff && now >= confirmedAt && now.timeIntervalSince(confirmedAt) < HelperIPC.heartbeatTimeout
     }
 
@@ -185,7 +188,7 @@ public struct HelperLink: Equatable, Sendable {
     public mutating func handBack() {
         confirmedOff = false
         lastSent = nil
-        connectedState = nil   // engineer r2 minor 3: a retry later must not repeat what was handed back
+        connectedState = nil   // a retry later must not repeat what was handed back
     }
 
     /// Forces the next `stateToSend` to send, whatever changed.

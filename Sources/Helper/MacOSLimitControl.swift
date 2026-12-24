@@ -1,26 +1,6 @@
 import Foundation
 import Darwin
 
-/// The two values that make up macOS's Manual Charge Limit, as stored in root's
-/// `com.apple.smartcharging.topoffprotection` preferences. Nil means "key absent".
-///
-/// Source: the open-source `batt` (github.com/charlie0129/batt, pull 166, `pkg/powerui`), which on
-/// macOS 27 writes `MCLFeatureState = 1` and `mclLimitValue = <percent>` there and then posts
-/// `com.apple.smartcharging.defaultschanged`. Not verified on this Mac until `--verify-macos-limit`
-/// passes. The domain also holds battery-learning data: only these two keys are ever touched.
-struct MCLValues: Codable, Equatable, Sendable {
-    var featureState: Int?
-    var limit: Int?
-
-    static let domain = "com.apple.smartcharging.topoffprotection"
-    static let featureStateKey = "MCLFeatureState"
-    static let limitKey = "mclLimitValue"
-    static let changedNotification = "com.apple.smartcharging.defaultschanged"
-    /// What Plateau will set: macOS's own range in System Settings. Below 80% reportedly registers too,
-    /// but that is unverified, so it is refused.
-    static let allowedRange = 80...100
-}
-
 /// Reads and writes the two MCL values. Injected so tests never touch real preferences.
 protocol MacOSLimitAccess: AnyObject {
     func read() -> MCLValues

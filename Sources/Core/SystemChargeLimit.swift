@@ -37,6 +37,13 @@ public struct SystemChargeLimit: Equatable, Sendable {
         case unknown(String)
     }
 
+    /// What Plateau sets macOS's limit to; the helper refuses anything else. The one place this is decided.
+    /// System Settings stops at 80%, but macOS takes less: 75% was taken and held on this Mac (macOS 27.3)
+    /// on 2026-12-23, and limits down to 50% are reported on other Macs with macOS 27.
+    public static let settableRange = 50...100
+    /// The lowest limit System Settings offers.
+    public static let systemSettingsMinimum = 80
+
     public var reading: Reading
 
     public init(_ reading: Reading) { self.reading = reading }
@@ -46,17 +53,6 @@ public struct SystemChargeLimit: Equatable, Sendable {
     public var effectiveLimit: Int? {
         guard case .limits(let entries) = reading else { return nil }
         return entries.filter(\.isActive).compactMap(\.soc).min()
-    }
-
-    /// Whether macOS lets the battery charge to full: no limit, or a limit of 100%. Plateau treats the
-    /// two alike everywhere, because which of them macOS reports after a 100% write is not yet known on
-    /// this Mac (checked live when Top up first runs). Nil when the reading is unknown.
-    public var chargesToFull: Bool? {
-        switch reading {
-        case .unknown: return nil
-        case .none: return true
-        case .limits: return effectiveLimit.map { $0 >= 100 } ?? true
-        }
     }
 
     /// True when macOS holds a limit the user set themselves (System Settings), as opposed to

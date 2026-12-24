@@ -12,13 +12,14 @@ import Foundation
 ///  2. Target = the current limit + `raiseBy` (90% for an 80% limit). The gap is wide on purpose: macOS
 ///     reportedly resumes charging only about 5 points below its limit.
 ///  3. Record the original values on disk, write the target, read the preferences back.
-///  4. Watch `battlimit` for up to `settleSeconds` until macOS reports the target.
+///  4. Watch `battlimit` for up to `settleSeconds` until macOS reports the target. The no-limit form sets
+///     a lower limit on a charging battery, which macOS takes only at the next percent, so it watches as
+///     step 6 does.
 ///  5. Watch the battery for up to `chargeWaitSeconds` until a fresh gauge refresh (read twice, as in the
 ///     charger check) shows it charging.
 ///  6. Restore the recorded values exactly, read them back, and watch `battlimit` for the original limit.
 ///     While the battery charges, macOS takes a lower limit only at the battery's next percent change
-///     (or once charging stops): seen on this Mac on 2026-12-18 (about 4 minutes), and described in
-///     `batt`'s pkg/powerui. So this watch lasts until one of those happens plus `restoreGraceSeconds`,
+///     (or once charging stops), which can take minutes. So this watch lasts until one of those happens plus `restoreGraceSeconds`,
 ///     capped at `restoreCapSeconds`.
 ///  7. Watch the battery again until a fresh refresh shows it no longer charging: up to `chargeWaitSeconds`,
 ///     plus `secondsPerPointUnder` for each point the battery started under the limit.
@@ -95,6 +96,8 @@ struct MacOSLimitVerification {
     static let settleSeconds: TimeInterval = 30
     /// After the battery's percent changes or charging stops, how long macOS gets to report the original.
     static let restoreGraceSeconds: TimeInterval = 60
+    /// The same for the no-limit form, both ways: `batt` and Ampere report macOS taking up to 82 s.
+    static let noLimitGraceSeconds: TimeInterval = 90
     /// The longest the restore watch lasts with neither of those happening.
     static let restoreCapSeconds: TimeInterval = 600
     static let pollSeconds: TimeInterval = 2
@@ -125,7 +128,7 @@ struct MacOSLimitVerification {
         guard ctl.outstandingChanges(ignoringMacOSLimit: true).isEmpty else {
             return Report(outcome: .refused("Plateau has an outstanding change on record. Run --reset first"))
         }
-        // A limit Plateau holds for the person (call 1): the check starts from it, puts exactly it back,
+        // A limit Plateau holds for the person: the check starts from it, puts exactly it back,
         // and leaves the person's own original on record.
         let hold = ctl.macOSLimitHold
         let before = env.readLimit()
@@ -197,7 +200,7 @@ struct MacOSLimitVerification {
         let restoreWord = form == .noLimit ? "start again" : "stop"
         func shown(_ l: Int?) -> String { l.map { "\($0)%" } ?? "no limit" }
 
-        // Call 3: what the check found goes on record before anything is written, so a crash still restores it.
+        // What the check found goes on record before anything is written, so a crash still restores it.
         do { try ctl.setCheckRestore(original) } catch {
             return refused("the check's restore couldn't be recorded (\(error)), so nothing was written")
         }
@@ -206,7 +209,7 @@ struct MacOSLimitVerification {
         do {
             try ctl.setMacOSLimit(target, verifying: true)
             env.log("preferences read back: state 1, limit \(target)")
-            switch watch(until: target) {
+            switch form == .noLimit ? watchLowered(to: target) : watch(until: target) {
             case .seen(let after):
                 env.log("macOS now reports \(target)% (after about \(Int(after)) s)")
                 env.log("CHLT at \(target)%: \(env.readCHLT() ?? "unreadable")")
@@ -220,7 +223,8 @@ struct MacOSLimitVerification {
                 case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
                 case .stopped(let why): outcome = .interrupted(why)
                 }
-            case .notSeen(let last): outcome = .inconclusive("macOS still reports \(shown(last)) after \(Int(Self.settleSeconds)) s")
+            case .notSeen(let last, let when): outcome = .inconclusive("macOS still reports \(shown(last)) \(when)")
+            case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
             case .stopped(let why): outcome = .interrupted(why)
             }
         } catch {
@@ -247,12 +251,13 @@ struct MacOSLimitVerification {
         try? ctl.setCheckRestore(nil)
         env.onRestored()
         env.log("waiting for macOS to report \(shown(beforeLimit)) again (while charging it takes a lower limit at the battery's next percent; up to \(Int(Self.restoreCapSeconds)) s) …")
-        switch watchRestore(until: beforeLimit) {
+        let grace = form == .noLimit ? Self.noLimitGraceSeconds : Self.restoreGraceSeconds
+        switch watchTaken(beforeLimit, grace: grace, what: "the restore") {
         case .seen(let after, let trigger):
             env.log("macOS reports \(shown(beforeLimit)) again (after about \(Int(after)) s\(trigger.map { "; \($0)" } ?? ""))")
             env.log("CHLT after: \(env.readCHLT() ?? "unreadable")")
         case .notApplied(let last, let trigger):
-            env.log("The preferences are back as recorded, but macOS still reports \(shown(last)), not the original \(shown(beforeLimit)), \(Int(Self.restoreGraceSeconds)) s after \(trigger).")
+            env.log("The preferences are back as recorded, but macOS still reports \(shown(last)), not the original \(shown(beforeLimit)), \(Int(grace)) s after \(trigger).")
             env.log("Set it in System Settings → Battery. --reset won't help: the preferences already hold the original and the record is cleared.")
             return report(.restoreNotApplied("macOS still reports \(shown(last)) after \(trigger)"))
         case .unconfirmed(let last, let why):
@@ -325,7 +330,7 @@ struct MacOSLimitVerification {
         }
     }
 
-    private enum RestoreWatch {
+    private enum TakenWatch {
         /// Seen after this many seconds; the second value says what came first, if anything did.
         case seen(TimeInterval, String?)
         /// Not seen within the grace after this trigger ("the battery went from 80% to 81%").
@@ -336,17 +341,17 @@ struct MacOSLimitVerification {
     }
 
     /// Polls `battlimit` and the battery until macOS reports `limit`. Ends `notApplied` once
-    /// `restoreGraceSeconds` have passed since the battery's percent changed or charging stopped (or
+    /// `grace` has passed since the battery's percent changed or charging stopped (or
     /// since the start, if it wasn't charging), `unconfirmed` at the cap or on an unplugged reading, and
-    /// `stopped` on a stop: the preferences are already restored, so a stop needn't wait.
+    /// `stopped` on a stop. `what`: the write being watched, for the log ("the restore").
     /// Logs only when something changes, plus once a minute.
-    private func watchRestore(until limit: Int?) -> RestoreWatch {
+    private func watchTaken(_ limit: Int?, grace: TimeInterval, what: String) -> TakenWatch {
         var waited: TimeInterval = 0
         let first = env.readBattery()
         let basePercent = first?.percent
         var trigger: (at: TimeInterval, what: String)?
         if let first, first.amperageMA <= Self.notChargingMA {
-            trigger = (0, "the restore, with the battery not charging (\(first.amperageMA) mA)")
+            trigger = (0, "\(what), with the battery not charging (\(first.amperageMA) mA)")
         }
         var lastLine = ""
         var lastLogAt: TimeInterval = -60
@@ -370,7 +375,7 @@ struct MacOSLimitVerification {
                 }
                 if let t = trigger { env.log("  +\(Int(waited)) s: \(t.what)") }
             }
-            if let t = trigger, waited - t.at >= Self.restoreGraceSeconds { return .notApplied(last, t.what) }
+            if let t = trigger, waited - t.at >= grace { return .notApplied(last, t.what) }
             if waited >= Self.restoreCapSeconds {
                 return .unconfirmed(last, "\(Int(Self.restoreCapSeconds)) s passed without the battery's percent changing")
             }
@@ -380,7 +385,20 @@ struct MacOSLimitVerification {
         }
     }
 
-    private enum Watch { case seen(TimeInterval), notSeen(Int?), stopped(String) }
+    /// `notSeen`: what macOS last reported, and when that was ("after 30 s").
+    private enum Watch { case seen(TimeInterval), notSeen(Int?, String), unplugged, stopped(String) }
+
+    /// The no-limit form's lower limit, set while the battery charges: waits for the next percent.
+    private func watchLowered(to limit: Int) -> Watch {
+        env.log("while charging macOS takes a lower limit at the battery's next percent (up to \(Int(Self.restoreCapSeconds)) s) …")
+        switch watchTaken(limit, grace: Self.noLimitGraceSeconds, what: "the change") {
+        case .seen(let after, _): return .seen(after)
+        case .notApplied(let last, let trigger): return .notSeen(last, "\(Int(Self.noLimitGraceSeconds)) s after \(trigger)")
+        case .unconfirmed(_, Self.unpluggedWhileRestoring): return .unplugged
+        case .unconfirmed(let last, let why): return .notSeen(last, "(\(why))")
+        case .stopped(let why, _): return .stopped(why)
+        }
+    }
 
     /// Polls `battlimit` until it reports `limit` (nil: no limit), the time runs out, or a stop arrives.
     private func watch(until limit: Int?) -> Watch {
@@ -391,7 +409,7 @@ struct MacOSLimitVerification {
             last = now.effectiveLimit
             env.log("  +\(Int(waited)) s: \(Self.describe(now))")
             if !now.isUnknown, last == limit { return .seen(waited) }
-            if waited >= Self.settleSeconds { return .notSeen(last) }
+            if waited >= Self.settleSeconds { return .notSeen(last, "after \(Int(Self.settleSeconds)) s") }
             if let why = env.stop.reason { return .stopped(why) }
             env.wait(Self.pollSeconds)
             waited += Self.pollSeconds

@@ -41,7 +41,7 @@ struct PopoverLayoutTests {
         #expect(l.entries.last?.section == .history)
     }
 
-    /// Designer #14: drag a section onto another's row to take its place, either way.
+    /// Drag a section onto another's row to take its place, either way.
     @Test func droppingASectionOnAnotherTakesItsPlace() {
         var l = PopoverLayout()
         let order = { l.entries.map(\.section) }

@@ -16,12 +16,13 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | | Without the helper | With the helper |
 |---|---|---|
 | Monitoring, health, temperature, history, dashboard, popover | ✅ | ✅ |
-| The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (80–100%) |
+| The 80% limit | ✅ held by macOS; change it in System Settings | ✅ also settable from Plateau and from schedules (50–100%) |
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
 | Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (its check passed 2026-12-21) |
 | Low Power Mode rules | ❌ | ✅ once `powerMode` is on (the Energy Mode check; version 2 from protocol 6), since Low Power Mode is Energy Mode's Low Power |
-| Heat protection | ❌ | ✅ once `adapterControl` is on, through the charger switch (no live trial yet) |
-| Limits below 80% | ❌ | ❌ Plateau sets macOS's limit only within 80–100% |
+| Pause charging | ❌ | ✅ once `macOSChargeLimit` is on, from 50% (tried live 2026-12-24) |
+| Heat protection | ❌ | ✅ once `macOSChargeLimit` is on, on macOS's limit; the charger switch (`adapterControl`) covers under 50% (no live trial yet) |
+| Limits below 80% | ❌ | ✅ down to 50% (75% checked 2026-12-23) |
 | Sailing, stop on sleep, keep the limit after quitting | ❌ | ❌ removed 2026-12-23: they need a pause key this Mac doesn't have. macOS's limit keeps holding after Plateau quits and lets the battery sit a little under it |
 | Root code running all the time | none | about 2,000 lines, reviewed; writes nothing until a switch is on |
 
@@ -293,8 +294,6 @@ battery, so macOS's limit couldn't be read (known: it goes quiet on battery). No
   runs; unexplained.
 - Another line of Plateau, built by a second developer on top of `2f27135`, was read on 2026-12-19 and kept
   separate: nothing was merged, and its ideas used here were rewritten for this code.
-- Goal (user, 2026-12-19): a local app for this Mac, maybe shared with friends. No selling, no
-  open-sourcing, no Xcode for now.
 
 ### macOS's limit can go unreported on battery (found and fixed 2026-12-19, app only)
 - Seen in the trial recorder: on battery `pmset -g battlimit` says "No battery level limits set" (from
@@ -459,7 +458,8 @@ reinstall from the latest commit.
   minutes.
 - Wording: "Needs helper" comes before "Off until checked" when the helper isn't installed; Discharge
   says "Below the limit" vs "At the limit" and its tile names the target ("To 80%"); calibration gives
-  one reason; "Pause charging" is now "Set limit to the current charge" (what it always did) and never
+  one reason; "Pause charging" is now "Set limit to the current charge" (what it did then; since 2026-12-23
+  "Pause charging" is a real pause) and never
   changes a saved limit that has no effect; the schedule form says what a task would really do here
   before it's added, and its limit stepper offers only 80–100% where macOS sets the limit.
 - VoiceOver: keep-awake menu named with its state; segmented controls in rows named; calibration steps
@@ -771,8 +771,7 @@ and the installer's check, along with their 9 tests and 2 screenshots. 676 tests
 concurrency is 0 for both. Nothing now detects another battery app; SAFETY §3 says so. New helper:
 SHA-256 `d29db6952c923db826473e175a97187193f231dd2d0402dd7f4e7373cd920144`, source `44274d41…`,
 protocol 3 (unchanged, so the installed `90d82dd3…` helper keeps working with the new app until it's
-reinstalled). The README was rewritten for newcomers, and the repo is now private on GitHub
-(HrithikDalal/Plateau), with release v0.1.0 holding the app as a zip.
+reinstalled). The README was rewritten for newcomers, and release v0.1.0 held the app as a zip.
 
 **In-app helper, stage 1 (2026-12-21, version 0.2.0).** Design:
 [docs/superpowers/specs/2026-12-21-in-app-helper-design.md](superpowers/specs/2026-12-21-in-app-helper-design.md);
@@ -1164,10 +1163,11 @@ that needed it:
   is the charger switch alone (no `allowCharging` or `holdOnDisconnect`), and the watchdog always goes
   back to the defaults. A policy's `chargeInhibit` is read and ignored. A rollback record that lists
   `inhibit` loads without it (`Mechanism.retired`), and an unreadable record assumes only the charger.
-  Still protocol 6: that version hasn't shipped.
+  Protocol 6, released as 0.2.0 later that day.
 - **App:** Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay awake until the
   limit and the "Control while asleep" row are gone. Quitting always sends a reset: the charger comes
-  back on, and macOS's own limit keeps holding. Heat protection always runs on the charger switch. The
+  back on, and macOS's own limit keeps holding. Heat protection ran on the charger switch
+  (it moved to macOS's limit later that day: next section). The
   simulator pretends to be this Mac: the charger switch and macOS's limit, no pause key.
 - **Older files still load** (`PauseKeyRemovalTests`): saved settings and state with the removed
   switches, a policy naming `chargeInhibit`, and a record listing `inhibit` (beside `adapter`, the
@@ -1176,13 +1176,60 @@ that needed it:
   updated separately.
 - Results at `2869e59`: 945 tests in 151 suites pass, admin script 32 cases.
 
-### What's installed on this Mac now (read 2026-12-23)
+### Pause charging, and heat protection on macOS's limit (2026-12-23; code only, fakes; nothing installed)
 
-The one-password setup build (protocol 4), installed and then updated from the app on 2026-12-22. Its
-check records (result only): charger switch, macOS's Charge Limit, power sample and Energy Mode
-(check version 1) passed; the MagSafe light failed (that feature is gone). The old lock names beside
-the record are still there; installing this build removes them. After the protocol 6 update, Energy
-Mode stays off until its version 2 check passes (it reruns by itself).
+After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pausing charging").
+
+- **Rules** (`ChargeController`): one temporary limit serves Top up, calibration, a pause and heat
+  protection. `macOSLimitLiftedFrom` is the user's limit to put back, `macOSLimitLiftedTo` the temporary
+  one (nil means 100). `pausedAt` and `heatHoldAt` are fixed when they start.
+- **Helper:** every reply says what macOS's preferences hold (`HelperResponse.macOSLimitPrefs`), and a
+  temporary change names the value it replaces (`HelperRequest.macOSLimitOnlyOver`). Protocol 7:
+  0.2.0's helper (6) neither reports nor checks, so Plateau asks for the helper update first.
+- **One decision step:** `ChargeController.reconcileMacOSLimit` (`MacOSLimitLift.swift`) compares the record
+  with those preferences and takes one step. `AppModel+MacOSLimit.swift` sends it. A request's outcome only
+  decides messages and when to try again. The first version judged by outcomes; its review found lost and
+  late answers that left the pause's limit in place or saved the wrong limit as the user's.
+- **App:** `AppModel+Pause.swift`; the row under the popover's tiles, Charge Control, the right-click menu,
+  the schedule action, `plateau://pause` and `plateau://resume`. `pause` used to set the limit to the
+  current charge, and saved schedules that did so now pause.
+- **Also fixed (in 0.2.0 too):** choosing the old limit again before macOS had switched to the new one was
+  ignored, because it was compared with the limit still in force.
+- **What a second review broke** (`PauseTroubleTests`): the battery unreadable during a pause, the simulator
+  switched on during one, a clock change, sleep during a Top up that heat paused, quitting during a setup
+  check, a limit chosen in Plateau just after one in System Settings. Each has a test that failed first.
+- **Tidied:** `AppModel.swift` split (`+Links`, `+Schedule`, `+QuickActions`, `+Persistence`); tests filed by
+  subject, with one `FakeMac.launch` and the fakes in files of their own. Left for later: the Low Power and
+  High Power rules' two hand-written retry machines in `AppModel+EnergyMode.swift` could share one type.
+
+- **What the last reviews found** (2026-12-24; a code review, a security and usability review, and one more of
+  their fixes): five rarer ways to a wrong limit, a request that crashed the helper in Apple's JSON decoder, three
+  different instructions for updating from 0.2.0, `plateau://stop` switching a setting off unasked. A crash
+  between saving the helper's record and writing the limit no longer makes a pause's level the one to go back
+  to (`HelperState.macOSLimitReplaced`).
+- **The helper's record** (`InterruptedWriteTests`): a helper that dies in the middle of a change, or of a setup
+  check while Plateau holds a limit, still knows whose limit is whose. A reviewer's model tried every order of
+  changes, failures and crashes it covers (`review-0.3.0-helper-record.md` in the review outputs).
+- **Known and left:** `--reset` or uninstalling while macOS charges to full during a pause (Charge to Full Now)
+  forgets your limit, so the pause's level could stay if macOS goes back to it: see what macOS does first, in the
+  live checks. A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
+  Plateau crashing before the helper's next reply: the one from System Settings stays. The helper dying just
+  before it writes a lasting limit over a newer System Settings choice: `--reset` goes back to the older one.
+- Results for 0.3.0: 1,161 tests in 153 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
+
+**To try live, each with your approval:** pause while charging (one point above the charge), resume with less
+than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
+Charge to Full Now during a pause (read both preferences during it and after the charge ends), another limit in System Settings during a pause,
+and heat protection with its threshold set just under the battery's temperature.
+
+### What's installed on this Mac now (read 2026-12-24)
+
+0.3.0 (build 4), app and helper (protocol 7), updated from the app.
+
+**Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
+(SAFETY §1a). Pause while charging, Resume 2 points under the limit, Quit during a pause, and
+force quit then reopen, and another limit in System Settings during a pause: all worked (SAFETY §1a). The other
+checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)
 

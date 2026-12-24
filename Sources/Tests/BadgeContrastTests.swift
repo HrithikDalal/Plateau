@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// UX audit #8: badges are solid pills with ink text and an ink status mark. They sit on the window
+/// Badges are solid pills with ink text and an ink status mark. They sit on the window
 /// (dashboard pages) and on the popover's backdrop, where the token at 14% alone is too dark for dusk
 /// and ember ink in dark mode (4.3:1 and 4.4:1). So `Chip` lays an instrument surface under its tint,
 /// as `Palette.tint` assumes; this checks the ink on that pill over each place it sits.

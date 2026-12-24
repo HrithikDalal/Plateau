@@ -1,9 +1,9 @@
 import Foundation
 import Testing
 
-/// Engineer E6: a "going to sleep" latch in the helper. Between macOS's "will sleep" and "has powered on"
-/// no request may switch the charger off: an `apply` queued behind the sleep notification used to be
-/// honoured, undoing the switch-on just made, with nothing awake to supervise the discharge.
+/// Between macOS's "will sleep" and "has powered on" no request may switch the charger off: an `apply`
+/// queued behind the sleep notification would undo the switch-on just made, with nothing awake to
+/// supervise the discharge.
 @Suite("Helper sleep latch: nothing switches the charger off on the way to sleep")
 struct SleepLatchTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -118,8 +118,7 @@ struct SleepLatchWiringTests {
     /// can't switch the charger off, even if one is handled after the notification.
     @Test func sleepLatchesAndWakeResumes() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.startDischarge(to: 60) == nil)
         mac.run(10, model: model)
         #expect(mac.chargerOff)
@@ -143,8 +142,7 @@ struct SleepLatchWiringTests {
     /// switches the charger off again.
     @Test func anAppThatWakesFirstResumesOnALaterResend() {
         let mac = FakeMac()
-        let model = AppModel(launchMode: .normal, persist: false, hooks: mac.hooks)
-        model.start()
+        let model = mac.launch()
         #expect(model.startDischarge(to: 60) == nil)
         mac.run(10, model: model)
         #expect(mac.chargerOff)

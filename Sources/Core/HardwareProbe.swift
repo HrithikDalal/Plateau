@@ -30,15 +30,13 @@ public struct HardwareProbe: Codable, Equatable, Sendable {
 
     public static let none = HardwareProbe()
 
-    /// Architect 8: the probe the app goes by while the helper is connected. The helper runs as root and
-    /// is what writes, so what it found for the mechanism it controls (the charger) wins: it can read keys the app can't. The readings the app takes itself (temperature,
-    /// power) stay this probe's: a key root can read may not be readable by the app. The key report adds
-    /// the helper's entries.
+    /// The probe the app goes by while connected: the helper's finding for the charger switch, which it
+    /// writes as root, and the app's own readings (temperature, power), since a key root can read may not
+    /// be readable by the app. The key report adds the helper's entries.
     ///
-    /// Where the helper found nothing, the app's own finding stays. The helper probes once at start and
-    /// again only when a write needs a key it hasn't found (E5), so a key it couldn't read at start stays
-    /// missing from its replies until something asks for it. Dropping the app's finding there would hide
-    /// the feature, so nothing would ever ask. The helper still decides: it refuses a write it can't make.
+    /// Where the helper found nothing, the app's finding stays: the helper looks again only when a write
+    /// needs the key, so hiding the feature would mean nothing ever asks. The helper still refuses a write
+    /// it can't make.
     public func preferringControls(of helper: HardwareProbe?) -> HardwareProbe {
         guard let helper, helper.smcAvailable else { return self }
         var p = self

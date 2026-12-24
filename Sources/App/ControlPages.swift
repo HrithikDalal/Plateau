@@ -14,7 +14,7 @@ struct ChargeControlPage: View {
             PageSection(title: "Limit") {
                 SettingRow(title: "Charge limit",
                            detail: model.canSetMacOSLimit
-                               ? "Plateau sets macOS's own Charge Limit, from 80% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it."
+                               ? "Plateau sets macOS's own Charge Limit, from \(LimitInput.macOSRange.lowerBound)% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it. System Settings goes no lower than 80%, so moving its slider replaces a lower limit."
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint
                                : model.nothingHoldsALimit
@@ -26,19 +26,19 @@ struct ChargeControlPage: View {
                            feature: f(.chargeLimit), disableWhenUnavailable: false) {
                     if model.canSetMacOSLimit {
                         HStack(spacing: Space.s) {
-                            if model.macOSLimitChangedByPlateau {
+                            if model.canUndoLimitChange {
                                 Button("Undo Plateau's change") { model.restoreMacOSLimit() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .fixedSize()
-                                    .help("Sets macOS's Charge Limit back to what it was before Plateau first changed it")
+                                    .help("Sets macOS's Charge Limit back to your earlier one, from outside Plateau")
                             }
                             Slider(value: Binding(get: { Double(model.limitInForce) },
                                                   set: { model.setLimit(LimitInput.snap($0, range: LimitInput.macOSRange, step: 5)) }),
-                                   in: 80...100) { Text("Charge limit") }
+                                   in: Double(LimitInput.macOSRange.lowerBound)...Double(LimitInput.macOSRange.upperBound)) { Text("Charge limit") }
                                 .labelsHidden().frame(width: 130)
                             Text("\(model.limitInForce)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
                     } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
-                        // Read-only: set in System Settings, where macOS's Charge Limit lives (UX audit #2).
+                        // Read-only: set in System Settings, where macOS's Charge Limit lives.
                         HStack(spacing: Space.s) {
                             Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                             Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
@@ -54,6 +54,14 @@ struct ChargeControlPage: View {
                                 // No `step`: on macOS a stepped slider draws a row of tick marks under the track.
                             Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue).frame(width: 40, alignment: .trailing)
                         }
+                    }
+                }
+                Hairline()
+                SettingRow(title: model.pauseTitle, detail: model.pauseDetail, feature: f(.pauseCharging)) {
+                    let why = model.controller.pausedAt == nil ? model.pauseBlocker : nil
+                    HStack(spacing: Space.s) {
+                        if let why, model.canUse(.pauseCharging) { BlockerCaption(text: why.short) }
+                        PauseButton(blocker: why) { model.togglePause() }
                     }
                 }
             }
@@ -75,10 +83,10 @@ struct ChargeControlPage: View {
                             Button("Stop discharge") { model.stopDischarge() }.plateauButton(.secondary, tint: Theme.ochre)
                         } else {
                             // The same blockers as the popover's tile, with the reason beside the button, not
-                            // a silent dashed button (designer r2 minor 8, UX r1 M11).
+                            // a silent dashed button.
                             let why = model.dischargeBlocker(to: dischargeTarget)
                             // The row's chip already names a feature-level reason ("Needs helper"); the
-                            // caption is for the moment's reason only ("At or below 60%", "Plug in first").
+                            // caption is for the moment's reason only ("Battery at 58%", "Plug in first").
                             if let why, model.canUse(.discharge) { BlockerCaption(text: why.short) }
                             Button("Discharge") {
                                 if let why = model.startDischarge(to: dischargeTarget) { model.say("Discharge didn't start: \(why.lowercasedFirst).") }
@@ -86,7 +94,7 @@ struct ChargeControlPage: View {
                                 .plateauButton(.secondary, tint: Theme.ochre)
                                 .disabled(why != nil)
                                 .help(why?.full ?? "Run from the battery to \(dischargeTarget)%")
-                                // Heard with hints off, as on the tiles (UI r4 m3); the caption is then hidden.
+                                // Heard with hints off, as on the tiles; the caption is then hidden.
                                 .accessibilityValue(why?.short ?? "")
                         }
                     }
@@ -109,8 +117,7 @@ struct ChargeControlPage: View {
 
             PageSection(title: "Heat") {
                 SettingRow(title: "Heat protection",
-                           detail: "Stop charging when the battery is warmer than the threshold, by switching the charger off for 5 minutes at a time: the Mac runs from the battery, never to \(ChargeController.heatChargerFloor)% or below. The charger then stays on for at least 5 minutes, so the battery gets charge back between pauses; a load heavier than the charger can still bring the charge down."
-                               + (model.snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? ""),
+                           detail: model.heatDetail,
                            feature: f(.heatProtection)) {
                     HStack(spacing: Space.s) {
                         let heatOn = model.shownOn(model.settings.heatProtectionEnabled, feature: .heatProtection)
@@ -139,7 +146,7 @@ struct CalibrationPage: View {
 
     var body: some View {
         let run = model.controller.calibration
-        // Why it can't start, said once, with the way on (UX audit #9): no badge beside the button then.
+        // Why it can't start, said once, with the way on: no badge beside the button then.
         let notice = model.calibrationNotice(helper: helperShown)
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Progress", accessory: {
@@ -244,10 +251,45 @@ struct CalibrationPage: View {
 }
 
 /// The short reason beside a button that can't be used right now ("Plug in first").
-private struct BlockerCaption: View {
+struct BlockerCaption: View {
     let text: String
     var body: some View {
         Text(text).font(TypeScale.footnote).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
             .accessibilityHidden(true)   // the button carries it as its value
+    }
+}
+
+/// Pause or Resume, the same in the menu-bar window and on Charge Control.
+struct PauseButton: View {
+    @Environment(AppModel.self) private var model
+    var blocker: (full: String, short: String)?
+    /// While blocked, the button is the reason instead, and a click runs `action`, which opens the row that
+    /// says more (as on the tiles).
+    var explains = false
+    let action: () -> Void
+
+    var body: some View {
+        let paused = model.controller.pausedAt != nil
+        Group {
+            if explains, let blocker {
+                Button(action: action) {
+                    Text("\(Text(blocker.short))\u{00A0}\(Image(systemName: "chevron.forward"))")
+                        .font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, Space.s).padding(.vertical, Space.xs)
+                        .background(DisabledAwareBackground(enabled: false, fill: .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TileButtonStyle())
+                .help(blocker.full + ". Click for Hardware & Safety.")
+            } else {
+                Button(paused ? "Resume" : "Pause", action: action)
+                    .plateauButton(.secondary, tint: Theme.plateau)
+                    .disabled(blocker != nil)
+                    .help(blocker?.full ?? (paused ? "Charge again, up to your limit" : "Stop charging \(AppModel.pauseLasts)"))
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel(paused ? "Resume charging" : explains ? "Pause charging, unavailable" : "Pause charging")
+        .accessibilityValue(blocker?.short ?? model.pauseHint ?? "")
     }
 }

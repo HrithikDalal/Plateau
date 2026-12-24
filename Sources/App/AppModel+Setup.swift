@@ -58,14 +58,14 @@ extension AppModel {
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f))
     }
 
-    static let checkWaitsForMacOSLimit = "macOS's Charge Limit is lifted to 100% for Top up or calibration. Checks run once it's put back."
+    static let checkWaitsForMacOSLimit = "Plateau has changed macOS's Charge Limit for a while, for Top up, calibration or a pause. Checks run once it's put back."
 
-    /// macOS's limit lifted to 100% where Plateau can put it back: for a Top up or calibration that runs,
-    /// or waiting to be put back. A check now would hold the put-back off (the helper changes nothing else
-    /// while a check runs), and quitting during it would leave the limit at 100% until the next launch.
+    /// macOS's limit changed for a while where Plateau can put it back: for a Top up, calibration or pause
+    /// that runs, or waiting to be put back. A check now would hold the put-back off (the helper changes nothing else
+    /// while a check runs), and quitting during it would leave the limit there until the next launch.
     /// Not for a task that waits for a check itself: that check must still run.
     var macOSLimitLiftInUse: Bool {
-        guard controller.macOSLimitLiftedFrom != nil, canSetMacOSLimit else { return false }
+        guard controller.macOSLimitLiftedFrom != nil, canSetMacOSLimit, !limitPrefsOff else { return false }
         let topUp = controller.topUpActive, calibration = controller.calibration != nil
         return (!topUp && !calibration) || (topUp && canUse(.topUp)) || (calibration && canUse(.calibration))
     }
@@ -79,13 +79,12 @@ extension AppModel {
         for note in SetupNotices.news(from: old, to: new) { notifier.post(note) }
     }
 
-    /// macOS's limit check changes that limit while it runs. Once it has run, read the limit again
-    /// before a Top up or calibration lifts it, so the limit put back afterwards is the person's.
+    /// macOS's limit check changes that limit while it runs. Once it has run, read the limit again, so the
+    /// one shown is the person's.
     private func noteMacOSLimitCheck(from old: SetupStatus?, to new: SetupStatus) {
         let f = SetupFeature.macOSChargeLimit
         let running = new.running?.feature == f
         guard running || old?.running?.feature == f || (old != nil && old?.state(f) != new.state(f)) else { return }
-        macOSLimitCheckSeen = currentDate()
         if !running { lastSystemLimitRead = .distantPast }
     }
 

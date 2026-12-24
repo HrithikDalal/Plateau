@@ -6,8 +6,8 @@
 
 **A menu-bar app that looks after your Mac's battery.** Plateau shows what the battery is doing right
 now and how it has behaved over the last week. It can hold the charge at a limit that's gentler on the
-battery, run the Mac from the battery while plugged in, top up to 100% before a trip, and do all of
-this on a schedule.
+battery, pause charging, run the Mac from the battery while plugged in, top up to 100% before a trip,
+and do all of this on a schedule.
 
 Everything runs on your Mac. There's no account, no network access and no analytics.
 
@@ -37,20 +37,22 @@ Everything runs on your Mac. There's no account, no network access and no analyt
 These need Plateau's helper, which you install from the app with your password (see
 [Turn on charge control](#turn-on-charge-control-optional)).
 
-- **Charge limit:** set macOS's own Charge Limit (80% to 100%, in steps of 5%) from Plateau.
+- **Charge limit:** set macOS's own Charge Limit (50% to 100%, in steps of 5%) from Plateau.
+  That's lower than System Settings goes, which stops at 80%.
 - **Top up:** lift the limit to 100% once, until you unplug or stop it, then put your limit back.
+- **Pause charging:** stop charging about where the battery is now, from 50% up, while the Mac runs from the
+  charger. Your limit comes back when you click **Resume**, unplug, or quit Plateau.
 - **Discharge:** run the Mac from the battery while it's plugged in, down to a target, then switch back
   to the charger. **Automatic discharge** does this whenever the battery is above the limit.
 - **Calibration:** charge to 100%, run down to 10%, charge to 100% again, then return to the limit.
-- **Heat protection:** when the battery gets too warm while charging, switch the charger off for 5
-  minutes so the Mac runs from the battery, then charge for at least 5 minutes before it can switch the charger off again.
-  It's off until you turn it on.
+- **Heat protection:** when the battery gets too warm while charging, pause charging until it has cooled,
+  for at least 5 minutes, then charge for at least 5 minutes before the next pause. It's off until you turn it on.
 
 <p align="center"><img src="docs/screenshots/popover-discharging.png" width="300" alt="The popover while discharging to 80%"></p>
 
 ### Automate it
 
-- **Schedule:** set the limit, top up, discharge, calibrate, or turn Low Power Mode on or off, at set
+- **Schedule:** set the limit, top up, pause charging, discharge, calibrate, or turn Low Power Mode on or off, at set
   times, once or repeating.
 - **Energy Mode rules:** turn Low Power Mode on or off by power source and when the battery runs low,
   and switch to High Power Mode on a strong charger while the battery is cool.
@@ -65,20 +67,53 @@ These need Plateau's helper, which you install from the app with your password (
 - The helper changes only what has passed its check on your Mac, one feature at a time. Each check
   puts back what it changed, and you can stop it while it runs.
 - If Plateau quits, crashes or stops answering, or the Mac sleeps or restarts, the helper puts the
-  charger back on.
+  charger back on. Quitting also puts your limit back after a top up or a pause. After a crash or a
+  force quit, that happens when you next open Plateau.
 - The **Hardware & Safety** page shows what works on your Mac, what's waiting for setup and what
   isn't possible, and why.
 - A **simulator** lets you try the controls on pretend readings (the schedule waits while it's on).
 
-On the Mac Plateau was built on (macOS 27), there's no known way to pause charging below macOS's own
-limit, so Plateau works with that limit rather than around it:
+On the Mac Plateau was built on (macOS 27), the only known way to stop charging and stay on the charger is
+macOS's own limit, so Plateau works with that limit rather than around it:
 
-- The limit is macOS's Charge Limit, from 80% to 100%. macOS keeps it even when Plateau is closed, and
-  lets the battery rest a little under it. Plateau doesn't offer limits below 80% or stopping charging
-  on sleep.
-- **Heat protection** switches the charger off, since charging can't be paused. It starts only at 25% or
-  more, never takes the battery to 20% or below, and the charger comes back on before sleep and when
-  Plateau quits.
+- The limit is macOS's Charge Limit, from 50% to 100%. macOS keeps it even when Plateau is closed, and
+  lets the battery rest a little under it. Above the limit, macOS runs the Mac on battery down to it,
+  even with the charger connected.
+- System Settings goes no lower than 80%. Set a lower limit in Plateau, and leave the slider in System
+  Settings alone: moving it replaces your limit.
+- Limits under 80% have been tried on one Mac, at 70%, 75% and 77% on macOS 27.3. If macOS doesn't take the limit
+  you pick, Plateau tells you.
+- **Pause charging** holds macOS's limit at the charge the battery has now, or one point higher if it's
+  charging. macOS takes a lower limit only when the percentage next changes, so a pause can take a few
+  minutes to start, and Plateau says it's waiting. macOS takes no limit under 50%, so neither does a pause.
+  A pause is meant to stay on while the Mac sleeps (not tried yet). If macOS doesn't hold it, Plateau ends the pause, puts your limit
+  back and says so. Choosing another limit in System Settings also ends it, and that limit stays.
+- **Heat protection** pauses charging the same way, and puts your limit back before the Mac sleeps. Under
+  50% it switches the charger off for 5 minutes at a time instead, so the Mac runs from the battery. It
+  does that only at 25% or more, never takes the battery to 20% or below, and the charger comes back on before
+  sleep and when Plateau quits.
+- **Pause** and **Resume** have been tried on one Mac: paused at 82% while charging, it stopped at 83% within two
+  minutes and held there, and charging started again less than a minute after **Resume**. Heat protection holds
+  the charge the same way but hasn't been tried on a warm battery yet. Sleeping during a pause
+  and choosing macOS's own **Charge to Full Now** during one haven't been tried either.
+- Plateau doesn't offer stopping charging on sleep.
+
+### Changes take a moment
+
+macOS does the charging and decides when to act on a new limit, so the battery doesn't always follow at once
+or stop on the exact percentage. This is normal:
+
+| What you do | What to expect |
+|---|---|
+| Set a lower limit, or click **Pause**, while charging | macOS switches when the percentage next changes, then takes up to about a minute to stop. The charge can end a point higher than when you clicked |
+| Set a higher limit, or click **Resume** | Charging starts within about a minute |
+| Set a limit below the current charge | The Mac runs from the battery down to the limit, with the charger connected. The percentage can stay the same for the first 10 minutes, and going from 80% to 70% took about half an hour |
+| Leave the battery at its limit | It can rest a point or two under the limit without charging |
+
+These times were measured on one Mac. They vary with the charger and with what the Mac is doing.
+
+The power numbers don't always add up either: macOS refreshes the battery's reading about once a minute, while
+the Mac's and the charger's are live.
 
 ## What you need
 
@@ -186,11 +221,11 @@ one Mac proves nothing about another, so every Mac runs its own checks.
 |---|---|---|---|
 | Power by component | CPU, GPU and Neural Engine power on Overview | Any time | Nothing |
 | Energy Mode | Low Power Mode and High Power Mode | Any time | Nothing (Low Power Mode is switched on, or off where it's already on, and put back within seconds) |
-| Charger switch | Discharge, automatic discharge, calibration and heat protection | Plugged in, battery at 30% or more | The charger is switched off for 1 to 2.5 minutes: macOS shows it as disconnected and the Mac runs from the battery. The whole check takes up to 5 minutes |
-| macOS's Charge Limit | Changing the limit from Plateau, and Top up | Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back |
+| Charger switch | Discharge, automatic discharge, calibration, and heat protection's fallback (switching the charger off) | Plugged in, battery at 30% or more | The charger is switched off for 1 to 2.5 minutes: macOS shows it as disconnected and the Mac runs from the battery. The whole check takes up to 5 minutes |
+| macOS's Charge Limit | Changing the limit from Plateau, Top up, Pause charging, and heat protection | Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back |
 
 Each check waits until its conditions have held for two minutes, and never runs during a discharge,
-Top up or calibration. While one runs, the popover says so and shows **Stop**:
+Top up, pause or calibration. While one runs, the popover says so and shows **Stop**:
 
 <p align="center"><img src="docs/screenshots/popover-setup-check.png" width="300" alt="The popover while a check runs: Checking charger switch on this Mac, with a Stop button"></p>
 
@@ -227,7 +262,8 @@ proven. Plateau shows the limit as **Off**, with a **Battery Settings…** butto
 - **Built yourself:** run `git pull` and `make test`, quit Plateau, then run `make install`.
 - **Helper:** if the new Plateau carries a different helper, **Hardware & Safety** says **Installed, from a
   different version of Plateau**. Click **Update helper…** and enter your password. You're asked only when the
-  helper's own code has changed: an update that changes only the app keeps the helper you have. Features
+  helper's own code has changed: an update that changes only the app keeps the helper you have. When the two
+  don't fit together, Plateau only reads the battery until you update the helper. Features
   that passed their checks stay on. If the new helper checks one of them differently, Plateau checks
   that one again by itself.
 
@@ -261,8 +297,10 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | macOS says Plateau can't be opened | **System Settings → Privacy & Security → Open Anyway** (see [Download the app](#option-1-download-the-app)) |
 | Another battery app is running | Quit it and remove it from your login items |
 | A feature shows **Needs helper**, **Waiting for … check** or **Didn't pass** | Click the badge. It opens **Hardware & Safety** at the helper or at the check the feature waits for, which says what's missing |
-| The popover's footer doesn't say **Helper connected** | Check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
-| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. macOS applies a lower limit at the next percent change while charging, so give it a minute |
+| The popover's footer says **Update helper** | Click **Update helper…** in **Hardware & Safety** and enter your password (see [Updating](#updating)) |
+| The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
+| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. While charging, macOS may show the old limit until the percentage next changes. Give it a few minutes (see [Changes take a moment](#changes-take-a-moment)) |
+| Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
 | You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |
 | You want to turn one feature off but keep the helper | Click **Switch off** next to its check under **Hardware & Safety → Setting up on this Mac** |
 | You see several Plateau entries in Spotlight or Launchpad | Delete any copies of **Plateau.app** outside **Applications** |
@@ -313,22 +351,22 @@ Include:
 ## Shortcuts and links
 
 `plateau://limit/80`, `plateau://discharge/50`, `plateau://topup`, `plateau://calibrate`,
-`plateau://pause`, `plateau://stop`, `plateau://lowpower/1`, `plateau://awake/60`, `plateau://awake/off`
+`plateau://pause`, `plateau://resume`, `plateau://stop`, `plateau://lowpower/1`, `plateau://awake/60`, `plateau://awake/off`
 
 Use them in the Shortcuts app with **Open URL**. The dashboard's **Shortcuts** page lists each one with
 what it does and a **Copy** button.
 
-- `plateau://limit/<n>` sets macOS's limit, which takes 80 to 100 in steps of 5. Any other number is
+- `plateau://limit/<n>` sets macOS's limit, which takes 50 to 100 in steps of 5. Any other number is
   rounded to the nearest step, and the question it asks before running (see below) names the limit that will be set.
-- `plateau://pause` sets the limit to the current charge, rounded down to a step of 5, and never under
-  80%. At 80% or more, charging stops; between steps (at 83%, say), macOS may first run the Mac on
-  battery down to the step. Under 80%, charging goes on to 80%.
+- `plateau://pause` pauses charging, like the **Pause** button, and `plateau://resume` ends the pause. Under
+  50% charging can't be paused, and Plateau says so.
 - `plateau://lowpower/0` turns Low Power Mode off.
 - `plateau://awake/30`, `/180` and `/on` keep the Mac awake for 30 minutes, 3 hours or until you turn
   it off.
 
 Any app or web page can open these links, so most ask you to **Allow** or **Cancel** first: every link
-that changes charging or Low Power Mode, and `plateau://awake/on`. `plateau://stop` asks only while a
+that changes charging or Low Power Mode, and `plateau://awake/on`. `plateau://resume` doesn't ask: it only
+goes back to your own limit. `plateau://stop` asks only while a
 calibration is running, since a stopped calibration can't be resumed. **Cancel** is the default
 button, so pressing Return never allows a link.
 

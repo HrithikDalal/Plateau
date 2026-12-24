@@ -77,7 +77,7 @@ struct HelperSetupControls: View {
         }
     }
 
-    /// What installing gives and what follows, where the person decides (UX audit #12).
+    /// What installing gives and what follows, where the person decides.
     private var explainer: String? {
         switch state {
         case .notInstalled: return Self.whatItDoes
@@ -87,7 +87,7 @@ struct HelperSetupControls: View {
         }
     }
 
-    static let whatItDoes = "Plateau's helper lets Plateau change things on this Mac: macOS's Charge Limit, Top up, Discharge, Calibration, Heat protection and Energy Mode. Installing it asks for your password once. Then Plateau checks each feature on this Mac by itself and switches on the ones that pass."
+    static let whatItDoes = "Plateau's helper lets Plateau change things on this Mac: macOS's Charge Limit, Top up, Pause charging, Discharge, Calibration, Heat protection and Energy Mode. Installing it asks for your password once. Then Plateau checks each feature on this Mac by itself and switches on the ones that pass."
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: Space.s) {

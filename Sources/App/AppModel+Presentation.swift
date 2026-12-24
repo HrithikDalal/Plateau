@@ -6,11 +6,9 @@ enum MacOSLowering {
     /// Charger input at or below this is "the charger is giving almost nothing" (0.2 W was read while it did).
     static let chargerIdleW = 2.0
 
-    /// Plugged in, above macOS's limit, the battery powering the Mac while the charger delivers almost
-    /// nothing, and Plateau's charger switch on. Seen on 2026-12-21 (Mac16,7, macOS 27.3): with the limit
-    /// lowered to 80% at 85%, macOS ran the Mac on battery (charger 0.2 W, 1–2.8 A from the battery) down
-    /// to 80% and stopped within a minute. Needs the charger's input reading: without it a weak charger
-    /// looks the same, so this says false.
+    /// macOS brings the battery down to a limit lowered below the charge by running the Mac from it, with
+    /// the charger giving almost nothing (Mac16,7: 0.2 W). Needs the charger's input reading: without it a
+    /// weak charger looks the same, so this says false.
     /// - Parameter plateauChargerOff: Plateau has the charger switched off, or may still have.
     static func isHappening(_ p: StatusLine.Physical, macOSLimit: Int?, chargerInputW: Double?, plateauChargerOff: Bool) -> Bool {
         guard let limit = macOSLimit, let watts = chargerInputW, !plateauChargerOff else { return false }
@@ -31,7 +29,7 @@ extension AppModel {
         guard let s = snapshot else { return nil }
         let heldOff = chargerHeldOff || chargerMayStillBeOff
         return .init(percent: s.percent, pluggedIn: effectivelyPluggedIn || chargerMayStillBeOff,
-                     charging: s.isCharging || s.amperageMA > 50,
+                     charging: s.chargingNow,
                      drawingOnBattery: s.amperageMA < -100 && (s.isPluggedIn || heldOff))
     }
 
@@ -46,23 +44,20 @@ extension AppModel {
         return StatusLine.matches(requested.mode, limit: limitInForce, physical: p)
     }
 
-    /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
-    /// solid means happening, and the limit plainly isn't holding then (designer r2 minor 9, seen with
-    /// macOS's limit in Monitoring only).
     /// The power-flow diagram draws the charger as on unless the helper has confirmed it off: what Plateau
-    /// asked for isn't what happened when a write fails or the helper refuses (architect r3 M1).
+    /// asked for isn't what happened when a write fails or the helper refuses.
     var powerFlowChargerOn: Bool { !chargerShownOff }
 
     /// What the views draw as switched off: the helper's confirmation, except when Plateau has asked for
     /// the charger back and the reading shows it charging the battery. That reading confirms it is on,
-    /// whatever the unanswered reply says (code r6 UI M2).
+    /// whatever the unanswered reply says.
     /// A reading taken after the charger was asked back that shows it plugged in and the battery not
     /// draining confirms it too: the usual case, a discharge ending at the limit with the battery resting.
-    /// Only a reading from after the ask: an older one may predate the charger going off (code r7 UI M1).
+    /// Only a reading from after the ask: an older one may predate the charger going off.
     var chargerShownOff: Bool {
         guard chargerHeldOff || chargerMayStillBeOff else { return false }
         if requested.adapterEnabled, let s = snapshot, s.isPluggedIn {
-            if s.isCharging || s.amperageMA > 50 { return false }
+            if s.chargingNow { return false }
             if let asked = chargerOnAskedAt, s.timestamp > asked, s.amperageMA > -100 { return false }
         }
         return true
@@ -70,15 +65,17 @@ extension AppModel {
 
     /// Plateau has asked for the charger back on and the helper hasn't confirmed it yet: in a link error
     /// that can last up to the watchdog's bound, with the charger perhaps already on. Shown as asked,
-    /// neither as switched off nor as on (code r5 MAJOR 2).
+    /// neither as switched off nor as on.
     var chargerReturnAsked: Bool {
         chargerShownOff && requested.adapterEnabled && chargerReturnOverdue && (simulation || lastSentAsksChargerOn)
     }
 
+    /// The gauge's limit mark is drawn solid (holding). Not while the battery charges above the limit:
+    /// solid means happening, and the limit plainly isn't holding then.
     var limitMarkHolds: Bool {
         guard isEnforced else { return false }
         guard let s = snapshot else { return true }
-        return !((s.isCharging || s.amperageMA > 50) && s.percent > limitInForce)
+        return !(s.chargingNow && s.percent > limitInForce)
     }
 
     /// What the battery is doing when Plateau's own mode isn't what's happening. Worded so it claims
@@ -106,9 +103,11 @@ extension AppModel {
     /// macOS's limit while macOS is bringing the battery down to it, else nil.
     var macOSLoweringTo: Int? {
         guard limitHeldByMacOS, let p = physical, let s = snapshot else { return nil }
-        let lowering = MacOSLowering.isHappening(p, macOSLimit: limitInForce, chargerInputW: s.adapterInputW,
+        // While Plateau has the limit changed for a while, macOS follows that one, not the user's.
+        let limit = controller.macOSLimitLiftedFrom != nil ? macOSLimit ?? limitInForce : limitInForce
+        let lowering = MacOSLowering.isHappening(p, macOSLimit: limit, chargerInputW: s.adapterInputW,
                                                 plateauChargerOff: chargerShownOff || chargerMayStillBeOff)
-        return lowering ? limitInForce : nil
+        return lowering ? limit : nil
     }
 
     /// nil while Plateau's mode is true (or nothing has been read yet).
@@ -151,6 +150,7 @@ extension AppModel {
     /// what the battery is really doing next to the limit (the notice says why it isn't enforced).
     var reasonLine: String {
         guard let p = physical else { return requested.reason }
+        if pauseOnItsWay, let hold = limitHold { return "Charging pauses at \(hold)%" }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 

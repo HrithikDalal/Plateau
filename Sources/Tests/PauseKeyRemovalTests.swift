@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect 1 (2026-12-23): the pause key (charge inhibit: CHTE, CH0B+CH0C) and CH0I went, with every
+/// The pause key (charge inhibit: CHTE, CH0B+CH0C) and CH0I went, with every
 /// feature that needed them (Sailing, Stop charging when sleeping, Keep the limit after quitting, Stay
 /// awake until the limit). Files written by a Plateau from before still load: the removed keys are
 /// ignored and everything else keeps its meaning. The fixtures below are in the format the code wrote
@@ -32,7 +32,9 @@ struct PauseKeyRemovalTests {
         let store = MemoryStateStore()
         let storage = AppModel.Storage(defaults: store, historyDirectory: URL(fileURLWithPath: dir + "/history"))
         store.set(Data(Self.oldSavedState.utf8), forKey: "plateau.state")
-        let model = AppModel(launchMode: .normal, persist: true, hooks: FakeMac().hooks, storage: storage)
+        let mac = FakeMac()   // the model's hooks hold it unowned
+        defer { withExtendedLifetime(mac) {} }
+        let model = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks, storage: storage)
         #expect(model.settings.chargeLimit == 75 && model.settings.heatProtectionEnabled, "nothing else is lost")
         #expect(model.tasks.count == 1)
         model.save()
@@ -96,10 +98,9 @@ struct PauseKeyRemovalTests {
         #expect(written?["chargeInhibit"] == nil, "the switch isn't written back")
     }
 
-    /// A protocol-6 `apply` from a build before the removal (never shipped, but built) still decodes:
-    /// the charger half is kept and the removed fields are ignored.
+    /// The removed fields in an `apply` are ignored; the charger half is kept.
     @Test func aStateThatStillNamesThePauseDecodes() throws {
-        let apply = #"{"command":"apply","protocolVersion":6,"state":{"adapterEnabled":false,"allowCharging":false,"holdOnDisconnect":true}}"#
+        let apply = #"{"command":"apply","protocolVersion":\#(HelperIPC.protocolVersion),"state":{"adapterEnabled":false,"allowCharging":false,"holdOnDisconnect":true}}"#
         guard case .request(let r) = IncomingRequest.decode(Data(apply.utf8)) else { Issue.record("not decoded"); return }
         #expect(r.state == AppliedState(adapterEnabled: false))
     }

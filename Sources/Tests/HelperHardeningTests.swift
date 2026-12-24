@@ -1,9 +1,8 @@
 import Foundation
 import Testing
 
-// The 2026-12-18 audit of the root helper, before its first install: recovery that retries, refusals
-// that keep the charger on, exit codes the scripts rely on, and how the root-owned files are opened.
-// Everything runs on a fake SMC in a temporary folder.
+// The root helper: recovery that retries, refusals that keep the charger on, exit codes the scripts rely
+// on, and how the root-owned files are opened. A fake SMC in a temporary folder.
 
 private let h0 = Date(timeIntervalSince1970: 1_800_000_000)
 private let offState = AppliedState(adapterEnabled: false)
@@ -136,8 +135,8 @@ struct HelperReportingTests {
     }
 }
 
-@Suite("Helper hardening: from the independent review")
-struct HelperReviewFixTests {
+@Suite("Rollback: what the record says and what this process did")
+struct RollbackAndRecordTests {
     /// A switch-on whose write reports an error while the key already reads "on" clears the record;
     /// otherwise --reset and uninstall would fail forever.
     @Test func aFailingSwitchOnThatAlreadyReadsOnClearsTheRecord() throws {
@@ -289,12 +288,6 @@ struct HelperFileTests {
     }
 }
 
-/// A mutable value the closures above can share.
-final class Box<T> {
-    var value: T
-    init(_ value: T) { self.value = value }
-}
-
 @Suite("Helper hardening: the socket")
 struct HelperSocketHardeningTests {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent("q\(UUID().uuidString.prefix(8)).sock").path
@@ -331,7 +324,7 @@ struct HelperSocketHardeningTests {
         #expect(r.ok, "slots come back once the idle callers time out")
     }
 
-    /// Security audit L3: a reply bigger than the socket's buffer, to a caller that never reads it,
+    /// A reply bigger than the socket's buffer, to a caller that never reads it,
     /// gives up after the reply's overall deadline, not only after each write's own timeout.
     @Test func aReplyNobodyReadsGivesUpByItsDeadline() throws {
         var pair: [Int32] = [0, 0]

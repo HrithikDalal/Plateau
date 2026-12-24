@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Architect 10: the decisions about macOS's own Charge Limit readings, now a Core type with no I/O.
+/// The decisions about macOS's own Charge Limit readings, now a Core type with no I/O.
 /// The model-level tests (MacOSLimitTests, AppStateTests) still run them through AppModel unchanged.
 @Suite("macOS's limit: what a reading means (Core, no I/O)")
 struct MacOSLimitTrackerTests {
@@ -61,11 +61,44 @@ struct MacOSLimitTrackerTests {
         #expect(missed.message == "macOS hasn't shown the 95% limit yet; it reports 90%.")
     }
 
+    /// A clock that was changed, or a night asleep, uses up none of the time macOS gets.
+    @Test(arguments: [-7200.0, 7200, 172_800]) func aClockChangeDoesntUseUpTheWait(step: Double) {
+        var t = MacOSLimitTracker()
+        t.sent(85, at: t0)
+        #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + 31).message == nil && t.awaiting?.value == 85)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + 40).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step + 60).message == nil)
+        #expect(t.absorb(limit(80), battery: plugged(71, charging: true), now: t0 + step + 100).message != nil, "then it's overdue as usual")
+    }
+
+    @Test func aFailedReadSaysNothingAboutALimitJustSent() {
+        var t = MacOSLimitTracker()
+        t.sent(61, at: t0)
+        #expect(t.absorb(SystemChargeLimit(.unknown("timed out")), battery: plugged(61), now: t0 + 31).message == nil)
+        #expect(t.awaiting?.value == 61)
+        #expect(t.absorb(limit(61), battery: plugged(61), now: t0 + 60).message == nil && t.awaiting == nil)
+    }
+
     @Test func anAwaitedLimitGivesUpAtTheCap() {
         var t = MacOSLimitTracker()
         t.awaiting = .init(value: 85, fromPercent: 70, sentAt: t0)
-        #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + 600).message == nil)
+        for s in stride(from: 0, through: MacOSLimitTracker.awaitingCap, by: 60) {
+            #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + s).message == nil)
+        }
         #expect(t.absorb(limit(80), battery: plugged(70, charging: true), now: t0 + MacOSLimitTracker.awaitingCap + 1).message != nil)
+    }
+
+    /// One "not charging" reading in the middle of a charge isn't the end of it: macOS still waits for the
+    /// next percent, so nothing is reported as not taken.
+    @Test func oneOddNotChargingReadingDoesntStartTheGrace() {
+        var t = MacOSLimitTracker()
+        t.awaiting = .init(value: 61, fromPercent: 60, sentAt: t0)
+        _ = t.absorb(limit(80), battery: plugged(60), now: t0 + 60)
+        #expect(t.awaiting?.triggeredAt == t0 + 60)
+        _ = t.absorb(limit(80), battery: plugged(60, charging: true), now: t0 + 65)
+        #expect(t.absorb(limit(80), battery: plugged(60, charging: true), now: t0 + 61 + MacOSLimitTracker.awaitingGrace).message == nil)
+        #expect(t.awaiting?.value == 61)
     }
 
     @Test func silenceOnBatteryKeepsTheLastReport() {
@@ -107,5 +140,17 @@ struct MacOSLimitTrackerTests {
         #expect(json == #"{"at":788000000,"limit":80,"reason":"manualChargeLimit"}"#)
         let old = try JSONDecoder().decode(AppModel.ReportedLimit.self, from: Data(#"{"at":788000000}"#.utf8))
         #expect(old == .init(limit: nil, reason: nil, at: t0))
+    }
+
+    /// System Settings can't set less than 80%, so it isn't offered as the way to a lower limit.
+    @Test func aLimitUnder80NotTakenDoesntPointToSystemSettings() {
+        var t = MacOSLimitTracker()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let at90 = SystemChargeLimit(.limits([.init(soc: 90, reason: "manualChargeLimit", terminated: false)]))
+        t.sent(60, at: t0)
+        _ = t.absorb(at90, battery: .init(percent: 85, pluggedIn: true, charging: true), now: t0 + 31)
+        _ = t.absorb(at90, battery: .init(percent: 86, pluggedIn: true, charging: true), now: t0 + 60)
+        let late = t.absorb(at90, battery: .init(percent: 86, pluggedIn: true, charging: true), now: t0 + 200)
+        #expect(late.message == "macOS hasn't taken the 60% Charge Limit; it still reports 90%. This Mac may not take limits under 80%: try 80% or more.")
     }
 }

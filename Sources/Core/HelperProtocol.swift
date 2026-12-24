@@ -14,11 +14,13 @@ public enum HelperIPC {
     /// If the app goes quiet for this long, the helper restores safe defaults.
     public static let heartbeatTimeout: TimeInterval = 90
     /// Both sides check it first, before decoding anything else: the app and the helper are built and
-    /// installed separately, so a mismatch must show as "reinstall the helper", not a decode error.
+    /// installed separately, so a mismatch must show as "update the helper", not a decode error.
     /// Bump it whenever a request or response changes shape or meaning. 5: the MagSafe light went
-    /// (`AppliedState.led`, `confirmLED`). 6 (not shipped yet): Low Power Mode through Energy Mode, and
-    /// the pause key went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`).
-    public static let protocolVersion = 6
+    /// (`AppliedState.led`, `confirmLED`). 6 (0.2.0): Low Power Mode through Energy Mode, and the pause key
+    /// went (`AppliedState.allowCharging`, `holdOnDisconnect`; the probe's `chargeInhibit`). 7: a limit
+    /// change names what it replaces (`macOSLimitOnlyOver`), and every reply says what macOS's preferences
+    /// hold (`macOSLimitPrefs`).
+    public static let protocolVersion = 7
     /// Hard backstop enforced by the helper itself: never run from battery on the charger below this.
     public static let adapterOffFloorPercent = 5
 }
@@ -44,7 +46,7 @@ public enum PowerSourceScope: String, Codable, Sendable {
 public struct HelperRequest: Codable, Equatable, Sendable {
     public enum Command: String, Codable, Sendable {
         case status, apply, reset
-        /// Set macOS's own Charge Limit to `macOSLimit` (80–100).
+        /// Set macOS's own Charge Limit to `macOSLimit` (`SystemChargeLimit.settableRange`).
         case setMacOSLimit
         /// Put macOS's Charge Limit back as it was before Plateau first changed it.
         case restoreMacOSLimit
@@ -64,9 +66,11 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     public var command: Command
     public var state: AppliedState?
     public var macOSLimit: Int?
-    /// With `setMacOSLimit`: write only if the preferences still hold what Plateau last wrote there.
-    /// The put-back after Top up or calibration uses it, so a limit changed elsewhere meanwhile wins.
-    public var onlyIfUnchanged: Bool?
+    /// With `setMacOSLimit`: write only while the preferences hold exactly this limit, switched on. Every
+    /// change Plateau makes for a while (Top up, calibration, a pause) and every put-back names the value
+    /// it replaces, so a limit changed elsewhere meanwhile is never overwritten. Nil: write whatever is
+    /// there (the person's own choice of a limit).
+    public var macOSLimitOnlyOver: Int?
     /// With `setEnergyMode` (protocol 3): the mode, and the one power source it's for.
     public var energyMode: EnergyMode?
     public var energyModeSource: PowerSourceScope?
@@ -77,14 +81,14 @@ public struct HelperRequest: Codable, Equatable, Sendable {
     /// the field ignores it and records the person's Stop.
     public var appQuitting: Bool?
 
-    public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, onlyIfUnchanged: Bool? = nil,
+    public init(command: Command, state: AppliedState? = nil, macOSLimit: Int? = nil, macOSLimitOnlyOver: Int? = nil,
                 energyMode: EnergyMode? = nil, energyModeSource: PowerSourceScope? = nil,
                 setupFeature: SetupFeature? = nil, appQuitting: Bool? = nil) {
         self.protocolVersion = HelperIPC.protocolVersion
         self.command = command
         self.state = state
         self.macOSLimit = macOSLimit
-        self.onlyIfUnchanged = onlyIfUnchanged
+        self.macOSLimitOnlyOver = macOSLimitOnlyOver
         self.energyMode = energyMode
         self.energyModeSource = energyModeSource
         self.setupFeature = setupFeature
@@ -125,7 +129,7 @@ public struct ProtocolEnvelope: Decodable, Sendable {
 
     /// The helper's reply to a request from a different protocol version.
     public static func mismatchMessage(app: Int?, helper: Int) -> String {
-        "The app (protocol \(app.map(String.init) ?? "unknown")) and the helper (protocol \(helper)) don't match: reinstall the helper from the same build as the app."
+        "The app (protocol \(app.map(String.init) ?? "unknown")) and the helper (protocol \(helper)) are from different versions of Plateau. Click Update helper… in Hardware & Safety."
     }
 }
 
@@ -141,8 +145,12 @@ public struct HelperResponse: Codable, Equatable, Sendable {
     public var refused: [String]?
     /// True while Plateau has changed macOS's Charge Limit and not put it back.
     public var macOSLimitChanged: Bool?
-    /// A conditional `setMacOSLimit` wasn't made: the limit had been changed elsewhere since Plateau set it.
+    /// A conditional `setMacOSLimit` wasn't made: the preferences didn't hold the value it was to replace.
     public var macOSLimitChangedElsewhere: Bool?
+    /// macOS's Charge Limit preferences as they stood when this reply was made. Only the helper can read
+    /// them, and they say at once what `pmset -g battlimit` may show minutes later, or not at all on
+    /// battery. Nil when they can't be read, and while a setup check runs: they're the check's then.
+    public var macOSLimitPrefs: MCLValues?
     /// The helper code it was built from (`BuildInfo.helperSource`: Core, Hardware and Helper).
     public var helperBuild: String?
     /// Protocol 3, with `powerSample`: the latest sample (nil: none yet, or the last run failed).
@@ -152,7 +160,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
 
     public init(ok: Bool, error: String? = nil, probe: HardwareProbe? = nil, applied: AppliedState? = nil,
                 policy: WritePolicy? = nil, policyNote: String? = nil, refused: [String]? = nil,
-                macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil,
+                macOSLimitChanged: Bool? = nil, macOSLimitChangedElsewhere: Bool? = nil, macOSLimitPrefs: MCLValues? = nil,
                 helperBuild: String? = BuildInfo.helperSource, powerSample: PowerSample? = nil, setup: SetupStatus? = nil) {
         self.ok = ok
         self.error = error
@@ -164,6 +172,7 @@ public struct HelperResponse: Codable, Equatable, Sendable {
         self.refused = refused
         self.macOSLimitChanged = macOSLimitChanged
         self.macOSLimitChangedElsewhere = macOSLimitChangedElsewhere
+        self.macOSLimitPrefs = macOSLimitPrefs
         self.helperBuild = helperBuild
         self.powerSample = powerSample
         self.setup = setup
@@ -173,14 +182,19 @@ public struct HelperResponse: Codable, Equatable, Sendable {
 /// What the helper makes of a request's bytes, before anything is handled.
 public enum IncomingRequest: Equatable, Sendable {
     case request(HelperRequest)
-    /// A `reset` from another protocol version (architect r1 minor 3). Honoured: it only moves back to
+    /// A `reset` from another protocol version. Honoured: it only moves back to
     /// the Mac's defaults, so an app that no longer matches can still switch the charger back on at once
     /// instead of waiting for the helper's watchdog.
     case resetFromOtherVersion(app: Int?)
     case otherVersion(app: Int?)
     case malformed
 
+    /// A request nests two deep. Far deeper, Foundation's decoder can crash rather than throw, so more
+    /// opening brackets than this are refused undecoded.
+    static let mostOpenBrackets = 16
+
     public static func decode(_ data: Data) -> IncomingRequest {
+        guard data.count(where: { $0 == UInt8(ascii: "[") || $0 == UInt8(ascii: "{") }) <= mostOpenBrackets else { return .malformed }
         // The version first: a request from another version may not decode at all.
         if let env = try? JSONDecoder().decode(ProtocolEnvelope.self, from: data),
            env.protocolVersion != HelperIPC.protocolVersion {

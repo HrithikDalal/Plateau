@@ -11,7 +11,7 @@ import SwiftUI
 // 4. Colour always means a state, never decoration.
 
 enum Theme {
-    // MARK: Palette (semantic). The numbers live in `Palette` (Core), where ContrastTests checks them.
+    // MARK: Palette (semantic). The numbers live in `Palette` (AppCore), where ContrastTests checks them.
     /// Brand; holding at the limit; control tint.                        #1F8A84
     static let plateau = color(Palette.plateau)
     /// Charging.                                                          #4E9F5A
@@ -24,7 +24,7 @@ enum Theme {
     static let dusk = color(Palette.dusk)
     /// On battery; idle; inactive or not enforced.                        #6E7B88
     static let slate = color(Palette.slate)
-    /// Unavailable: Plateau has no verified way to do it on this Mac.     #8A7968
+    /// Unavailable: this Mac can't do it.                                  #8A7968
     static let stone = color(Palette.stone)
     /// Time: History and Schedule.                                        #2F7FC1
     static let sky = color(Palette.sky)
@@ -59,6 +59,7 @@ enum Theme {
 
     /// Fill behind white text (primary buttons, the selected segment): 4.5:1 or better for white.
     static func strong(_ c: Color) -> Color { color(Palette.strong(rgb(c))) }
+    static func strongHover(_ c: Color) -> Color { color(Palette.strongHover(rgb(c))) }
 
     /// Secondary text (captions, details, footnotes): 6.5:1 on a surface; darker still with Increase Contrast.
     static let muted = dynamic { dark, increased in ns(Palette.muted(dark: dark, increasedContrast: increased)) }
@@ -109,9 +110,9 @@ enum Theme {
     static func color(_ state: FeatureState) -> Color {
         switch state {
         case .works, .approximate: return meadow
-        // macOS's own setting does it, not Plateau: a plain fact, not "works" (UX audit #8).
+        // macOS's own setting does it, not Plateau: a plain fact, not "works".
         case .byMacOS: return slate
-        case .needsHelper, .writeDisabled, .notImplemented: return slate
+        case .needsHelper, .writeDisabled: return slate
         case .unsupported: return stone
         }
     }
@@ -121,7 +122,7 @@ enum Theme {
 
     static func title(_ state: FeatureState) -> String { state.displayTitle }
 
-    /// A symbol for states that colour alone shouldn't carry: "no verified way here" gets a no-entry sign.
+    /// A symbol for states that colour alone shouldn't carry: "Not on this Mac" gets a no-entry sign.
     static func symbol(_ state: FeatureState) -> String? { state == .unsupported ? "nosign" : nil }
 
     /// Possible but switched off: its badge leads with a dashed circle (`Chip.dashed`).
@@ -173,7 +174,7 @@ extension BatterySnapshot {
             return MacOSLowering.line(limit: limit, compact: compact)
         }
         if amperageMA < -100 { return "Plugged in, drawing on the battery" }
-        if isCharging || amperageMA > 50 { return "Plugged in and charging" }
+        if chargingNow { return "Plugged in and charging" }
         return "Plugged in, not charging"
     }
 

@@ -63,11 +63,7 @@ struct EnergyModeReadingTests {
 @Suite("Energy Mode on Overview")
 struct EnergyModeShownTests {
     func start(_ mac: FakeMac, read: @escaping () -> EnergyModeReading?) -> AppModel {
-        var hooks = mac.hooks
-        hooks.readEnergyModes = read
-        let model = AppModel(launchMode: .normal, persist: false, hooks: hooks)
-        model.start()
-        return model
+        return mac.launch { $0.readEnergyModes = read }
     }
 
     @Test func theSourceInUseIsShownAndPlateausHighIsNamed() {

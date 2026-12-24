@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// Hardware & Safety's grouping (designer #13): each state's meaning and any line every row shares are
-/// said once, above the group. UX audit #5: what's waiting for setup is one group, and key lines live
+/// Hardware & Safety's grouping: each state's meaning and any line every row shares are
+/// said once, above the group. What's waiting for setup is one group, and key lines live
 /// under Technical details, not on the rows.
 @Suite("Hardware & Safety groups")
 struct FeatureGroupTests {
@@ -15,12 +15,11 @@ struct FeatureGroupTests {
         FeatureStatus(id: .topUp, state: .unsupported, detail: "Nothing to lift.", technical: "No key"),
         FeatureStatus(id: .highPowerRules, state: .unsupported, detail: "Only with a limit.", label: "Not needed here"),
         FeatureStatus(id: .hardwarePercentage, state: .unsupported, detail: "Nothing runs.", label: "Not possible"),
-        FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "No public way."),
     ]
 
     @Test func groupsComeInOrderAndEveryFeatureAppearsOnce() {
         let g = FeatureGrouping.groups(features, simulated: false)
-        #expect(g.map(\.title) == ["Works here", "Waiting for setup", "Not possible here", "Not implemented"])
+        #expect(g.map(\.title) == ["Works here", "Waiting for setup", "Not possible here"])
         #expect(g.flatMap(\.rows).map(\.name).sorted() == features.map(\.name).sorted())
     }
 
@@ -57,7 +56,6 @@ struct FeatureGroupTests {
         #expect(g.map(\.title) == ["Waiting for setup"])
         #expect(g[0].badge == nil)
         #expect(g[0].rows.map(\.badge) == ["Waiting for charger check", "Didn't pass", "Waiting for Energy Mode check"])
-        #expect(!g[0].caption.contains("safety guide"))
     }
 
     @Test func everythingWaitingForTheHelperSaysSoOnceAndWhatHappensNext() {
@@ -70,10 +68,9 @@ struct FeatureGroupTests {
     }
 
     @Test func aSingleRowKeepsItsOwnWords() {
-        let g = FeatureGrouping.groups(features, simulated: false)
-        let last = g[3]
-        #expect(last.rows.first?.detail == "No public way.")
-        #expect(last.caption != "No public way.")
+        let g = FeatureGrouping.groups([FeatureStatus(id: .topUp, state: .unsupported, detail: "Nothing to lift.")], simulated: false)
+        #expect(g[0].rows.first?.detail == "Nothing to lift.")
+        #expect(g[0].caption != "Nothing to lift.")
     }
 
     @Test func inTheSimulatorWhatWorksIsSimulatedAndSaysNothingAboutThisMac() {

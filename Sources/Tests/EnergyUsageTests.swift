@@ -68,11 +68,8 @@ struct EnergyUsageTests {
     }
 
     @Test func theMatrixCallsItApproximate() {
-        let fixed = AppModel.withEnergyFeature([FeatureStatus(id: .appEnergy, state: .notImplemented, detail: "x"),
-                                                FeatureStatus(id: .powerFlow, state: .approximate, detail: "y")])
-        #expect(fixed[0].state == .approximate)
-        #expect(fixed[0].technical?.contains("top") == true)
-        #expect(fixed[1].detail == "y")
+        let row = FeatureMatrix.evaluate(probe: .none, helperConnected: false).first { $0.id == .appEnergy }
+        #expect(row?.state == .approximate && row?.technical?.contains("top") == true)
     }
 
     @Test func theSimulatorShowsAPretendListAndTestsReadTheirHook() {

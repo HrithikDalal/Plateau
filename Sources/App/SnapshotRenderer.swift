@@ -26,6 +26,8 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-holding", to: url)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-dark", to: url, dark: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-hovered", to: url, hovered: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-hovered-dark", to: url, dark: true, hovered: true)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-busy", to: url, busy: true)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-busy-dark", to: url, dark: true, busy: true)
 
@@ -80,7 +82,7 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-on-battery", to: url)
         render(PopoverView(), model: model, width: 348, name: "popover-on-battery-dark", to: url, dark: true)
-        // The charger asked back on, not yet confirmed (code r5 MAJOR 2): neither "switched off" nor on.
+        // The charger asked back on, not yet confirmed: neither "switched off" nor on.
         model.chargerHeldOff = true
         if model.chargerReturnAsked {
             render(PopoverView(), model: model, width: 348, name: "popover-charger-asked-on", to: url)
@@ -109,6 +111,17 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-action-message", to: url)
         render(PopoverView(), model: model, width: 348, name: "popover-action-message-dark", to: url, dark: true)
         model.lastActionMessage = nil
+
+        // Charging paused by hand, in the menu-bar window and on Charge Control.
+        model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 30)
+        model.controller = ChargeController()
+        model.tick(advanceSimulation: false)
+        model.startPause()
+        model.tick(advanceSimulation: false)
+        render(PopoverView(), model: model, width: 348, name: "popover-paused", to: url)
+        render(PopoverView(), model: model, width: 348, name: "popover-paused-dark", to: url, dark: true)
+        render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-paused", to: url)
+        model.stopPause()
 
         model.sim = SimulatedBattery(charge: 61, pluggedIn: true, temperatureC: 39.5)
         model.controller = ChargeController()
@@ -161,7 +174,7 @@ enum SnapshotRenderer {
         render(PopoverView(), model: model, width: 348, name: "popover-this-mac-busy-dark", to: url, dark: true, busy: true)
         render(DashboardPageSnapshot(page: .control), model: model, width: 868, name: "page-charge-control-this-mac", to: url)
         // Nothing holds a limit (macOS's Charge Limit off, Plateau can't set it): the gauge is read-only
-        // and says where to turn it on (UX audit #2).
+        // and says where to turn it on.
         render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-this-mac", to: url)
         // The same Mac with macOS's own Charge Limit at 80%, as found on 2026-12-17. Plateau's saved
         // setting is deliberately different (60%) to show that macOS's number is the one in force.
@@ -197,16 +210,16 @@ enum SnapshotRenderer {
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
         }
-        // What the Schedule form and the Shortcuts links say about this Mac's actions (UX audit #13).
+        // What the Schedule form and the Shortcuts links say about this Mac's actions.
         for page in [DashboardPage.schedule, .shortcuts] {
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only", to: url, asNormal: true)
             render(DashboardPageSnapshot(page: page), model: model, width: 868, name: "page-\(slug(page))-monitoring-only-dark", to: url, dark: true, asNormal: true)
         }
-        // Hardware & Safety with its technical details open (UX audit #15).
+        // Hardware & Safety with its technical details open.
         render(HardwarePage(technicalOpen: true).padding(Space.xxl).frame(maxWidth: 780, alignment: .leading).tint(Theme.plateau),
                model: model, width: 868, name: "page-hardware-technical-open", to: url, asNormal: true)
         // The helper installed and running, its checks not all through: one waiting, one failed. Made-up
-        // statuses; no helper is asked. Badges name the check each feature waits for (UX audit #1, #6).
+        // statuses; no helper is asked. Badges name the check each feature waits for.
         do {
             let stamp = AppModel.machineStamp, now = Date()
             model.setup = SetupStatus(features: [
@@ -286,11 +299,11 @@ enum SnapshotRenderer {
         model.sim = SimulatedBattery(charge: 78, pluggedIn: true, temperatureC: 31)
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window", to: url)
-        // The answer to a button press, pinned under the banner (UX r3 R3-3).
+        // The answer to a button press, pinned under the banner.
         model.lastActionMessage = "Top up didn't start: plug in the charger first."
         render(DashboardView(), model: model, width: 1040, height: 760, name: "dashboard-window-message", to: url)
         model.lastActionMessage = nil
-        // Reads failing with no reading left: the solid warning is pinned (UI r5 M2).
+        // Reads failing with no reading left: the solid warning is pinned.
         let kept = model.snapshot
         model.snapshot = nil
         model.batteryReadFailing = true
@@ -309,10 +322,12 @@ enum SnapshotRenderer {
 
     /// - Parameter asNormal: draw a `previewProbe` preview as normal mode would (Monitoring only).
     private static func render<V: View>(_ view: V, model: AppModel, width: CGFloat, height: CGFloat? = nil,
-                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false) {
+                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false,
+                                        hovered: Bool = false) {
         // `busy` approximates the menu-bar window's translucency over a cluttered desktop: a striped,
         // colourful backdrop under a regular material. The real window's blur isn't reproduced exactly.
         let root = view.environment(model).environment(\.plateauRenderAsNormalMode, asNormal)
+            .environment(\.plateauRenderHovered, hovered)
             .environment(\.plateauPopoverHeightCap, PopoverView.renderHeightCap).frame(width: width, height: height)
             .background {
                 if busy {
