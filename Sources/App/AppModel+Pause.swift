@@ -63,7 +63,7 @@ extension AppModel {
             return ("macOS takes no limit under \(lowest)%, so charging can't be paused yet", "Under \(lowest)%")
         case .limitStopsIt:
             return (batteryCharging && p < limit ? "Charging stops at the \(limit)% limit in a moment"
-                    : "Charging is already stopped by the \(limit)% limit", "At the limit")
+                    : "Charging is already stopped by the \(limit)% limit", p > limit ? "Above the limit" : "At the limit")
         }
     }
 

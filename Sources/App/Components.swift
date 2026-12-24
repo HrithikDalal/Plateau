@@ -852,6 +852,8 @@ struct PowerFlowView: View {
                  tint: batteryW > 0.5 ? Theme.meadow : (batteryW < -0.5 ? Theme.ochre : nil))
         }
         .frame(maxWidth: .infinity)
+        // macOS refreshes the battery's current about once a minute; the Mac's and the charger's are live.
+        .help("The battery's reading can be up to a minute old, and the others are live, so these don't always add up.")
     }
 
     private func node(_ symbol: String, _ title: String, _ value: String, active: Bool, tint: Color? = nil) -> some View {

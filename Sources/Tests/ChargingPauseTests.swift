@@ -479,6 +479,10 @@ struct ChargingPauseAppTests {
         func why(_ m: PausingMac) -> String? { m.model.pauseBlocker?.short }
         #expect(why(PausingMac(percent: 40)) == "Under 50%")
         #expect(why(PausingMac(percent: 80)) == "At the limit")
+        #expect(why(PausingMac(percent: 79)) == "At the limit")
+        let above = PausingMac(percent: 86)     // macOS running the battery down to its limit
+        above.mac.charging = false; above.mac.amperageMA = -2000; above.run(5)
+        #expect(why(above) == "Above the limit")
         #expect(why(PausingMac(policy: WritePolicy(adapterControl: true))) != nil)
         let m = PausingMac()
         m.mac.cablePluggedIn = false; m.run(5)

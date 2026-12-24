@@ -92,12 +92,14 @@ extension AppModel {
             if hold != nil { endHolds(saying: "your limit was put back") }
         case .changedElsewhere(let now, let yours):
             if replacesEarlierChoice(now) { return }        // the next look sends it on
+            let ended = controller.pausedAt != nil ? "the pause" : controller.topUpActive ? "the Top up"
+                : controller.calibration != nil ? "the calibration" : nil
             controller = next
             forgetUnseenLimit(unless: now)
             controller.endHolds(now: currentDate())
             controller.stopTopUp()
             controller.stopCalibration()
-            lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
+            lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours, ended: ended)
         case .limitOff:
             guard hold != nil else { return }
             endHolds(saying: "macOS's Charge Limit was switched off, or macOS is charging to 100%"
@@ -167,7 +169,7 @@ extension AppModel {
         case .changedElsewhere(let now, let yours):
             if replacesEarlierChoice(now) { return }        // the next look sends it on
             controller = next
-            lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
+            lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours, ended: nil)
         case .send(let value, let over):
             controller = next
             sendTemporaryLimit(value, over: over)
@@ -295,7 +297,7 @@ extension AppModel {
                 if replacesEarlierChoice(now) { continue }
                 controller = next
                 forgetUnseenLimit(unless: now)
-                lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours)
+                lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours, ended: nil)
                 return true
             case .send(let value, let over):
                 controller = next
@@ -316,9 +318,12 @@ extension AppModel {
 
     private var limitPrefsHeard: Bool { link.macOSLimitPrefsCount > limitWork.prefsNeededPast }
 
-    static func changedWhileLiftedMessage(_ now: Int?, back: Int) -> String {
-        if now == back { return "macOS's Charge Limit was set back to \(back)% outside Plateau, so Plateau left it there." }
-        return "macOS's Charge Limit was changed to \(now.map { "\($0)%" } ?? "no limit") while Plateau had it changed, so Plateau left it there instead of putting \(back)% back."
+    /// `ended`: what the change stopped ("the pause"), nil when nothing was running any more.
+    static func changedWhileLiftedMessage(_ now: Int?, back: Int, ended: String?) -> String {
+        if now == back {
+            return "The charge limit was set back to \(back)% outside Plateau, so \(ended.map { "\($0) ended" } ?? "Plateau left it there")."
+        }
+        return "The charge limit was \(now.map { "changed to \($0)%" } ?? "switched off") outside Plateau, so \(ended.map { "\($0) ended and " } ?? "")your earlier \(back)% wasn't put back."
     }
 
     /// What's under way with macOS's limit. Not saved: the record that must survive is the controller's.

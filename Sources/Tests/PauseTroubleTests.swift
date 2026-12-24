@@ -244,7 +244,32 @@ struct PauseTroubleTests {
         m.run(after)
         m.prefs.values = MCLValues(featureState: 1, limit: 80); m.prefs.notifyChanged(); m.run(65)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 80)
-        #expect(m.model.lastActionMessage == "macOS's Charge Limit was set back to 80% outside Plateau, so Plateau left it there.")
+        #expect(m.model.lastActionMessage == "The charge limit was set back to 80% outside Plateau, so the pause ended.")
+    }
+
+    /// Seen on the owner's Mac on 2026-12-24: paused at 91% under 95%, then 85% chosen in System Settings.
+    @Test func anotherLimitInSystemSettingsSaysThePauseEnded() {
+        let m = paused()
+        m.prefs.values = MCLValues(featureState: 1, limit: 85); m.prefs.notifyChanged(); m.run(65)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 85)
+        #expect(m.model.lastActionMessage == "The charge limit was changed to 85% outside Plateau, so the pause ended and your earlier 80% wasn't put back.")
+    }
+
+    @Test func anotherLimitDuringATopUpNamesTheTopUp() {
+        let m = PausingMac(limit: 80, percent: 60)
+        m.model.startTopUp(); m.reach(61); m.run(60)
+        m.prefs.values = MCLValues(featureState: 1, limit: 95); m.prefs.notifyChanged(); m.run(65)
+        #expect(!m.model.controller.topUpActive && m.prefs.values.limit == 95)
+        #expect(m.model.lastActionMessage == "The charge limit was changed to 95% outside Plateau, so the Top up ended and your earlier 80% wasn't put back.")
+    }
+
+    @Test func aLimitChangedWithNothingRunningEndsNothing() {
+        #expect(AppModel.changedWhileLiftedMessage(85, back: 95, ended: nil)
+                == "The charge limit was changed to 85% outside Plateau, so your earlier 95% wasn't put back.")
+        #expect(AppModel.changedWhileLiftedMessage(95, back: 95, ended: nil)
+                == "The charge limit was set back to 95% outside Plateau, so Plateau left it there.")
+        #expect(AppModel.changedWhileLiftedMessage(nil, back: 95, ended: "the calibration")
+                == "The charge limit was switched off outside Plateau, so the calibration ended and your earlier 95% wasn't put back.")
     }
 
     /// Charge to Full Now chosen while the helper is away: the battery shows the pause is over.

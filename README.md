@@ -111,6 +111,9 @@ or stop on the exact percentage. This is normal:
 
 These times were measured on one Mac. They vary with the charger and with what the Mac is doing.
 
+The power numbers don't always add up either: macOS refreshes the battery's reading about once a minute, while
+the Mac's and the charger's are live.
+
 ## What you need
 
 - A Mac with Apple silicon on **macOS 26.4 or later**. That's when Apple added the Charge Limit that
