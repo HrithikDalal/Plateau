@@ -132,6 +132,13 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   the percentage alone doesn't show that the drain has begun. It reached 70% at 12:58:28, was at 0 mA by
   12:59:28, and held 70% at 0 mA until the recording ended at 13:07. The helper had changed only the limit.
 
+- **Pause and Resume from Plateau, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 85%, charging at
+  3.4 A. The owner clicked Pause at 82%: the helper set 83%, `battlimit` listed it when the battery reached 83%
+  (13:43:27), and by 13:44:28 the current was 0 mA with the charger connected. It held 83% at 0 mA until the owner clicked
+  Resume about 15 minutes later. The limit read 85% again at 13:59:49 and charging had restarted by 14:00:29, so a raise
+  of 2 points is enough. Not tried yet: a pause through sleep, quitting or force quitting during one, Charge to
+  Full Now or a System Settings change during one, and heat protection.
+
 ## 2. Write controls (defence in depth)
 
 1. **Whitelist.** The helper can write only one SMC key, `CHIE`, with fixed values (`08` off, `00` on;

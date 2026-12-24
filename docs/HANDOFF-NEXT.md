@@ -20,7 +20,7 @@ permanent root helper (a launchd daemon running as root) is worth installing for
 | Discharge, automatic discharge | ❌ | ✅ once `adapterControl` is on (check passed) |
 | Top up, calibration | ❌ (calibration is refused) | ✅ once `macOSChargeLimit` is on (its check passed 2026-12-21) |
 | Low Power Mode rules | ❌ | ✅ once `powerMode` is on (the Energy Mode check; version 2 from protocol 6), since Low Power Mode is Energy Mode's Low Power |
-| Pause charging | ❌ | ✅ once `macOSChargeLimit` is on, from 50% (no live trial yet) |
+| Pause charging | ❌ | ✅ once `macOSChargeLimit` is on, from 50% (tried live 2026-12-24) |
 | Heat protection | ❌ | ✅ once `macOSChargeLimit` is on, on macOS's limit; the charger switch (`adapterControl`) covers under 50% (no live trial yet) |
 | Limits below 80% | ❌ | ✅ down to 50% (75% checked 2026-12-23) |
 | Sailing, stop on sleep, keep the limit after quitting | ❌ | ❌ removed 2026-12-23: they need a pause key this Mac doesn't have. macOS's limit keeps holding after Plateau quits and lets the battery sit a little under it |
@@ -1227,7 +1227,8 @@ and heat protection with its threshold set just under the battery's temperature.
 0.3.0 (build 4), app and helper (protocol 7), updated from the app.
 
 **Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
-(SAFETY §1a). The checks listed above are still to do.
+(SAFETY §1a). Pause while charging, and Resume 2 points under the limit: both worked (SAFETY §1a). The other
+checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)
 

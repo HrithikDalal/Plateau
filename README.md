@@ -92,8 +92,9 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   50% it switches the charger off for 5 minutes at a time instead, so the Mac runs from the battery. It
   does that only at 25% or more, never takes the battery to 20% or below, and the charger comes back on before
   sleep and when Plateau quits.
-- Pause charging and heat protection haven't had a full trial on a real battery yet. Holding a limit close to
-  the charge, which both rely on, worked when tried by hand on one Mac (77%, set at 75% while charging).
+- **Pause** and **Resume** have been tried on one Mac: paused at 82% while charging, it stopped at 83% within two
+  minutes and held there, and charging started again less than a minute after **Resume**. Heat protection holds
+  the charge the same way but hasn't been tried on a warm battery yet.
 - Plateau doesn't offer stopping charging on sleep.
 
 ## What you need
