@@ -59,6 +59,7 @@ enum Theme {
 
     /// Fill behind white text (primary buttons, the selected segment): 4.5:1 or better for white.
     static func strong(_ c: Color) -> Color { color(Palette.strong(rgb(c))) }
+    static func strongHover(_ c: Color) -> Color { color(Palette.strongHover(rgb(c))) }
 
     /// Secondary text (captions, details, footnotes): 6.5:1 on a surface; darker still with Increase Contrast.
     static let muted = dynamic { dark, increased in ns(Palette.muted(dark: dark, increasedContrast: increased)) }

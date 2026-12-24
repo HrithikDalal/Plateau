@@ -26,6 +26,8 @@ enum SnapshotRenderer {
         model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
         render(PopoverView(), model: model, width: 348, name: "popover-holding", to: url)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-dark", to: url, dark: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-hovered", to: url, hovered: true)
+        render(PopoverView(), model: model, width: 348, name: "popover-hovered-dark", to: url, dark: true, hovered: true)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-busy", to: url, busy: true)
         render(PopoverView(), model: model, width: 348, name: "popover-holding-busy-dark", to: url, dark: true, busy: true)
 
@@ -320,10 +322,12 @@ enum SnapshotRenderer {
 
     /// - Parameter asNormal: draw a `previewProbe` preview as normal mode would (Monitoring only).
     private static func render<V: View>(_ view: V, model: AppModel, width: CGFloat, height: CGFloat? = nil,
-                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false) {
+                                        name: String, to dir: URL, dark: Bool = false, busy: Bool = false, asNormal: Bool = false,
+                                        hovered: Bool = false) {
         // `busy` approximates the menu-bar window's translucency over a cluttered desktop: a striped,
         // colourful backdrop under a regular material. The real window's blur isn't reproduced exactly.
         let root = view.environment(model).environment(\.plateauRenderAsNormalMode, asNormal)
+            .environment(\.plateauRenderHovered, hovered)
             .environment(\.plateauPopoverHeightCap, PopoverView.renderHeightCap).frame(width: width, height: height)
             .background {
                 if busy {

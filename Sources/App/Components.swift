@@ -588,6 +588,26 @@ func showHelperSection(_ openWindow: OpenWindowAction) {
 
 // MARK: - Buttons
 
+/// Renderer only: draws every usable button and tile as if the pointer were on it. Never set by the app itself.
+private struct RenderHoveredKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var plateauRenderHovered: Bool {
+        get { self[RenderHoveredKey.self] }
+        set { self[RenderHoveredKey.self] = newValue }
+    }
+}
+
+private extension View {
+    /// Follows the pointer for a hover highlight. A click can close the menu-bar window under the pointer
+    /// without the pointer ever leaving the button, so a window losing the keyboard ends the hover too.
+    func tracksHover(_ hovering: Binding<Bool>) -> some View {
+        onHover { hovering.wrappedValue = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+                if hovering.wrappedValue { hovering.wrappedValue = false }
+            }
+    }
+}
+
 /// The one button style. Primary = filled; secondary = tinted; quiet = neutral.
 struct PlateauButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, quiet }
@@ -603,6 +623,10 @@ struct PlateauButtonStyle: ButtonStyle {
         let kind: Kind
         let tint: Color
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.plateauRenderHovered) private var renderHovered
+        // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+        private let _hovering = State<Bool>(initialValue: false)
+        private var hovered: Bool { isEnabled && (_hovering.wrappedValue || renderHovered) }
 
         var body: some View {
             configuration.label
@@ -612,13 +636,14 @@ struct PlateauButtonStyle: ButtonStyle {
                 .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .contentShape(Rectangle())
+                .tracksHover(_hovering.projectedValue)
         }
 
         private var background: Color {
             switch kind {
-            case .primary: return Theme.strong(tint)
-            case .secondary: return tint.opacity(0.14)
-            case .quiet: return Color.primary.opacity(0.06)
+            case .primary: return hovered ? Theme.strongHover(tint) : Theme.strong(tint)
+            case .secondary: return tint.opacity(hovered ? Palette.hoverTint : 0.14)
+            case .quiet: return Color.primary.opacity(hovered ? 0.13 : 0.06)
             }
         }
     }
@@ -671,6 +696,12 @@ struct ActionTile: View {
     var explains = false
     let action: () -> Void
 
+    @Environment(\.plateauRenderHovered) private var renderHovered
+    // Stored directly, as in `PlateauButtonStyle`.
+    private let _hovering = State<Bool>(initialValue: false)
+    /// Only a tile that can be used lights up; an unavailable one keeps its dashed look.
+    private var hovered: Bool { !disabled && (_hovering.wrappedValue || renderHovered) }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
@@ -706,13 +737,14 @@ struct ActionTile: View {
                     DisabledAwareBackground(enabled: false, fill: .clear)
                 } else {
                     RoundedRectangle(cornerRadius: Theme.controlRadius)
-                        .fill(LinearGradient(colors: [tint.opacity(0.12), tint.opacity(0.24)], startPoint: .top, endPoint: .bottom))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, 0.7), lineWidth: 1.5))
+                        .fill(LinearGradient(colors: [tint.opacity(hovered ? Palette.hoverTint : 0.12), tint.opacity(Palette.hoverTint)], startPoint: .top, endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(tint, hovered ? 1 : 0.7), lineWidth: 1.5))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(TileButtonStyle())
+        .tracksHover(_hovering.projectedValue)
         .disabled(disabled && !explains)
         .help(disabled ? (disabledReason ?? "Not available right now") + (explains ? ". Click for Hardware & Safety." : "") : title)
         .accessibilityLabel(disabled && explains ? "\(title), unavailable" : (caption.map { disabled ? title : "\(title), \($0.lowercased())" } ?? title))

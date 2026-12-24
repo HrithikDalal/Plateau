@@ -60,6 +60,20 @@ struct ContrastTests {
         }
     }
 
+    /// Under the pointer, buttons and tiles go to the hover tint, and a filled button deepens. The change
+    /// has to show, and the text on it still has to read (a tile's caption is muted text).
+    @Test(arguments: [false, true])
+    func textOnAHoveredControl(dark: Bool) {
+        #expect(Palette.hoverTint > 0.14, "a hovered button looks different from one at rest")
+        for (name, c) in Palette.allTokens {
+            let hovered = c.over(Palette.surface(dark: dark), alpha: Palette.hoverTint)
+            #expect(RGB.contrast(Palette.ink(c, dark: dark), hovered) >= 4.5, "\(name) ink, hovered, dark \(dark)")
+            #expect(RGB.contrast(Palette.muted(dark: dark, increasedContrast: false), hovered) >= 4.5, "muted on hovered \(name), dark \(dark)")
+            #expect(Palette.strongHover(c) != Palette.strong(c))
+            #expect(RGB.contrast(.white, Palette.strongHover(c)) >= 4.5, "white on hovered \(name)")
+        }
+    }
+
     /// Page icons and action-tile discs: a white symbol on the token at the tile's lightest point.
     @Test func whiteSymbolsOnIconTiles() {
         for (name, c) in Palette.allTokens { #expect(RGB.contrast(.white, c) >= 3.0, "white symbol on \(name)") }
