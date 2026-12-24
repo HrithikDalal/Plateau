@@ -92,8 +92,8 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   50% it switches the charger off for 5 minutes at a time instead, so the Mac runs from the battery. It
   does that only at 25% or more, never takes the battery to 20% or below, and the charger comes back on before
   sleep and when Plateau quits.
-- Pause charging and heat protection are new. Holding a limit close to the charge worked when tried by hand on
-  one Mac (77%, set at 75% while charging), but neither feature has had a full trial on a real battery yet.
+- Pause charging and heat protection haven't had a full trial on a real battery yet. Holding a limit close to
+  the charge, which both rely on, worked when tried by hand on one Mac (77%, set at 75% while charging).
 - Plateau doesn't offer stopping charging on sleep.
 
 ## What you need
@@ -244,8 +244,7 @@ proven. Plateau shows the limit as **Off**, with a **Battery Settings…** butto
 - **Helper:** if the new Plateau carries a different helper, **Hardware & Safety** says **Installed, from a
   different version of Plateau**. Click **Update helper…** and enter your password. You're asked only when the
   helper's own code has changed: an update that changes only the app keeps the helper you have. When the two
-  no longer fit together, Plateau only reads the battery until you update the helper: going from 0.2.0 to
-  0.3.0 needs this once. Features
+  don't fit together, Plateau only reads the battery until you update the helper. Features
   that passed their checks stay on. If the new helper checks one of them differently, Plateau checks
   that one again by itself.
 
