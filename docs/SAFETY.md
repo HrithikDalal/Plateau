@@ -136,8 +136,11 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   3.4 A. The owner clicked Pause at 82%: the helper set 83%, `battlimit` listed it when the battery reached 83%
   (13:43:27), and by 13:44:28 the current was 0 mA with the charger connected. It held 83% at 0 mA until the owner clicked
   Resume about 15 minutes later. The limit read 85% again at 13:59:49 and charging had restarted by 14:00:29, so a raise
-  of 2 points is enough. Not tried yet: a pause through sleep, quitting or force quitting during one, Charge to
-  Full Now or a System Settings change during one, and heat protection.
+  of 2 points is enough.
+- **Quitting during a pause, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 90%, paused at 87% and idle.
+  The owner clicked Quit without resuming: the limit read 90% again at 14:10:39 with Plateau closed, and charging had
+  restarted by 14:10:59. Not tried yet: a pause through sleep, force quitting during one, Charge to Full Now or a
+  System Settings change during one, and heat protection.
 
 ## 2. Write controls (defence in depth)
 

@@ -1227,7 +1227,7 @@ and heat protection with its threshold set just under the battery's temperature.
 0.3.0 (build 4), app and helper (protocol 7), updated from the app.
 
 **Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
-(SAFETY §1a). Pause while charging, and Resume 2 points under the limit: both worked (SAFETY §1a). The other
+(SAFETY §1a). Pause while charging, Resume 2 points under the limit, and Quit during a pause: all worked (SAFETY §1a). The other
 checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)
