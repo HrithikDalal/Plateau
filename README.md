@@ -97,6 +97,20 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   the charge the same way but hasn't been tried on a warm battery yet.
 - Plateau doesn't offer stopping charging on sleep.
 
+### Changes take a moment
+
+macOS does the charging and decides when to act on a new limit, so the battery doesn't always follow at once
+or stop on the exact percentage. This is normal:
+
+| What you do | What to expect |
+|---|---|
+| Set a lower limit, or click **Pause**, while charging | macOS switches when the percentage next changes, then takes up to about a minute to stop. The charge can end a point higher than when you clicked |
+| Set a higher limit, or click **Resume** | Charging starts within about a minute |
+| Set a limit below the current charge | The Mac runs from the battery down to the limit, with the charger connected. The percentage can stay the same for the first 10 minutes, and going from 80% to 70% took about half an hour |
+| Leave the battery at its limit | It can rest a point or two under the limit without charging |
+
+These times were measured on one Mac. They vary with the charger and with what the Mac is doing.
+
 ## What you need
 
 - A Mac with Apple silicon on **macOS 26.4 or later**. That's when Apple added the Charge Limit that
@@ -281,7 +295,7 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | A feature shows **Needs helper**, **Waiting for … check** or **Didn't pass** | Click the badge. It opens **Hardware & Safety** at the helper or at the check the feature waits for, which says what's missing |
 | The popover's footer says **Update helper** | Click **Update helper…** in **Hardware & Safety** and enter your password (see [Updating](#updating)) |
 | The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
-| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. macOS applies a lower limit at the next percent change while charging, so give it a minute |
+| The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. If it shows your limit, give it a few minutes (see [Changes take a moment](#changes-take-a-moment)) |
 | Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
 | You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |
 | You want to turn one feature off but keep the helper | Click **Switch off** next to its check under **Hardware & Safety → Setting up on this Mac** |
