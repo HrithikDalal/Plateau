@@ -142,7 +142,7 @@ extension AppModel {
         } else {
             how = "Stop charging when the battery is warmer than this, by switching the charger off for 5 minutes at a time, never to \(floor)% or below: the Mac then runs from the battery. The charger stays on for at least 5 minutes before the next pause."
         }
-        return how + (snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? "")
+        return how + (snapshot?.temperatureC.map { " The battery is \(decimal($0)) °C now." } ?? "")
     }
 
     /// The button: pauses or resumes; a refusal is said where the result shows.

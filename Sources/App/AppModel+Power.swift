@@ -85,6 +85,6 @@ extension AppModel {
 /// Watts for the power-by-component rows: one decimal below 10 W, whole watts above.
 enum PowerBreakdownFormat {
     static func watts(_ mW: Double) -> String {
-        mW >= 10_000 ? String(format: "%.0f W", mW / 1000) : String(format: "%.1f W", mW / 1000)
+        decimal(mW / 1000, mW >= 10_000 ? 0 : 1) + " W"
     }
 }

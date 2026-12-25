@@ -317,14 +317,14 @@ struct OverviewPage: View {
 
                 PageSection(title: "Battery") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l), count: 4), alignment: .leading, spacing: Space.l) {
-                        StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                                  detail: s.filteredHealthPercent.map { String(format: "Filtered %.1f%%", $0) }, symbol: "heart",
+                        StatValue(title: "Maximum capacity", value: s.healthPercent.map { decimal($0) + "%" } ?? "–",
+                                  detail: s.filteredHealthPercent.map { "Filtered " + decimal($0) + "%" }, symbol: "heart",
                                   info: s.rawCapacityExplanation(), detailInfo: s.filteredCapacityExplanation())
                         StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
-                        StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
-                        StatValue(title: "Gauge reading", value: s.hardwarePercent.map { String(format: "%.1f%%", $0) } ?? "–",
+                        StatValue(title: "Temperature", value: s.temperatureC.map { decimal($0) + " °C" } ?? "–", symbol: "thermometer.medium")
+                        StatValue(title: "Gauge reading", value: s.hardwarePercent.map { decimal($0) + "%" } ?? "–",
                                   detail: "macOS shows \(s.percent)%", symbol: "gauge.with.needle")
-                        StatValue(title: "Voltage", value: String(format: "%.2f V", Double(s.voltageMV) / 1000), symbol: "bolt")
+                        StatValue(title: "Voltage", value: decimal(Double(s.voltageMV) / 1000, 2) + " V", symbol: "bolt")
                         StatValue(title: "Current", value: formatMilliamps(s.amperageMA), symbol: "waveform.path")
                         StatValue(title: "Charger", value: model.chargerShownOff ? (model.chargerReturnAsked ? "Asked back on" : "Switched off") : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
                                   detail: model.chargerShownOff ? (model.chargerReturnAsked ? "not confirmed" : "by Plateau") : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
@@ -346,7 +346,8 @@ struct OverviewPage: View {
 
                 PageSection(title: "Last 24 hours") {
                     Surface {
-                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.chartLimit, enforced: model.isEnforced)
+                        let now = Date()
+                        LevelChart(samples: model.history.window(86_400, endingAt: now), dates: now.addingTimeInterval(-86_400)...now, limit: model.chartLimit, enforced: model.isEnforced)
                             .frame(height: 150)
                     }
                 }
@@ -361,6 +362,8 @@ struct OverviewPage: View {
 /// Shared chart styling: one line weight, semantic colour, quiet axes.
 enum ChartStyle {
     static let line = StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+    /// The size of a lone reading's dot (`SampleRun.isLone`).
+    static let dot: CGFloat = 6
     /// A measurement with no state of its own (temperature, power, capacity): ink, not a status colour.
     static let neutral = Color.primary.opacity(0.75)
 }
@@ -380,6 +383,8 @@ extension View {
 
 struct LevelChart: View {
     let samples: [HistorySample]
+    /// The time the chart covers, all of it, whatever part has samples.
+    let dates: ClosedRange<Date>
     /// nil while nothing holds a limit: no rule is drawn.
     let limit: Int?
     /// Plateau or macOS holds the limit: the rule is solid. Otherwise dashed, like every "not enforced".
@@ -402,14 +407,21 @@ struct LevelChart: View {
                             Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
                         }
                 }
-                ForEach(samples) { s in
-                    AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
-                        .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
-                        .foregroundStyle(Theme.plateau)
-                        .lineStyle(ChartStyle.line)
+                ForEach(samples.lines(over: dates.upperBound.timeIntervalSince(dates.lowerBound), of: { Double($0.percent) })) { run in
+                    ForEach(run.samples) { s in
+                        AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent), series: .value("Run", run.id), stacking: .unstacked)
+                            .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        LineMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent), series: .value("Run", run.id))
+                            .foregroundStyle(Theme.plateau)
+                            .lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
+                                .foregroundStyle(Theme.plateau).symbolSize(ChartStyle.dot)
+                        }
+                    }
                 }
             }
+            .chartXScale(domain: dates)
             .chartYScale(domain: 0...100)
             .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%").foregroundStyle(Theme.muted) } } }
             .readableTimeAxis()

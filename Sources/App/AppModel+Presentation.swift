@@ -218,7 +218,7 @@ extension AppModel {
     /// use on battery doesn't move, so the gauge is still most of the time.
     var gaugeFlow: GaugeFlow {
         guard let s = snapshot else { return .none }
-        if s.isCharging { return .into }
+        if s.chargingNow && physical?.drawingOnBattery != true { return .into }
         if isEnforced, observed == nil, displayMode == .discharging { return .outOf }
         return .none
     }

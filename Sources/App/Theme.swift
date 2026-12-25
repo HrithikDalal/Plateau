@@ -185,7 +185,7 @@ extension BatterySnapshot {
 
 func formatWatts(_ w: Double?) -> String {
     guard let w else { return "–" }
-    return signed(String(format: abs(w) < 10 ? "%.1f W" : "%.0f W", w))
+    return signed(decimal(w, abs(w) < 10 ? 1 : 0) + " W")
 }
 
 /// Milliamps, signed like watts: "−693 mA".

@@ -323,7 +323,8 @@ struct PopoverView: View {
             Surface(padding: Space.m) {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Last 24 hours").font(TypeScale.heading)
-                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.chartLimit, enforced: model.isEnforced)
+                    let now = Date()
+                    LevelChart(samples: model.history.window(86_400, endingAt: now), dates: now.addingTimeInterval(-86_400)...now, limit: model.chartLimit, enforced: model.isEnforced)
                         .frame(height: 80)
                 }
             }
@@ -484,15 +485,15 @@ struct PopoverView: View {
     private func stats(_ s: BatterySnapshot) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: Space.m, verticalSpacing: Space.m) {
             GridRow {
-                StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                          detail: s.filteredHealthPercent.map { String(format: "Filtered %.1f%%", $0) }, symbol: "heart",
+                StatValue(title: "Maximum capacity", value: s.healthPercent.map { decimal($0) + "%" } ?? "–",
+                          detail: s.filteredHealthPercent.map { "Filtered " + decimal($0) + "%" }, symbol: "heart",
                           info: s.rawCapacityExplanation(), detailInfo: s.filteredCapacityExplanation())
                 StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
             }
             GridRow {
-                StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
+                StatValue(title: "Temperature", value: s.temperatureC.map { decimal($0) + " °C" } ?? "–", symbol: "thermometer.medium")
                 StatValue(title: "Battery power", value: formatWatts(s.batteryPowerW),
-                          detail: "\(formatMilliamps(s.amperageMA)) at \(String(format: "%.2f V", Double(s.voltageMV) / 1000))", symbol: "bolt.horizontal")
+                          detail: "\(formatMilliamps(s.amperageMA)) at \(decimal(Double(s.voltageMV) / 1000, 2)) V", symbol: "bolt.horizontal")
             }
         }
     }

@@ -27,7 +27,8 @@ public enum StatusLine {
         switch mode {
         case .discharging, .calibrating, .full: return true
         case .onBattery: return !p.pluggedIn
-        case .charging, .topUp: return p.pluggedIn && p.charging
+        // macOS can call it charging while the battery gives power (a weak charger): the current decides.
+        case .charging, .topUp: return p.pluggedIn && p.charging && !p.drawingOnBattery
         case .holding: return p.pluggedIn && !p.charging && !p.drawingOnBattery && p.percent <= limit
         case .heatPaused, .pausedByUser: return p.pluggedIn && !p.charging && !p.drawingOnBattery
         }

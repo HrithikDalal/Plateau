@@ -9,7 +9,7 @@ public enum Spoken {
     public static func watts(_ w: Double) -> String {
         let a = abs(w)
         let n = (a * 10).rounded() / 10
-        let s = n == n.rounded() ? String(Int(n)) : String(format: "%.1f", n)
+        let s = n == n.rounded() ? String(Int(n)) : decimal(n)
         return s + (n == 1 ? " watt" : " watts")
     }
 
@@ -20,13 +20,13 @@ public enum Spoken {
     public static func words(_ display: String) -> String {
         var s = display.replacingOccurrences(of: "%", with: " percent").replacingOccurrences(of: " °C", with: " degrees Celsius")
         // A signed figure keeps its sign: "−4.2 W" is "minus 4.2 watts" (battery power going out).
-        if let r = s.range(of: #"[-\u{2212}]?[0-9.]+ W\b"#, options: .regularExpression) {
+        if let r = s.range(of: #"[-\u{2212}]?[0-9.,]+ W\b"#, options: .regularExpression) {
             var number = String(s[r].dropLast(2))
             let negative = number.hasPrefix("-") || number.hasPrefix("\u{2212}")
             if negative { number.removeFirst() }
-            if let v = Double(number) { s.replaceSubrange(r, with: (negative && v != 0 ? "minus " : "") + watts(v)) }
+            if let v = Double(number.replacingOccurrences(of: ",", with: ".")) { s.replaceSubrange(r, with: (negative && v != 0 ? "minus " : "") + watts(v)) }
         }
-        while let r = s.range(of: #"[-\u{2212}]?[0-9.]+ (mA|V|h|min)\b"#, options: .regularExpression) {
+        while let r = s.range(of: #"[-\u{2212}]?[0-9.,]+ (mA|V|h|min)\b"#, options: .regularExpression) {
             let parts = s[r].split(separator: " ")
             var number = String(parts[0]), sign = ""
             if number.hasPrefix("-") || number.hasPrefix("\u{2212}") { number.removeFirst(); sign = "minus " }
@@ -70,7 +70,7 @@ public enum Spoken {
         guard let first = values.first, let last = values.last, let lo = values.min(), let hi = values.max() else {
             return "\(name), \(span): no readings yet."
         }
-        func n(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }
+        func n(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : decimal(v) }
         return "\(name), \(span): from \(n(first)) to \(n(last)) \(unit), lowest \(n(lo)), highest \(n(hi))."
     }
 

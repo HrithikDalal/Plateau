@@ -1263,4 +1263,3 @@ where it can, and is fixed. Only faults and savings count, no new features.
   - Quit with the first-launch window open; the helper switched off in Login Items and started again.
   - Processor use with the dashboard covered, closed and opened again.
   - One pass with VoiceOver, and one with Increase Contrast.
-- **Known and left:** the week chart takes about half a second to draw, once a minute while it's on screen.

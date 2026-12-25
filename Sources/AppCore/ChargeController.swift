@@ -283,8 +283,11 @@ public struct ChargeController: Codable, Equatable, Sendable {
                                 enabled: settings.heatProtectionEnabled, now: now, extendWhileHot: holding) {
             // A pause holds for its window: by now the battery may have cooled, or its temperature not read.
             let threshold = Int(settings.maxTemperatureC)
-            let why = s.temperatureC.flatMap { t in
-                t > settings.maxTemperatureC ? "Battery at \(String(format: "%.1f", t)) °C is above \(threshold) °C" : nil
+            let why = s.temperatureC.flatMap { t -> String? in
+                guard t > settings.maxTemperatureC else { return nil }
+                // Within a rounding of the threshold, the reading would be shown as the threshold itself.
+                if decimal(t) == decimal(settings.maxTemperatureC) { return "Battery is just above \(threshold) °C" }
+                return "Battery at \(decimal(t)) °C is above \(threshold) °C"
             } ?? "Battery was above \(threshold) °C"
             if case .hold(let at) = way {
                 heatHoldAt = at

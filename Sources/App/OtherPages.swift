@@ -237,17 +237,25 @@ private struct HistoryCharts: View {
     @Binding var range: Double
 
     var body: some View {
-        let samples = model.history.window(range, endingAt: Date())
+        let now = Date()
+        let samples = model.history.window(range, endingAt: now)
+        let dates = now.addingTimeInterval(-range)...now
         VStack(alignment: .leading, spacing: Space.xl) {
             Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue,
                       label: "Time range")
 
-            chart("Charge") { LevelChart(samples: samples, limit: model.chartLimit, enforced: model.isEnforced, span: span) }
+            chart("Charge") { LevelChart(samples: samples, dates: dates, limit: model.chartLimit, enforced: model.isEnforced, span: span) }
             chart("Battery temperature", note: heatNote, empty: samples.filter { $0.temperatureC != nil }.count < 2) {
                 Chart {
-                    ForEach(samples.filter { $0.temperatureC != nil }) { s in
-                        LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
-                            .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                    ForEach(samples.filter { $0.temperatureC != nil }.lines(over: range, of: { $0.temperatureC ?? 0 })) { run in
+                        ForEach(run.samples) { s in
+                            LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0), series: .value("Run", run.id))
+                                .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                            if run.isLone {
+                                PointMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
+                                    .foregroundStyle(ChartStyle.neutral).symbolSize(ChartStyle.dot)
+                            }
+                        }
                     }
                     // Ember means heat, so it marks only the heat threshold, and only where heat protection runs.
                     if heatRuns {
@@ -260,7 +268,11 @@ private struct HistoryCharts: View {
                             }
                     }
                 }
-                .chartYScale(domain: .automatic(includesZero: false))
+                // A battery that kept one temperature still needs a scale to read it by.
+                .chartYScale(domain: .automatic(includesZero: false, dataType: Double.self) { d in
+                    if let lo = d.min(), let hi = d.max(), lo == hi { d = [lo - 1, hi + 1] }
+                })
+                .chartXScale(domain: dates)
                 .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) °C").foregroundStyle(Theme.muted) } } }
                 .readableTimeAxis()
                 .accessibilityLabel("Battery temperature chart")
@@ -269,26 +281,31 @@ private struct HistoryCharts: View {
             }
             chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.", empty: samples.count < 2) {
                 Chart {
-                    ForEach(samples) { s in
+                    ForEach(samples.lines(over: range, of: { $0.batteryPowerW }, { $0.systemPowerW ?? 0 })) { run in ForEach(run.samples) { s in
                         // Status colours only where they mean their state: charging (meadow), battery power (ochre).
                         AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", max(0, s.batteryPowerW)),
-                                 series: .value("Series", "Charging"))
+                                 series: .value("Run", "Charging \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Charging"))
                         AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", min(0, s.batteryPowerW)),
-                                 series: .value("Series", "Powering the Mac"))
+                                 series: .value("Run", "Powering \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Powering the Mac"))
-                        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Series", "Battery"))
+                        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Run", "Battery \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Battery"))
                             .lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW))
+                                .foregroundStyle(by: .value("Series", "Battery")).symbolSize(ChartStyle.dot)
+                        }
                         if let sys = s.systemPowerW {
-                            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Series", "Mac"))
+                            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Run", "Mac \(run.id)"))
                                 .foregroundStyle(by: .value("Series", "Mac"))
                                 // Solid: dashed means "not enforced" everywhere else in Plateau.
                                 .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
                         }
-                    }
+                    } }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
                 }
+                .chartXScale(domain: dates)
                 .chartForegroundStyleScale(domain: Self.powerSeries.map(\.name), range: Self.powerSeries.map(\.color))
                 .chartLegend(position: .bottom, alignment: .leading) {
                     HStack(spacing: Space.s) {
@@ -310,16 +327,27 @@ private struct HistoryCharts: View {
             chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.",
                   empty: samples.filter { $0.healthPercent != nil }.count < 2) {
                 let health = samples.compactMap(\.healthPercent)
-                let lo = ((health.min() ?? 90) - 2).rounded(.down), hi = min(100, ((health.max() ?? 95) + 2).rounded(.up))
-                Chart(samples.filter { $0.healthPercent != nil }) { s in
-                    LineMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0))
-                        .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                let axis = CapacityAxis.range(health), lo = axis.lowerBound, hi = axis.upperBound
+                Chart(samples.filter { $0.healthPercent != nil }.lines(over: range, of: { $0.healthPercent ?? 0 })) { run in
+                    ForEach(run.samples) { s in
+                        LineMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0), series: .value("Run", run.id))
+                            .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0))
+                                .foregroundStyle(ChartStyle.neutral).symbolSize(ChartStyle.dot)
+                        }
+                    }
                 }
-                .chartYScale(domain: lo...hi)
+                .chartYScale(domain: axis)
+                .chartXScale(domain: dates)
                 .readableTimeAxis()
                 .accessibilityLabel("Maximum capacity chart")
                 .accessibilityValue(Spoken.chart("Maximum capacity", span: span, values: health.map { ($0 * 10).rounded() / 10 }, unit: "percent"))
                 .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)).foregroundStyle(Theme.muted) } } }
+            }
+            if samples.runs.count > 1 {
+                Text("Where a line breaks, nothing was read: the Mac was asleep, or Plateau was closed.")
+                    .font(TypeScale.footnote).foregroundStyle(Theme.muted)
             }
             Text(model.simulation
                  ? "\(model.history.samples.count) pretend samples, kept in memory only: the simulation saves nothing."
@@ -330,7 +358,7 @@ private struct HistoryCharts: View {
 
     /// A mark between whole numbers keeps its decimals: as whole numbers a quiet day's read "30, 30, 31, 31".
     private func axisNumber(_ v: AxisValue) -> String {
-        (v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2)))
+        signed((v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2))))
     }
 
     private static let powerSeries: [(name: String, color: Color)] = [
