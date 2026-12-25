@@ -8,6 +8,8 @@ enum HelperSetupState: Equatable {
     /// Its launchd file is installed but it isn't answering (stopped by a refused removal, for example).
     case stopped
     case running
+    /// Running, but this account isn't an administrator, so the helper doesn't answer it.
+    case notAdmin
     /// Built from different helper code than this app carries (or speaking another protocol version).
     case differentCode
 
@@ -20,6 +22,8 @@ enum HelperSetupState: Equatable {
             return .running
         case .incompatible:
             return .differentCode
+        case .error(HelperClient.adminsOnly):
+            return .notAdmin
         case .notInstalled, .error:
             return filesInstalled ? .stopped : .notInstalled
         }

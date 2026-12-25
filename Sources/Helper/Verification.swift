@@ -211,6 +211,8 @@ enum Verification {
         case .inconclusive(let why):
             env.log("Result: INCONCLUSIVE (\(why)). Leave macOSChargeLimit off. The original values were restored.")
             env.log("This means the check couldn't confirm it, not that it doesn't work.")
+        case .interrupted(MacOSLimitVerification.changedElsewhereNote):
+            env.log("Stopped early (\(MacOSLimitVerification.changedElsewhereNote)). The newer limit was left as it is.")
         case .interrupted(let why): env.log("Stopped early (\(why)). The original values were restored; check --macos-limit.")
         case .restoreFailed(let why):
             env.log("Result: RESTORE FAILED (\(why)). The preferences weren't put back: run --reset, then check System Settings → Battery.")

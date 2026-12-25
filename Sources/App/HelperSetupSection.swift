@@ -40,7 +40,8 @@ struct HelperSetupControls: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let result, running == nil { resultView(result) }
+                // "Installed and running, now testing" isn't so for an account the helper doesn't answer.
+                if let result, running == nil, state != .notAdmin || result.isProblem { resultView(result) }
             }
         }
         .alert(confirmingAnyway ? "Remove Plateau's helper anyway?" : "Remove Plateau's helper?",
@@ -73,6 +74,7 @@ struct HelperSetupControls: View {
         case .notInstalled: return "Not installed"
         case .running: return "Installed and running"
         case .differentCode: return "Installed, from a different version of Plateau"
+        case .notAdmin: return "Installed, but not for this account"
         case .stopped: return "Installed, but stopped"
         }
     }
@@ -82,6 +84,7 @@ struct HelperSetupControls: View {
         switch state {
         case .notInstalled: return Self.whatItDoes
         case .stopped: return "While it's stopped, Plateau only reads the battery. Start it to switch its features back on."
+        case .notAdmin: return HelperClient.adminsOnly + " Plateau only reads the battery here. Use it from an administrator account."
         case .differentCode: return "Update it so it matches this copy of Plateau. Its features stay off until it does."
         case .running, .unused: return nil
         }
@@ -100,7 +103,7 @@ struct HelperSetupControls: View {
             case .stopped:
                 Button("Start helper…") { perform(.start) }.plateauButton(.primary).disabled(startBlocker != nil)
                 removeButton
-            case .running:
+            case .running, .notAdmin:
                 removeButton
             case .unused:
                 EmptyView()

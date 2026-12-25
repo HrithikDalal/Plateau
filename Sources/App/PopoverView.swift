@@ -119,6 +119,8 @@ struct ModeBannerView: View {
                        message: held + model.chargingWaitWords,
                        link: linksToHardware ? ("See the checks in Hardware & Safety", { openDashboard(openWindow, page: .hardware, helper: true) }) : nil,
                        note: linksToHardware ? nil : "The checks are below, under Setting up on this Mac.")
+        case .notAdmin:
+            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate, message: held + HelperClient.adminsOnly)
         case .unused:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: held + "Plateau reads the battery and changes nothing.",

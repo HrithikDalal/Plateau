@@ -301,7 +301,8 @@ final class HelperService {
         guard let setup, setup.running == nil, let record = setup.record(.macOSChargeLimit),
               record.result == .restoring else { lastRestoreFollow = nil; return }
         let now = setup.now   // the record's clock, not the service's monotonic one
-        guard now.timeIntervalSince(lastRestoreFollow ?? record.finishedAt) >= Self.restoreFollowSeconds else { return }
+        let since = now.timeIntervalSince(lastRestoreFollow ?? record.finishedAt)
+        guard since >= Self.restoreFollowSeconds || since < 0 else { return }   // negative: the clock was set back
         lastRestoreFollow = now
         guard controller.followCheckRestore(readLimit: readLimit) else { return }
         setup.restoreFollowed(.macOSChargeLimit, detail: "macOS took the limit back late")

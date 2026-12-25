@@ -21,7 +21,7 @@ extension AppModel {
         switch helperSetup {
         case .unused: return
         case .notInstalled: helperPromptShowing = true
-        case .running, .stopped, .differentCode:
+        case .running, .notAdmin, .stopped, .differentCode:
             helperPromptAnswered = true
             save()
         }

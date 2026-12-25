@@ -457,10 +457,15 @@ final class AppModel {
         helperWasConnected = false
         helperUnreachableSince = nil
     }
-    /// Whether the helper's launchd file is installed, whether or not it's answering.
+    /// Whether the helper is installed, whether or not it's answering.
     func helperFilesInstalled() -> Bool {
         hooks.map { $0.helperFilesInstalled?() ?? false }
-            ?? FileManager.default.fileExists(atPath: HelperIPC.launchDaemonPlist)
+            ?? Self.helperFilesInstalled(exists: FileManager.default.fileExists(atPath:))
+    }
+    /// Both files. With only the launchd file left (a cleaner took the program) there's nothing to start,
+    /// and the uninstall script refuses without it: installing again is what works.
+    nonisolated static func helperFilesInstalled(exists: (String) -> Bool) -> Bool {
+        exists(HelperIPC.launchDaemonPlist) && exists(HelperIPC.installedBinary)
     }
 
     /// Where saved state lives. Tests pass a temporary suite and folder, never the real ones.

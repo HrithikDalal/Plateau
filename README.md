@@ -123,6 +123,8 @@ the Mac's and the charger's are live.
 
 - A Mac with Apple silicon on **macOS 26.4 or later**. That's when Apple added the Charge Limit that
   Plateau's limit, Top up and calibration rely on. Intel Macs aren't supported.
+- An administrator account. On a standard account Plateau can only read the battery, even if an
+  administrator's password installed the helper.
 - No other battery app running. Two battery apps would fight over the same settings, so quit any other
   one and remove it from your login items.
 

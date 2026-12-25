@@ -277,7 +277,8 @@ root can switch writes on.
 A check that changes macOS's limit marks what it found in the change record before its first write
 (`checkRestore`), and closes the mark as soon as the preferences read back as they were, so a helper
 that crashed mid-check puts the limit back at start-up, and a closed check never rewrites a limit set
-later. If macOS hasn't taken the original limit back when the check ends, the helper keeps watching
+later. A limit chosen elsewhere (System Settings, another app) while the check runs is kept: the check
+ends as cut short, writes nothing over it and runs again later. If macOS hasn't taken the original limit back when the check ends, the helper keeps watching
 until macOS reports what the preferences hold, after the app quits too; the app shows "Putting your
 limit back" meanwhile. If the charger is unplugged then, the check counts as not run (macOS takes the
 limit once it's plugged in) and is tried again later. The helper also stops a

@@ -150,6 +150,7 @@ enum SnapshotRenderer {
         let helperStates: [(String, HelperSetupState, HelperAction?, HelperActionResult?, String?)] = [
             ("not-installed", .notInstalled, nil, nil, nil),
             ("running", .running, nil, nil, nil),
+            ("not-admin", .notAdmin, nil, nil, nil),
             ("blocked", .running, nil, nil, "Stop the discharge first: changing the helper stops it."),
             ("working", .notInstalled, .install, nil, nil),
             ("refused-removal", .stopped, nil, refused, nil),

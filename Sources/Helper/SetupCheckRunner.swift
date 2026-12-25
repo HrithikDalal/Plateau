@@ -125,7 +125,8 @@ final class SetupCheckRunner: @unchecked Sendable {
         let now = clock()
         let started: Result<StopRequest, RunRefusal> = locked {
             if current != nil { return .failure(RunRefusal(why: Self.checkRunning)) }
-            if let last = lastStarts[f], last.stamp == _stamp, now.timeIntervalSince(last.at) < Self.startGap {
+            if let last = lastStarts[f], last.stamp == _stamp,
+               (0..<Self.startGap).contains(now.timeIntervalSince(last.at)) {   // negative: the clock was set back
                 return .failure(RunRefusal(why: "This check was started less than an hour ago. It can run again an hour after it started."))
             }
             let stop = StopRequest()

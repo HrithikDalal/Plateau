@@ -154,6 +154,8 @@ extension AppModel {
                 case .differentCode:
                     return PageNotice(text: "Calibration needs the helper that comes with this version of Plateau.",
                                       action: .showHelper, actionTitle: "Update helper…")
+                case .notAdmin:
+                    return PageNotice(text: "Calibration can't run here. \(HelperClient.adminsOnly)")
                 case .running, .unused:
                     return PageNotice(text: fresh, action: .showHelper, actionTitle: "Show helper")
                 }
