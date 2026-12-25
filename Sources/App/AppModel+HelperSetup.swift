@@ -166,6 +166,7 @@ extension AppModel {
             // The scripts print their cause, then advice; the whole output goes under "Details".
             let text: String
             switch action {
+            case .install where stoppedNow: text = "The helper is installed but didn't start. The details below say why."
             case .install: text = "The helper wasn't installed. The details below say why."
             case .update: text = "The helper wasn't updated. The details below say why."
             case .start: text = "The helper didn't start. The details below say why."

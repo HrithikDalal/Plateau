@@ -120,8 +120,8 @@ remove_user_data() {
     echo "--user-data: run this script with sudo from your own account; app data was not touched."
     return
   fi
-  # The whole value after "NFSHomeDirectory: " (a home folder may contain spaces).
-  USER_HOME=$(dscl . -read /Users/"$SUDO_USER" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
+  # The whole value after "NFSHomeDirectory:" (dscl puts one with a space on the next line).
+  USER_HOME=$(dscl . -read /Users/"$SUDO_USER" NFSHomeDirectory 2>/dev/null | sed -n -e 's/^NFSHomeDirectory: //p' -e 's|^ /|/|p')
   if [[ -z $USER_HOME || $USER_HOME != /* || ! -d $USER_HOME ]]; then
     echo "--user-data: couldn't find $SUDO_USER's home folder; app data was not touched."
     return

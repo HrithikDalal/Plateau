@@ -1,6 +1,6 @@
 #!/bin/zsh -f
-# Tests plateau-admin.sh's argument checks with --dry-run, and install-helper.sh's option checks.
-# Needs no root and runs nothing as root: every case either prints what it would run or refuses.
+# Tests plateau-admin.sh's argument checks with --dry-run, install-helper.sh's option checks, and what the
+# three scripts do, on stand-ins. Needs no root and runs nothing as root.
 #   zsh -f scripts/test-admin.sh        (make test runs it)
 set -u
 SRC=${0:A:h}
@@ -91,5 +91,95 @@ grep -qF 'rm -f -- "$SUPPORT/helper-state.json.lock" "$SUPPORT/helper-running.lo
    < $(grep -nF 'rm -f -- "$SUPPORT/helper-state.json.lock"' "$SRC/install-helper.sh" | head -1 | cut -d: -f1) )) 2>/dev/null \
   || fail "install-helper.sh removes them only after the folder is root's" ""
 (( PASSED++ ))
+
+# The scripts themselves, run against stand-ins: copies in which every system path is inside the scratch
+# folder, and launchctl, chown, dscl and sudo are small fakes, so nothing real is read or changed.
+(( EUID )) || fail "not as root" "The rest of these tests runs the install scripts: run them as yourself."
+WORLDS=0
+world() {   # a new empty Mac in $W
+  local f
+  W="${SCRATCH:A}/w$((++WORLDS))"; A="$W/app"; H="$W/Library/PrivilegedHelperTools/com.plateau.helper"
+  P="$W/Library/LaunchDaemons/com.plateau.helper.plist"; S="$W/Library/Application Support/Plateau"
+  mkdir -p "$W/bin" "$A" "$W/Library/LaunchDaemons" "$W/Library/Application Support" "$W/var/run" "$W/var/log" "$W/var/tmp" "$W/Home Dir"
+  for f in install-helper.sh uninstall-helper.sh plateau-admin.sh com.plateau.helper.plist; do
+    sed -E -e "s#/(Library|var/run|var/log|var/tmp)/#$W&#g" -e "s#^PATH=.*#PATH=$W/bin:/usr/bin:/bin#" \
+        -e 's/\$EUID -eq 0/0 -eq 0/' "$SRC/$f" > "$A/$f"
+    [[ $f == *.plist ]] || { grep -q "^PATH=$W/bin:" "$A/$f" && ! grep -q 'EUID' "$A/$f"; } || fail "$f: a stand-in copy" ""
+  done
+  # What the fakes do is set by files in $W: loaded, hangs (never stops), deaf (never listens), full (copy fails).
+  cat > "$W/bin/launchctl" <<'FAKE'
+#!/bin/zsh -f
+W=${0:A:h:h}
+print -r -- "$1" >> "$W/calls"
+listen() { cd "$W/var/run" && rm -f com.plateau.helper.sock && zmodload zsh/net/socket && zsocket -l com.plateau.helper.sock; }
+case $1 in
+  print) [[ -e $W/loaded ]] ;;
+  bootout) [[ -e $W/hangs ]] || rm -f "$W/loaded" ;;
+  bootstrap|kickstart) touch "$W/loaded"; [[ -e $W/deaf ]] || listen ;;
+esac
+FAKE
+  cat > "$W/bin/install" <<'FAKE'
+#!/bin/zsh -f
+W=${0:A:h:h}; typeset -a a
+while (( $# )); do case $1 in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done
+[[ -e $W/full && ${a[-1]} == "$W/Library/PrivilegedHelperTools/"* ]] && { print -u2 "No space left on device"; exit 71; }
+exec /usr/bin/install "${a[@]}"
+FAKE
+  print -r -- $'#!/bin/zsh -f\nprint -r -- "sudo $*" >> "${0:A:h:h}/calls"' > "$W/bin/sudo"
+  print -r -- $'#!/bin/zsh -f\nprint -r -- "NFSHomeDirectory:\n ${0:A:h:h}/Home Dir"' > "$W/bin/dscl"
+  print -r -- $'#!/bin/sh\nexit 0' | tee "$W/bin/chown" > "$W/bin/sleep"
+  helper "old"
+  chmod +x "$W"/bin/*
+}
+helper() {  # the helper the app carries: a script that answers --reset with the status in $W/reset
+  print -r -- $'#!/bin/zsh -f\n# '"$1"$'\n[[ $1 == --reset && -e "'"$W"$'/reset" ]] && exit $(<"'"$W"$'/reset")\nexit 0' > "$A/com.plateau.helper"
+  chmod +x "$A/com.plateau.helper"
+  SUM=$(shasum -a 256 "$A/com.plateau.helper" | awk '{print $1}')
+}
+# run <name> <expected exit line's number> -- <plateau-admin.sh's arguments...>; leaves the output in $out
+run() {
+  local name=$1 code=$2; shift 3
+  out=$(/bin/zsh -f "$A/plateau-admin.sh" "$@" 2>&1 </dev/null)
+  [[ ${${(f)out}[-1]} == "plateau-admin-exit: $code" ]] || fail "$name: not exit $code" "$out"
+  (( PASSED++ ))
+}
+yes() { local name=$1; shift; "$@" || fail "$name" "$out"; (( PASSED++ )); }
+
+world; run "first install" 0 -- install $SUM
+yes "the helper, its launchd file and the agreement are there" test -x "$H" -a -f "$P" -a -f "$S/setup-consent.json"
+yes "no staging folder left" test -z "$(ls -A "$W/var/tmp")"
+helper "new"; run "update" 0 -- install $SUM
+yes "the new helper is in place" cmp -s "$A/com.plateau.helper" "$H"
+helper "newer"; touch "$W/full"; run "update with the disk full" 71 -- install $SUM
+yes "the helper from before is still whole" grep -q '^# new$' "$H"
+run "start after that" 0 -- start
+
+world; run "install" 0 -- install $SUM; touch "$W/deaf"
+run "an update that doesn't start, with the old helper's socket left behind" 1 -- install $SUM
+yes "it says so" test "${out/socket didn\'t appear/}" != "$out"
+
+world; run "install" 0 -- install $SUM; touch "$W/deaf"
+run "start: loaded, not answering, a dead socket" 1 -- start
+rm "$W/deaf"; run "start again" 0 -- start
+yes "a loaded helper is restarted" grep -q '^kickstart$' "$W/calls"
+
+world; run "install" 0 -- install $SUM; helper "new"; touch "$W/hangs"
+run "update when the old helper won't stop" 1 -- install $SUM
+yes "it's untouched" grep -q '^# old$' "$H"
+run "remove when the helper won't stop" 1 -- remove
+yes "it's untouched" test -f "$H" -a -f "$P"
+
+for code in 1 3 4; do
+  world; run "install" 0 -- install $SUM; print $code > "$W/reset"
+  run "remove when --reset exits $code" $code -- remove
+  yes "nothing is removed" test -f "$H" -a -f "$P"
+done
+print 3 > "$W/reset"; run "remove anyway" 0 -- remove --accept-leftovers
+yes "the helper is gone, the agreement kept" test ! -e "$H" -a ! -e "$P" -a -f "$S/setup-consent.json"
+run "remove and forget, with the helper already gone" 0 -- remove --forget
+yes "nothing is left" test ! -e "$S"
+
+world; out=$(SUDO_USER=someone /bin/zsh -f "$A/uninstall-helper.sh" --user-data 2>&1)
+yes "--user-data with a space in the home folder's name" grep -qF -- "-- $W/Home Dir" "$W/calls"
 
 print "admin script: $PASSED cases passed"

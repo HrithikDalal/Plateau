@@ -298,6 +298,8 @@ or lower, so Plateau can check it.
 2. Quit Plateau and move **Plateau.app** to the Bin (or run `make uninstall-app` if you built it). If you
    also want to delete Plateau's settings and history, do that first (see below).
 
+Already deleted the app? Its helper is still installed. Download Plateau again, open it, and do step 1.
+
 To also delete Plateau's settings and history, quit Plateau and run this in Terminal before you move the
 app to the Bin:
 
