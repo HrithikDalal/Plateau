@@ -78,6 +78,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Before launching ends, or macOS drops the link that opened Plateau.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    /// Opened again while it runs: shows the dashboard. With the menu bar full, its item can be out of reach.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !isSecondCopy { DashboardOpener.open?(nil) }
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if model.launchMode == .normal, let other = Self.copyAlreadyOpen(), Self.hasQuit(other) {
             model.load()    // again: it saved its last changes after this one had read them
@@ -91,8 +103,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
-                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
         if let dir = renderDirectory {
             SnapshotRenderer.renderAll(model: model, to: dir)
             NSApp.terminate(nil)
@@ -117,6 +127,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: s) else { return }
-        model.handle(url: url)
+        model.openLink(url)
     }
 }

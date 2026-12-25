@@ -189,7 +189,8 @@ says `/Applications/Plateau.app`, and pass the same `INSTALL_DIR` to `make unins
   <p align="center"><img src="docs/screenshots/helper-prompt.png" width="480" alt="Set up Plateau's helper: what the helper unlocks, that Plateau then checks each feature by itself and puts back what a check changes, and where to install it later, with Not now and Install helper buttons"></p>
 
 - To start Plateau when you log in, turn on **Open at login** on the dashboard's **Settings** page.
-- To try the controls on pretend readings first, run this in Terminal:
+- To try the controls on pretend readings first, quit Plateau, then run this in Terminal (while Plateau is
+  open it only brings up the dashboard, on the real battery):
   `open /Applications/Plateau.app --args --simulation-only`.
 
 At this point Plateau shows everything about your battery, plus macOS's own limit.
@@ -319,6 +320,7 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
 | You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |
 | You want to turn one feature off but keep the helper | Click **Switch off** next to its check under **Hardware & Safety → Setting up on this Mac** |
+| Plateau's icon isn't in the menu bar | The menu bar may be full. Open Plateau again from Applications: the dashboard appears |
 | You see several Plateau entries in Spotlight or Launchpad | Delete any copies of **Plateau.app** outside **Applications** |
 
 ### Collect details
@@ -351,7 +353,7 @@ serial numbers and other identifiers that an issue doesn't need.
 
 ### Try it in the simulator
 
-`open /Applications/Plateau.app --args --simulation-only` runs the app on pretend readings. If a
+Quit Plateau, then run `open /Applications/Plateau.app --args --simulation-only`: it opens on pretend readings. If a
 problem shows up there too, it's in the app, not in your Mac's hardware. In your issue, say whether it
 shows up in the simulator.
 

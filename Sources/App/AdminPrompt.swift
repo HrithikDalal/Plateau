@@ -74,13 +74,19 @@ protocol AdminRunner: AnyObject {
 final class OsascriptAdminRunner: AdminRunner {
     static let requiredFiles = ["com.plateau.helper", "com.plateau.helper.plist", "install-helper.sh",
                                 "uninstall-helper.sh", "plateau-admin.sh"]
-    let unavailableReason: String?
+    /// Asked each time: Plateau may be moved, to Applications say, while it's open.
+    var unavailableReason: String? {
+        if let unavailableAtLaunch { return unavailableAtLaunch }
+        return FileManager.default.fileExists(atPath: scriptPath) ? nil
+            : "Plateau was moved or replaced while it was open. Quit it and open it again."
+    }
+    private let unavailableAtLaunch: String?
     private let scriptPath: String
     private var pending: (@MainActor (AdminOutcome) -> Void)?
 
     init(helperFolder: URL?, compiledSHA256: String) {
         scriptPath = helperFolder?.appendingPathComponent("plateau-admin.sh").path ?? ""
-        unavailableReason = Self.check(helperFolder, compiledSHA256)
+        unavailableAtLaunch = Self.check(helperFolder, compiledSHA256)
     }
 
     private static func check(_ folder: URL?, _ expected: String) -> String? {

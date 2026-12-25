@@ -70,6 +70,30 @@ extension AppModel {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
+    /// The link that opened Plateau comes before the helper's first answer, and would be refused as if there
+    /// were no helper. It waits for the first answers, `linkWait` at most.
+    func openLink(_ url: URL) {
+        waitingLinks.append(url)
+        followWaitingLinks()
+    }
+    static let linkWait: TimeInterval = 5
+
+    func followWaitingLinks() {
+        // Not before `start`: a second copy never gets there.
+        guard let deadline = linksWaitUntil, !waitingLinks.isEmpty else { return }
+        let ready = snapshot != nil && (simulation || (link.known && systemLimit != nil))
+        guard ready || currentDate() >= deadline else {
+            guard hooks == nil else { return }      // tests ask again themselves
+            // A timer, not the main queue: a link's question would hold that up, and the helper's answers with it.
+            let again = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.followWaitingLinks() } }
+            RunLoop.main.add(again, forMode: .common)
+            return
+        }
+        let links = waitingLinks
+        waitingLinks = []
+        for link in links { handle(url: link) }
+    }
+
     func handle(url: URL) {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }

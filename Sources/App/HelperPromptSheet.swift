@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The first-launch offer to install the helper, shown once over the dashboard (see
@@ -31,5 +32,15 @@ struct HelperPromptSheet: View {
         }
         .padding(Space.xl)
         .frame(width: 480)
+        .background(LetsPlateauQuit())
     }
+}
+
+/// While a sheet is up macOS refuses to quit the app, without a word, and Plateau would hold up a restart.
+private struct LetsPlateauQuit: NSViewRepresentable {
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() { window?.preventsApplicationTerminationWhenModal = false }
+    }
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ view: Finder, context: Context) {}
 }

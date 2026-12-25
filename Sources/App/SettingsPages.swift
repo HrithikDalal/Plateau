@@ -69,6 +69,9 @@ struct SettingsPage: View {
                 }
             }
             .onAppear { model.refreshLoginItem() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.refreshLoginItem()    // back from System Settings, where it's allowed
+            }
 
             PageSection(title: "Reading the battery") {
                 SettingRow(title: "Update interval", detail: "How often Plateau reads the battery. Every 5 to 10 seconds is plenty.") {
@@ -246,6 +249,9 @@ struct NotificationsPage: View {
                 }
             }
             .onAppear { model.refreshNotificationPermission() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.refreshNotificationPermission()   // back from System Settings, where they're allowed
+            }
         }
     }
 }

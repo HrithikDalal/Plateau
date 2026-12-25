@@ -416,6 +416,9 @@ final class AppModel {
     /// What's under way with macOS's limit (AppModel+MacOSLimit.swift).
     var limitWork = LimitWork()
     private var settingBeforeMacOSLimitSends = ChargeSettings().chargeLimit
+    /// Links not followed yet, and until when they may wait (nil: not started). See `openLink`.
+    @ObservationIgnored var waitingLinks: [URL] = []
+    @ObservationIgnored var linksWaitUntil: Date?
     /// Answers a link's question in tests; nil in the app, which shows an alert.
     var confirmLink: ((String) -> Bool)?
     /// Answers "Start calibration?" in tests and screenshots; nil in the app, which asks with an alert.
@@ -580,6 +583,8 @@ final class AppModel {
         refreshLoginItem()
         tick()
         restartTimer()
+        linksWaitUntil = currentDate().addingTimeInterval(Self.linkWait)
+        followWaitingLinks()
     }
 
     private func restartTimer() {
