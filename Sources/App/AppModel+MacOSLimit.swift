@@ -40,11 +40,11 @@ extension AppModel {
 
     /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
     /// and calibration (which charge to 100%), else none. The simulator's are pretend: they never want one.
-    /// Calibration's last step only comes down to the user's limit, so it's back by then: asleep, with the
+    /// Only calibration's two charge steps lift it. In the discharge steps it's back: asleep, with the
     /// charger on, the battery would otherwise charge to 100% again.
     var temporaryLimitWanted: Int? {
         guard !simulation else { return nil }
-        let calibrationCharges = controller.calibration.map { $0.phase != .returnToLimit } ?? false
+        let calibrationCharges = controller.calibration.map { $0.phase == .chargeToFull || $0.phase == .rechargeToFull } ?? false
         return requested.limitHold ?? (controller.topUpActive || calibrationCharges ? 100 : nil)
     }
 
@@ -185,6 +185,7 @@ extension AppModel {
         refreshHelper(force: false)     // nothing else asks it here, and a limit that was off may be on again
         var next = controller
         let known = limitPrefsAreCurrent ? link.macOSLimitPrefs : nil
+        if known == nil, controller.macOSLimitUnsure(before: nil) { return }        // that answer tells
         switch next.reconcileMacOSLimit(wanted: nil, prefs: known ?? MCLValues(featureState: 1, limit: likely)) {
         case .none, .limitOff: return
         case .finished: controller = next
@@ -301,7 +302,9 @@ extension AppModel {
         var prefs = MCLValues(featureState: 1, limit: likely)
         if limitPrefsAreCurrent, let known = link.macOSLimitPrefs { prefs = known }
         // A limit last heard of as off may be on again.
-        if prefs.limitOn == nil, let r = helperSendAndWait(HelperRequest(command: .status)) {
+        let unsure = !limitPrefsAreCurrent && controller.macOSLimitUnsure(before: wanted)
+        if unsure || prefs.limitOn == nil {
+            guard let r = helperSendAndWait(HelperRequest(command: .status)) else { return false }
             _ = takeLimitReply(r)
             guard limitPrefsHeard, let now = link.macOSLimitPrefs else { return false }
             prefs = now
@@ -331,7 +334,10 @@ extension AppModel {
                 let outcome = takeLimitReply(r)
                 if outcome == .done { macOSLimitTracker.sent(value, at: currentDate()) }
                 lastSystemLimitRead = .distantPast
-                guard outcome == .done || outcome == .changedElsewhere, limitPrefsHeard, let now = link.macOSLimitPrefs else { return false }
+                guard outcome == .done || outcome == .changedElsewhere, limitPrefsHeard, let now = link.macOSLimitPrefs else {
+                    if case .refused = outcome, !limitPrefsHeard { controller.forgetUnsentLimitChange() }   // no helper to ask
+                    return false
+                }
                 prefs = now
             }
         }

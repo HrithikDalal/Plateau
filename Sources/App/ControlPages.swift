@@ -175,7 +175,9 @@ struct CalibrationPage: View {
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                     Text("Calibration started \(formatDateTime(run.startedAt)).")
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
-                    if run.isStalled(now: Date()) {
+                    if model.calibrationWaitsForCharger {
+                        NoticeBox(lines: ["The Mac is unplugged. This step goes on when you plug in the charger."])
+                    } else if run.isStalled(now: Date()) {
                         NoticeBox(lines: ["No progress for 4 hours. If macOS's Charge Limit, Optimized Charging or another battery app stops charging at 80%, this step can't finish. Turn it off or stop calibration."])
                     }
                 } else if let done = model.controller.lastCalibrationCompleted {
@@ -202,7 +204,7 @@ struct CalibrationPage: View {
                     bullet("Heat protection pauses until it finishes.")
                     bullet("The two discharge steps run from the battery while still plugged in.")
                     bullet("A charge step ends only when the battery reports full and stops taking current, not just when it shows 100%.")
-                    bullet("The low point is \(model.settings.calibrationLowPercent)%. If the Mac sleeps, discharging pauses and continues on wake.")
+                    bullet("The low point is \(model.settings.calibrationLowPercent)%. If the Mac sleeps, the battery charges meanwhile and discharging starts again on wake, so keep the lid open.")
                 }
             }
         }

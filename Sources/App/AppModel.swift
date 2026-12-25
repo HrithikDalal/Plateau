@@ -282,6 +282,9 @@ final class AppModel {
     /// The real battery's settings while the simulator is on, where changes are for the pretend one: these are
     /// saved, and come back on leaving it.
     @ObservationIgnored private(set) var realSettings: ChargeSettings?
+    /// While simulating: when the real battery's last calibration finished. Saved in place of a pretend one.
+    @ObservationIgnored private(set) var realCalibrationCompleted: Date?
+    @ObservationIgnored private var fellAsleepAt: Date?
     var catchUpMissed = false { didSet { save() } }
     var lowPowerRules = LowPowerRules() { didSet { if lowPowerRules != oldValue { save() } } }
     /// High Power Mode rules (AppModel+EnergyMode.swift). Saved only when changed from the defaults.
@@ -293,6 +296,8 @@ final class AppModel {
     /// A change the rules want that the helper hasn't confirmed yet, and when it was last sent.
     var energyModePending: EnergyModeChange?
     var energyModeLastAttempt = Date.distantPast
+    /// The low-battery rule's Low Power was sent and nobody has chosen another mode there since.
+    @ObservationIgnored var lowRuleSent = false
     /// The low-battery rule turned the battery's Low Power on and it hasn't been put back: what the battery
     /// had before (saved: a relaunch, or the Mac restarting, mustn't leave it for the next unplug). Nil
     /// otherwise. See `stepLowPowerRules` in AppModel+EnergyMode.swift.
@@ -355,13 +360,21 @@ final class AppModel {
             weakCharger = WeakChargerWatch()   // nor is the other side's charger
             // Its switches are pretend too: Automatic discharge tried there must not run the real battery down.
             if launchMode == .normal {
-                if simulation { realSettings = settings } else if let real = realSettings { realSettings = nil; settings = real }
+                if simulation {
+                    realCalibrationCompleted = controller.lastCalibrationCompleted
+                    realSettings = settings
+                } else if let real = realSettings {
+                    realSettings = nil
+                    settings = real
+                    controller.lastCalibrationCompleted = realCalibrationCompleted
+                }
             }
             if !isLoading {
                 controller.stopDischarge()
                 controller.stopTopUp()
                 controller.stopCalibration()
                 controller.endHolds(now: currentDate())
+                controller.heat.phase = .idle   // one battery's heat is not the other's
             }
             // A limit changed for what just stopped goes back now: nothing would put it back in the simulator.
             if simulation && !isLoading && launchMode == .normal && helperMayBeListening { settleMacOSLimitNow() }
@@ -380,6 +393,8 @@ final class AppModel {
                 requested = .passthrough
                 chargerHeldOff = false
                 chargerReleasedSinceReading = false
+                // Its limit may have been changed in System Settings meanwhile: the helper's next reply says.
+                limitWork.prefsNeededPast = link.macOSLimitPrefsCount
             }
             if !isLoading { tick() }
         }
@@ -767,7 +782,8 @@ final class AppModel {
         var inForce = settings
         // While a pause holds macOS's limit, the limit to compare it with is the one to put back, also while
         // the helper is out of reach for a moment (`limitInForce` then shows the held one).
-        let holding = controller.pausedAt != nil || controller.heatHoldAt != nil
+        // The same for calibration: with the lifted limit, 100% would read as back at the limit and finish it.
+        let holding = controller.pausedAt != nil || controller.heatHoldAt != nil || controller.calibration != nil
         inForce.chargeLimit = (holding && !simulation ? controller.macOSLimitLiftedFrom : nil) ?? limitInForce
         // A feature that can't run on this Mac doesn't steer the rules, whatever was saved for it (the
         // switches show it off). Saved settings are left as they are for a Mac or policy where it can.
@@ -803,8 +819,7 @@ final class AppModel {
         } else {
             enforce(out, now: now)
         }
-        let neededFeature: FeatureID = out.adapterEnabled ? .chargeLimit : .discharge
-        updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && canUse(neededFeature))
+        updateSleepAssertion(mayKeepAwake)
         // Judged by the charger Plateau has confirmed off, not by what it asked for.
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
@@ -856,6 +871,7 @@ final class AppModel {
             if controller.calibration != nil { stopped.append("the calibration"); controller.stopCalibration() }
             if controller.pausedAt != nil { stopped.append("the pause in charging") }
             controller.endHolds(now: now)
+            lastNotificationState?.dischargeTarget = nil   // stopped, not done, wherever the charge is by then
             if !stopped.isEmpty {
                 say("Plateau stopped \(stopped.joined(separator: " and ")): it can't read the battery. Start it again once the battery reads.")
             }
@@ -879,7 +895,10 @@ final class AppModel {
             lastCalibrationCompleted: controller.lastCalibrationCompleted,
             weakCharger: weakCharger.active,
             helperProblem: simulation ? nil : helperProblem(now: now),
-            limitEnforced: simulation || macOSPausesCharging(at: s.percent))
+            limitEnforced: simulation || macOSPausesCharging(at: s.percent),
+            heatPaused: heatPauseSaid(s, out: out),
+            hasCharged: out.mode == .charging && (s.chargingNow || lastNotificationState.map { $0.mode == .charging && $0.hasCharged } ?? false),
+            topUpReachedFull: controller.topUpActive && (out.mode == .full || lastNotificationState?.topUpReachedFull == true))
         defer { lastNotificationState = state }
         guard let notifier else { return }
         let before = notificationPlanner
@@ -889,6 +908,19 @@ final class AppModel {
         }
         if notificationPlanner != before { save() }
     }
+
+    /// Heat protection has really stopped the charge, and the battery hasn't cooled since: the charger switch
+    /// pauses for minutes at a time, over and over, while it's hot. One already there at the first reading
+    /// is on screen, not news, however far along it is.
+    private func heatPauseSaid(_ s: BatterySnapshot, out: ControlOutput) -> Bool {
+        let paused = out.mode == .heatPaused
+        guard let last = lastNotificationState else { return paused }
+        if paused && isEnforced && requestedIsTrue && !pauseOnItsWay { return true }
+        let warm = s.temperatureC.map { $0 > settings.maxTemperatureC - Self.heatCooledBy } ?? false
+        return last.heatPaused == true && (paused || (warm && settings.heatProtectionEnabled && effectivelyPluggedIn))
+    }
+    /// This far under the threshold the battery counts as cooled, so one hovering there isn't news each time.
+    private static let heatCooledBy = 2.0
 
     /// What is wrong with the helper, as far as a notification goes. Contact counts as lost only after
     /// the helper answered once this session and has then been unreachable for a minute: one dropped
@@ -906,6 +938,8 @@ final class AppModel {
             helperUnreachableSince = nil
             return .protocolMismatch
         case .error, .notInstalled:
+            // The timer can fire after a sleep before macOS says "did wake".
+            if controller.sleepPending { helperUnreachableSince = now; return lastNotificationState?.helperProblem }
             let since = helperUnreachableSince ?? now
             helperUnreachableSince = since
             guard helperWasConnected else { return nil }
@@ -1189,6 +1223,7 @@ final class AppModel {
     /// Only then forget the confirmation (the helper switches the charger on before the Mac sleeps).
     func systemWillSleep() {
         controller.sleepPending = true
+        fellAsleepAt = currentDate()
         link.forgetLastSent()
         tick(advanceSimulation: false)
         // A heat pause has just ended for the sleep: its limit goes back before the Mac sleeps, not at the
@@ -1205,6 +1240,7 @@ final class AppModel {
     /// After wake: assume nothing about the charger; the helper's next reply says what it holds.
     func systemDidWake() {
         controller.sleepPending = false
+        if let at = fellAsleepAt { controller.calibration?.resume(after: at); fellAsleepAt = nil }
         helperUnreachableSince = nil    // hours asleep aren't time without the helper
         link.didWake()
         tick(advanceSimulation: false)

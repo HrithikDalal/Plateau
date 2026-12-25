@@ -394,6 +394,7 @@ struct CalibrationTests {
     @Test func aStalledRunLetsTheMacSleep() {
         let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
         c.startCalibration(now: t0)
+        #expect(c.step(snap(90), settings: s, now: t0).preventSleep)
         #expect(!c.step(snap(90), settings: s, now: t0 + CalibrationRun.stallInterval + 60).preventSleep)
     }
 

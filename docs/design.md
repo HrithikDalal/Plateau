@@ -54,7 +54,7 @@ follows the other app. Hard requirements from the owner:
   Mac nothing can, and the notice says so); where the limit is macOS's own Charge Limit,
   the gauge, stepper and VoiceOver offer 50–100% in steps of 5 (80–100% until 2026-12-23); heat threshold 25–50 °C (default 35); a 5-minute heat hold
   as the other app documents. (The sailing band, 1–20%, went with sailing on 2026-12-23.)
-- Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
+- Calibration low target 10%; a stall warning after 4 h of charging without the charge rising.
 - Schedule grace window 10 min; catch-up off by default; 200-entry log.
 - A repeating task keeps its time of day when the clocks or the time zone change; one that runs once keeps
   its moment.

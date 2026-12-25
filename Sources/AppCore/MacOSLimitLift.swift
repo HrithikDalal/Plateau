@@ -78,6 +78,13 @@ extension ChargeController {
         return sent == wanted ?? yours ? macOSLimitLiftedBefore ?? sent : sent
     }
 
+    /// The last request had no answer, so either of two values may be there, neither of them the person's.
+    /// Asking for another one now would forget one of the two, and it would then pass for the person's choice.
+    public func macOSLimitUnsure(before wanted: Int?) -> Bool {
+        guard let yours = macOSLimitLiftedFrom, let before = macOSLimitLiftedBefore, before != yours else { return false }
+        return (wanted ?? yours) != macOSLimitLiftedTo
+    }
+
     /// Another limit is there than the one Plateau set, but the person has since chosen `yours` in Plateau:
     /// that limit is replaced like a temporary one.
     public mutating func replaceLimit(_ now: Int, with yours: Int) {

@@ -94,7 +94,7 @@ extension AppModel {
     func stepLowPowerRules(_ changes: [LowPowerChange], situation: LowPowerRules.Situation?, situationChanged: Bool) {
         let now = currentDate()
         if situationChanged { lowPowerPending = [] }
-        if !lowPowerRules.enabled { lowRuleBatteryBefore = nil }   // the rules forget what they did when switched off
+        if !lowPowerRules.enabled { lowRuleSent = false; lowRuleBatteryBefore = nil }   // the rules forget what they did when switched off
         var fresh = false
         for c in changes where !(lowRuleBatteryBefore != nil && c == LowPowerChange(false, .battery)) {   // put back below
             var w = LowPowerWaiting(change: c)
@@ -142,14 +142,17 @@ extension AppModel {
     }
 
     private func sendLowPowerRule(_ w: LowPowerWaiting) {
+        if w.lowRuleBefore != nil { lowRuleSent = true }
         setLowPowerMode(w.change.on, source: w.change.source, byRule: true, offMode: w.putBackTo ?? .automatic) { [weak self] why in
-            guard let self, let i = self.lowPowerPending.firstIndex(where: { $0.change == w.change }) else { return }
+            guard let self else { return }
+            // Kept also when the Mac was plugged in before the answer came, or none came: the helper may have
+            // switched it, and the put-back asks macOS first.
+            if let before = w.lowRuleBefore, self.lowRuleSent { self.lowRuleSent = false; self.lowRuleBatteryBefore = before }
+            guard let i = self.lowPowerPending.firstIndex(where: { $0.change == w.change }) else { return }
             guard let why else {
                 self.lowPowerPending.remove(at: i)
-                // The low-battery rule's Low is now Plateau's to put back; any other rule change on battery
-                // replaces it.
-                if let before = w.lowRuleBefore { self.lowRuleBatteryBefore = before }
-                else if w.change.source == .battery { self.lowRuleBatteryBefore = nil }
+                // The low-battery rule's Low is Plateau's to put back; any other rule change on battery replaces it.
+                if w.lowRuleBefore == nil, w.change.source == .battery { self.lowRuleBatteryBefore = nil }
                 return
             }
             self.lowPowerPending[i].failures += 1
@@ -321,7 +324,7 @@ extension AppModel {
         let source = source ?? inUse
         if !byRule && !simulation {
             lowPowerPending.removeAll { $0.change.source == source }
-            if source == .battery { lowRuleBatteryBefore = nil }
+            if source == .battery { lowRuleSent = false; lowRuleBatteryBefore = nil }
         }
         if simulation {
             // The simulator keeps one setting: only a change for the source in use shows.

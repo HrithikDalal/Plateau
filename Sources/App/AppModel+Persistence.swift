@@ -86,6 +86,7 @@ extension AppModel {
             settings = s.settings
             controller = s.controller
             controller.sleepPending = false
+            controller.calibration?.resume()
             controller.endHolds(now: currentDate())   // a pause ends with Plateau, also with a crash; its limit goes back
             tasks = s.tasks
             taskLog = s.taskLog
@@ -112,6 +113,8 @@ extension AppModel {
 
     func save() {
         guard !isLoading, let defaults else { return }
+        var controller = controller
+        if realSettings != nil { controller.lastCalibrationCompleted = realCalibrationCompleted }
         let s = Stored(settings: realSettings ?? settings, controller: controller, tasks: tasks, taskLog: taskLog, catchUpMissed: catchUpMissed,
                        updateInterval: updateInterval,
                        showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,

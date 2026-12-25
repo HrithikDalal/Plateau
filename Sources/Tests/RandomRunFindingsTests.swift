@@ -108,4 +108,65 @@ struct RandomRunFindingsTests {
         #expect(m.prefs.values.limit == 95 && !model.controller.topUpActive)
         #expect(model.lastActionMessage == "The charge limit was changed to 95% outside Plateau, so the Top up ended and your earlier 80% wasn't put back.")
     }
+
+    /// Changed in System Settings while the simulator is on; a missed task pauses at that very limit on leaving it.
+    @Test func aLimitChangedDuringTheSimulatorStaysAfterAPause() {
+        let m = PausingMac(limit: 95, percent: 77), model = m.model
+        m.run(70)
+        model.simulation = true
+        model.addTask(ScheduledTask(action: .pauseCharging, start: m.mac.now.addingTimeInterval(60), rule: .daily))
+        m.run(1800)
+        model.catchUpMissed = true
+        m.prefs.values = MCLValues(featureState: 1, limit: 90); m.prefs.notifyChanged(); m.prefs.reported = 90
+        m.mac.level.percent = 90; m.mac.charging = false; m.mac.amperageMA = 0
+        m.run(60)
+        m.gate.holds = { _ in true }       // the helper answers a moment after the task has run
+        model.simulation = false
+        m.gate.holds = nil; m.gate.release()
+        m.run(30)
+        model.stopPause()
+        m.run(120)
+        #expect(m.prefs.writes.isEmpty && m.prefs.values.limit == 90)
+    }
+
+    /// A Top up paused at 61%, then Plateau quits, opens again and the Mac sleeps, all while the helper is away.
+    @Test(arguments: [true, false]) func yourLimitSurvivesAHelperThatIsAwayAtQuitAndAtSleep(refused: Bool) {
+        let m = PausingMac(limit: 95, percent: 60)
+        #expect(m.model.startTopUp() == nil)
+        m.reach(61); m.run(120)
+        #expect(m.model.startPause() == nil)
+        m.run(5)
+        #expect(m.prefs.values.limit == 62)
+        if refused { m.mac.helperDown = true } else { m.gate.holds = { _ in true } }
+        m.model.shutdown()
+        m.gate.held = []
+        m.relaunch(); m.run(30)
+        m.model.systemWillSleep()
+        m.model.systemDidWake()
+        m.gate.held = []; m.gate.holds = nil; m.mac.helperDown = false
+        m.run(120)
+        m.model.stopTopUp()
+        m.run(120)
+        #expect(m.prefs.values.limit == 95)
+    }
+
+    /// The pause of a Top up was asked for and the helper never answered: quitting mustn't forget what may be there.
+    @Test(arguments: [true, false]) func aPauseNeverAnsweredDoesntCostYourLimitAtQuit(simulator: Bool) {
+        let m = PausingMac(limit: 95, percent: 60)
+        #expect(m.model.startTopUp() == nil)
+        m.reach(61); m.run(120)
+        m.gate.losesReply = { _ in true }
+        m.gate.holds = { $0.command == .setMacOSLimit }
+        #expect(m.model.startPause() == nil)
+        m.gate.failFirst()
+        if simulator { m.model.simulation = true; m.run(60) } else { m.model.shutdown() }
+        while !m.gate.held.isEmpty { m.gate.failFirst() }
+        m.gate.holds = nil; m.gate.losesReply = nil
+        if !simulator { m.relaunch() }
+        m.run(120)
+        m.model.simulation = false
+        m.model.stopTopUp()
+        m.run(120)
+        #expect(m.prefs.values.limit == 95)
+    }
 }

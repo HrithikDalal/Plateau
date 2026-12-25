@@ -176,10 +176,21 @@ extension AppModel {
     /// helping a weak charger: the readout already says so, and the limit has nothing to add).
     /// Plateau's own "On battery" mode counts too: it's true on battery, so `observed` is nil there.
     var reasonLineUnderGauge: String? {
+        if calibrationWaitsForCharger { return requested.reason }
         if physical?.pluggedIn == false || readoutSaysDrawingOnBattery { return nil }
         // No limit to measure against: charging heads for 100%, and "not charging" is in the readout.
         if nothingHoldsALimit { return physical?.charging == true ? "Charging to 100%" : nil }
         return reasonLine
+    }
+
+    /// A calibration's charge step on battery: nothing happens until the Mac is plugged in.
+    var calibrationWaitsForCharger: Bool {
+        requested.mode == .calibrating && requested.adapterEnabled && !controller.sleepPending && !effectivelyPluggedIn
+    }
+
+    /// Only calibration asks the Mac to stay awake, while it's carried out and can make progress.
+    var mayKeepAwake: Bool {
+        launchMode == .normal && !simulation && requested.preventSleep && isEnforced && canUse(.calibration)
     }
 
     /// Whether the gauge marks a limit. Not while nothing holds one (macOS's limit off, and Plateau
@@ -206,7 +217,7 @@ extension AppModel {
     /// calibration, a heat pause); resting states (holding, on battery, paused) keep the tint.
     /// Never solid when Plateau's intent isn't enforced: that chip is dashed.
     var statusIsActive: Bool {
-        guard isEnforced else { return false }
+        guard isEnforced, !calibrationWaitsForCharger else { return false }
         switch observed {
         case .charging?: return true
         case nil: return [.charging, .topUp, .discharging, .heatPaused, .calibrating].contains(displayMode)
