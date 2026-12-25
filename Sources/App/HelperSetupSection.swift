@@ -59,8 +59,9 @@ struct HelperSetupControls: View {
             Button("Cancel", role: .cancel) { confirmRemove = nil }
         } message: {
             Text((confirmingAnyway
-                 ? "Plateau undoes every hardware change it can, then removes the helper. macOS's Charge Limit stays as it is now. "
-                 : "Plateau undoes every hardware change first, then removes the helper. ")
+                 ? "First the charger comes back on if Plateau switched it off. Then the helper is removed, and macOS's Charge Limit stays as it is now. "
+                 : "First the charger comes back on if Plateau switched it off, and macOS's Charge Limit goes back to what it was before Plateau changed it. Then the helper is removed. ")
+                 + "Low Power Mode and Energy Mode stay as they are. "
                  + "Your Plateau settings and history stay, and so do your checks' results, so installing again switches the same features back on. Remove and forget the checks to start over.")
         }
     }
@@ -85,7 +86,7 @@ struct HelperSetupControls: View {
         case .notInstalled: return Self.whatItDoes
         case .stopped: return "While it's stopped, Plateau only reads the battery. Start it to switch its features back on."
         case .notAdmin: return HelperClient.adminsOnly + " Plateau only reads the battery here. Use it from an administrator account."
-        case .differentCode: return "Update it so it matches this copy of Plateau. Its features stay off until it does."
+        case .differentCode: return "Update it so it matches this copy of Plateau. Until then, some or all of its features may be off."
         case .running, .unused: return nil
         }
     }

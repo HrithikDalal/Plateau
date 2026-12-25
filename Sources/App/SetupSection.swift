@@ -78,7 +78,7 @@ struct SetupSection: View {
         if f == .macOSChargeLimit, model.macOSLimitOff {
             Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                 .fixedSize()
-                .help("Opens System Settings → Battery, where macOS's Charge Limit is turned on")
+                .help(AppModel.batterySettingsHelp)
         }
     }
 
@@ -92,6 +92,7 @@ struct SetupSection: View {
                 Button("Check and switch on") { model.requestCheck(f) }.plateauButton(.secondary)
             } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, allows(f) {
                 Button("Switch off") { model.switchOff(f) }.plateauButton(.quiet)
+                    .help(SetupRow.switchOffHelp(f))
             } else if r?.result == .failed || (r?.result == .stopped && r?.detail == CheckRecord.stoppedByYou) {
                 Button("Check again") { model.requestCheck(f) }.plateauButton(.secondary)
             }

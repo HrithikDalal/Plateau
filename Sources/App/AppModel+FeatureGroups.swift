@@ -60,7 +60,7 @@ enum FeatureGrouping {
             return ("Works here", .works, "Works", "Does its job on this Mac now.")
         case .waiting:
             return ("Waiting for setup", .writeDisabled, FeatureState.writeDisabled.displayTitle,
-                    "Each switches on by itself once its check has passed on this Mac. Its label says what it's waiting for.")
+                    "Each switches on by itself when its check passes on this Mac. Its label says what it's waiting for. To run a check again after it didn't pass or you switched it off, use its button above, under Setting up on this Mac.")
         case .notPossible:
             return ("Not possible here", .unsupported, FeatureState.unsupported.displayTitle,
                     "This Mac doesn't have what these need. Each row says what's missing.")
@@ -162,7 +162,7 @@ enum FeatureWait: Equatable {
         case .updateHelper: return "Plateau's helper needs updating before it can check this on this Mac"
         case .chargeLimitOff:
             return id == .topUp ? "macOS's Charge Limit is off, so the Mac already charges to 100%"
-                : "macOS's Charge Limit is off. Turn it on in System Settings → Battery"
+                : "macOS's Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower"
         case .check(let f): return "Waiting for the \(f.checkName) check on this Mac"
         case .checking(let f): return "Plateau is checking the \(f.checkName) on this Mac now"
         case .failed(let f): return "The \(f.checkName) check didn't pass on this Mac"
@@ -197,7 +197,7 @@ extension SetupFeature {
         case .adapterControl: return "charger switch"
         case .macOSChargeLimit: return "macOS Charge Limit"
         case .powerMode: return "Energy Mode"
-        case .powerMetrics: return "power sample"
+        case .powerMetrics: return "power by component"
         }
     }
 }
@@ -251,7 +251,7 @@ extension AppModel {
         }
         if !off.isEmpty { words.append("You switched off the \(names(off)) on Hardware & Safety.") }
         if limitOff {
-            words.append("macOS's Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower, so its check can run.")
+            words.append("macOS's Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower, so its check can run.")
         }
         return words.joined(separator: " ")
     }
@@ -282,7 +282,7 @@ extension AppModel {
             var detail = f.detail
             if wait == .chargeLimitOff {
                 detail = f.id == .topUp
-                    ? "Lifts macOS's Charge Limit to 100% once. While Charge Limit is off in System Settings → Battery, the Mac already charges to 100%."
+                    ? "Lifts macOS's Charge Limit to 100% once. While Charge Limit is off in System Settings → Battery → Charging, the Mac already charges to 100%."
                     : Self.turnOnChargeLimit
             }
             return FeatureStatus(id: f.id, state: state, detail: detail, technical: f.technical,
@@ -291,20 +291,22 @@ extension AppModel {
     }
 
     static let canChangeOnceChecked = "Plateau can change it from here once its helper has checked it on this Mac."
-    static let checkDidntPass = "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery."
+    static let checkDidntPass = "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery → Charging."
     /// What changing macOS's limit from Plateau waits for, for the Charge limit row while macOS holds it.
     var limitChangeHint: String {
         switch featureWait(.topUp) {
-        case .failed?: return "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery."
+        case .failed?: return "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery → Charging."
         case .helper?: return "Plateau can change it from here once its helper is installed and has checked it."
-        default: return "Plateau can change it from here once its check has passed; until then, change it in System Settings → Battery."
+        default: return "Plateau can change it from here once its check has passed; until then, change it in System Settings → Battery → Charging."
         }
     }
 
+    /// The Battery Settings… button's tooltip: the pane opens, but Charge Limit is one click further in.
+    static let batterySettingsHelp = "Opens System Settings → Battery. Charge Limit is behind the info button next to Charging."
     /// The popover's shorter form of `turnOnChargeLimit`.
-    static let turnOnChargeLimitShort = "Turn on Charge Limit in System Settings → Battery, at 90% or lower, so a limit holds and Plateau's helper can check it."
+    static let turnOnChargeLimitShort = "Turn on Charge Limit in System Settings → Battery → Charging, at 90% or lower, so a limit holds and Plateau's helper can check it."
     /// The instruction for a Mac where macOS's Charge Limit is off: the only way a limit holds here.
-    static let turnOnChargeLimit = "macOS's Charge Limit is off, so nothing stops the charge at a limit. Turn it on in System Settings → Battery, at 90% or lower, so Plateau's helper can check it and then change it from here."
+    static let turnOnChargeLimit = "macOS's Charge Limit is off, so nothing stops the charge at a limit. Turn it on in System Settings → Battery → Charging, at 90% or lower, so Plateau's helper can check it and then change it from here."
 }
 
 /// Where a click on a feature's badge or greyed tile lands on Hardware & Safety: the Helper

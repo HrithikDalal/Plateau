@@ -237,7 +237,7 @@ struct HistoryPage: View {
             Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue,
                       label: "Time range")
 
-            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, enforced: model.isEnforced, span: span) }
+            chart("Charge") { LevelChart(samples: samples, limit: model.chartLimit, enforced: model.isEnforced, span: span) }
             chart("Battery temperature", note: heatNote, empty: samples.filter { $0.temperatureC != nil }.count < 2) {
                 Chart {
                     ForEach(samples.filter { $0.temperatureC != nil }) { s in

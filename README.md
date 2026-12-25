@@ -44,7 +44,8 @@ These need Plateau's helper, which you install from the app with your password (
   charger. Your limit comes back when you click **Resume**, unplug, or quit Plateau.
 - **Discharge:** run the Mac from the battery while it's plugged in, down to a target, then switch back
   to the charger. **Automatic discharge** does this whenever the battery is above the limit.
-- **Calibration:** charge to 100%, run down to 10%, charge to 100% again, then return to the limit.
+- **Calibration:** charge to 100%, run down to 10%, charge to 100% again, then return to the limit. It takes
+  several hours. A full run hasn't been tried yet.
 - **Heat protection:** when the battery gets too warm while charging, pause charging until it has cooled,
   for at least 5 minutes, then charge for at least 5 minutes before the next pause. It's off until you turn it on.
 
@@ -53,9 +54,10 @@ These need Plateau's helper, which you install from the app with your password (
 ### Automate it
 
 - **Schedule:** set the limit, top up, pause charging, discharge, calibrate, or turn Low Power Mode on or off, at set
-  times, once or repeating.
+  times, once or repeating. Tasks run while Plateau is open and the Mac is awake; to catch up on one the Mac
+  slept through, turn on **Run missed tasks on wake**.
 - **Energy Mode rules:** turn Low Power Mode on or off by power source and when the battery runs low,
-  and switch to High Power Mode on a strong charger while the battery is cool.
+  and, on a Mac that has High Power Mode, switch to it on a strong charger while the battery is cool.
 - **Keep awake:** keep the Mac awake for 30 minutes, an hour, 3 hours or until you turn it off.
 - **Shortcuts:** `plateau://` links for the Shortcuts app (listed [below](#shortcuts-and-links)).
 
@@ -143,7 +145,8 @@ before a feature is switched on, so a feature that doesn't work on yours stays o
 2. Double-click the zip and drag **Plateau.app** into **Applications**.
 3. Open Plateau from Applications. Plateau isn't notarized by Apple, so the first time you do this, macOS says it
    can't verify the app. Click **Done**, then go to **System Settings → Privacy & Security**, scroll to
-   *Plateau was blocked*, and click **Open Anyway**. You're asked once; later opens work normally.
+   *Plateau was blocked*, and click **Open Anyway**. You're asked once for each version you download; later
+   opens work normally.
 
    If you'd rather use Terminal, this does the same:
    ```sh
@@ -188,8 +191,10 @@ says `/Applications/Plateau.app`, and pass the same `INSTALL_DIR` to `make unins
 - To try the controls on pretend readings first, run this in Terminal:
   `open /Applications/Plateau.app --args --simulation-only`.
 
-At this point Plateau shows everything about your battery, plus macOS's own limit, which you can set
-in **System Settings → Battery → Charging**. Many people need nothing more.
+At this point Plateau shows everything about your battery, plus macOS's own limit.
+
+**Just want charging to stop at 80%?** macOS does that by itself. Open **System Settings → Battery**, click the
+info button (ⓘ) next to **Charging**, and set **Charge Limit** to 80%. Many people need nothing more.
 
 ## Turn on charge control (optional)
 
@@ -198,6 +203,10 @@ part of Plateau that changes charging or Energy Mode. Installing it asks for you
 checks each feature on your Mac by itself and switches on the ones that pass. Read
 [docs/SAFETY.md](docs/SAFETY.md) first: it explains what the helper can change, how it undoes changes,
 and the evidence behind each feature.
+
+**Turn on macOS's Charge Limit first**, at 90% or lower: in **System Settings → Battery**, click the info button (ⓘ)
+next to **Charging**. Plateau can't check it while it's off, and until that check has passed it can't set a limit,
+top up or pause charging. If you skip this, Plateau shows the limit as **Off** with a **Battery Settings…** button.
 
 ### 1. Install the helper
 
@@ -243,8 +252,8 @@ anywhere in the app, opens this page at the helper or at that check.
 
 - **Stop** ends a check and puts back what it changed. Plateau doesn't start a check you stopped again
   by itself: its row says **Stopped: you stopped it**, and **Check again** runs it when you're ready.
-- **Switch off** turns a feature off and undoes its change to the charger or macOS's limit. Energy
-  Mode stays as Plateau left it: set it in System Settings → Battery. **Check and switch on** checks
+- **Switch off** turns a feature off and undoes its change to the charger or macOS's limit, which goes back to what
+  it was before Plateau changed it. Energy Mode stays as Plateau left it: set it in System Settings → Battery. **Check and switch on** checks
   the feature again and turns it back on if it passes.
 - A feature that **didn't pass** is switched off, even if it was on before, and stays off. **Check again**
   runs its check once more.
@@ -258,13 +267,11 @@ passed, Plateau lifts the limit for the run and puts it back afterwards. Until t
 and Optimized Charging in System Settings before you start, and turn the limit back on afterwards, at 90%
 or lower, so Plateau can check it.
 
-If macOS's Charge Limit is off, Plateau can't check it yet: that form of the check is still being
-proven. Plateau shows the limit as **Off**, with a **Battery Settings…** button. Turn the limit on in
-**System Settings → Battery → Charging**, at 90% or lower, and Plateau then checks it.
-
 ## Updating
 
-- **Downloaded app:** quit Plateau, download the new release, and replace **Plateau.app** in **Applications**.
+- **Downloaded app:** quit Plateau, download the latest release, and replace **Plateau.app** in **Applications**.
+  macOS blocks each downloaded version the first time you open it: click **Open Anyway** again (see
+  [Download the app](#option-1-download-the-app)).
 - **Built yourself:** run `git pull` and `make test`, quit Plateau, then run `make install`.
 - **Helper:** if the new Plateau carries a different helper, **Hardware & Safety** says **Installed, from a
   different version of Plateau**. Click **Update helper…** and enter your password. You're asked only when the
@@ -276,7 +283,8 @@ proven. Plateau shows the limit as **Off**, with a **Battery Settings…** butto
 ## Removing Plateau
 
 1. If you installed the helper, open **Hardware & Safety** and click **Remove helper**. It first undoes
-   every change to the charger and to macOS's limit, then removes the helper. Low Power Mode and Energy
+   every change to the charger and to macOS's limit, then removes the helper. The limit goes back to what it was
+   before Plateau changed it, so a limit you set in Plateau goes too. Low Power Mode and Energy
    Mode stay as they are. Plateau's check
    results are kept, so installing again turns the same features back on without checking them again
    (unless macOS has been updated in the meantime). To delete them too, choose **Remove and forget the checks**.
@@ -301,7 +309,8 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | What you see | What to do |
 |---|---|
 | macOS says Plateau can't be opened | **System Settings → Privacy & Security → Open Anyway** (see [Download the app](#option-1-download-the-app)) |
-| Another battery app is running | Quit it and remove it from your login items |
+| Plateau says **Off in macOS**, **Turn on Charge Limit** or **Not enforced**, or the battery charges past your limit | macOS's Charge Limit is most likely off. If Plateau lets you choose a limit, choose it there. Otherwise turn on Charge Limit, at 90% or lower: **System Settings → Battery**, the info button (ⓘ) next to **Charging** |
+| The limit or charging changes by itself | Another battery app may be running: quit it and remove it from your login items |
 | A feature shows **Needs helper**, **Waiting for … check** or **Didn't pass** | Click the badge. It opens **Hardware & Safety** at the helper or at the check the feature waits for, which says what's missing |
 | The popover's footer says **Update helper** | Click **Update helper…** in **Hardware & Safety** and enter your password (see [Updating](#updating)) |
 | The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
@@ -372,8 +381,9 @@ what it does and a **Copy** button.
 
 Any app or web page can open these links, so most ask you to **Allow** or **Cancel** first: every link
 that changes charging or Low Power Mode, and `plateau://awake/on`. `plateau://resume` doesn't ask: it only
-goes back to your own limit. `plateau://stop` asks only while a
-calibration is running, since a stopped calibration can't be resumed. **Cancel** is the default
+goes back to your own limit. `plateau://stop` asks while a
+calibration is running, since a stopped calibration can't be resumed, and while an automatic discharge is
+running, since it also switches **Automatic discharge** off. **Cancel** is the default
 button, so pressing Return never allows a link.
 
 ## For developers

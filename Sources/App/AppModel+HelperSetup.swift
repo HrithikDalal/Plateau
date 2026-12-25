@@ -84,10 +84,10 @@ extension AppModel {
         switch action {
         case .install:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
+                                prompt: "Plateau wants to install its helper. It will check each feature on this Mac and switch on the ones that pass.")
         case .update:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to update its helper to the version this app carries. It will test each charging feature on this Mac and switch on the ones that pass.")
+                                prompt: "Plateau wants to update its helper to the version this app carries. It will check each feature on this Mac and switch on the ones that pass.")
         case .start:
             return AdminRequest(arguments: ["start"], prompt: "Plateau wants to start its helper again.")
         case .remove(let leftovers, let forget):
@@ -97,7 +97,7 @@ extension AppModel {
             let what = forget ? "remove its helper and forget which features passed their checks" : "remove its helper"
             return AdminRequest(arguments: arguments,
                                 prompt: leftovers ? "Plateau wants to \(what) and leave macOS's Charge Limit as it is now."
-                                                  : "Plateau wants to \(what). It undoes every hardware change first.")
+                                                  : "Plateau wants to \(what). It first undoes its changes to the charger and macOS's Charge Limit.")
         }
     }
 
@@ -145,11 +145,13 @@ extension AppModel {
         case .finished(status: 0, _):
             let text: String
             switch action {
-            case .install: text = "Helper installed and running. Plateau now tests each feature on this Mac and switches on the ones that pass."
+            case .install: text = "Helper installed and running. Plateau now checks each feature on this Mac and switches on the ones that pass."
             case .update: text = "Helper updated and running."
             case .start: text = "Helper running again."
-            case .remove(_, forget: false): text = "Helper removed. Every hardware change was undone first."
-            case .remove(_, forget: true): text = "Helper removed and its checks forgotten. Every hardware change was undone first."
+            case .remove(let leftovers, let forget):
+                text = (forget ? "Helper removed and its checks forgotten. " : "Helper removed. ")
+                    + (leftovers ? "macOS's Charge Limit may still be as Plateau set it: check it in System Settings → Battery → Charging."
+                                 : "Plateau's changes to the charger and macOS's Charge Limit were undone first.")
             }
             return HelperActionResult(text: text, isProblem: false, offers: [], offersIssueLink: false)
         case .finished(status: 3, let output) where action == .remove(acceptLeftovers: false, forget: action.forgets):

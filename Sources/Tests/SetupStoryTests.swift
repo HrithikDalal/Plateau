@@ -260,7 +260,7 @@ final class SetupStoryAppTests {
         let failed = start(policy: .disabled, setup: SetupStatus(features: [checkState(.adapterControl, .failed), checkState(.macOSChargeLimit)]))
         #expect(failed.chargingWaitWords == "Plateau doesn't change charging yet. Its helper runs the macOS Charge Limit check by itself. The charger switch check didn't pass; you can run it again.")
         let limitOff = start(policy: .disabled, limit: SystemChargeLimit(.none))
-        #expect(limitOff.chargingWaitWords.hasSuffix("macOS's Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower, so its check can run."))
+        #expect(limitOff.chargingWaitWords.hasSuffix("macOS's Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower, so its check can run."))
         #expect(!limitOff.chargingWaitWords.contains("macOS Charge Limit check"))
     }
 

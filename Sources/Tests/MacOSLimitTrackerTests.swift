@@ -52,7 +52,7 @@ struct MacOSLimitTrackerTests {
         _ = t.absorb(limit(90), battery: plugged(71, charging: true), now: t0 + 100)
         #expect(t.awaiting?.triggeredAt == t0 + 100)
         let late = t.absorb(limit(90), battery: plugged(71, charging: true), now: t0 + 100 + MacOSLimitTracker.awaitingGrace + 1)
-        #expect(late.message == "macOS hasn't taken the 85% Charge Limit; it still reports 90%. Set it in System Settings → Battery.")
+        #expect(late.message == "macOS hasn't taken the 85% Charge Limit; it still reports 90%. Set it in System Settings → Battery → Charging.")
         #expect(t.awaiting == nil)
 
         // Not charging: reported at once when the window ends.

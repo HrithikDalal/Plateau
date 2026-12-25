@@ -24,12 +24,22 @@ enum SetupRow {
 
     static func turnsOn(_ f: SetupFeature) -> String { "Turns on: " + unlocks(f) }
 
+    /// What **Switch off** undoes, on its tooltip: your limit goes with it.
+    static func switchOffHelp(_ f: SetupFeature) -> String {
+        switch f {
+        case .macOSChargeLimit: return "Switches these off and puts macOS's Charge Limit back to what it was before Plateau changed it"
+        case .adapterControl: return "Switches these off and puts the charger back on"
+        case .powerMode: return "Switches these off. Energy Mode stays as it is now"
+        case .powerMetrics: return "Switches this off"
+        }
+    }
+
     /// A row's words before the helper is there: the checks are the helper's.
     static let beforeHelper = "Runs once the helper is installed"
 
     /// The limit check's row while macOS's Charge Limit is off: the check needs a limit to raise, and the
     /// form that sets one where there's none isn't approved (`SetupFeature.noLimitFormApproved`).
-    static let chargeLimitOffWaiting = "Waiting: Charge Limit is off. Turn it on in System Settings → Battery, at 90% or lower"
+    static let chargeLimitOffWaiting = "Waiting: Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower"
 
     /// How long a check usually takes at most, in minutes; nil for checks that take seconds.
     static func expectedMinutes(_ f: SetupFeature) -> Int? {

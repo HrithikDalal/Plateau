@@ -154,6 +154,11 @@ extension AppModel {
         if limitSwitchedOff, !controller.topUpActive, [.charging, .full].contains(requested.mode) {
             return "macOS's Charge Limit is off, so the battery charges to 100%"
         }
+        // Nothing holds a limit here: the right-click menu names none either.
+        if nothingHoldsALimit, [.charging, .holding, .full].contains(requested.mode) {
+            if p.charging { return "Charging to 100%" }
+            if p.pluggedIn && !p.drawingOnBattery { return "Plugged in, not charging" }
+        }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 
@@ -170,6 +175,9 @@ extension AppModel {
     /// Whether the gauge marks a limit. Not while nothing holds one (macOS's limit off, and Plateau
     /// can't set it): a "Limit 80%" mark would sit beside "Charge limit: Off".
     var gaugeShowsLimit: Bool { !nothingHoldsALimit }
+
+    /// The limit the charts draw, by the same rule as the gauge; nil draws none.
+    var chartLimit: Int? { gaugeShowsLimit ? limitInForce : nil }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.
     var limitInputRange: ClosedRange<Int> { LimitInput.range(macOSLimit: canSetMacOSLimit) }

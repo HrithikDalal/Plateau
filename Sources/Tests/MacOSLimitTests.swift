@@ -1135,7 +1135,7 @@ struct MacOSLimitAppWiringTests {
         #expect(model.macOSLimitAwaitingNextPercent != nil, "still inside the grace")
         mac.run(90, model: model)                     // reads every 15 s: the grace ends by +120 s
         #expect(model.macOSLimitAwaitingNextPercent == nil)
-        #expect(model.lastActionMessage == "macOS hasn't taken the 80% Charge Limit; it still reports 90%. Set it in System Settings → Battery.")
+        #expect(model.lastActionMessage == "macOS hasn't taken the 80% Charge Limit; it still reports 90%. Set it in System Settings → Battery → Charging.")
         #expect(prefs.writes.count == 1)
     }
 

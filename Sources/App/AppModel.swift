@@ -782,7 +782,7 @@ final class AppModel {
             notices = previewProbe.map { explain(out, probe: $0, policy: .disabled, helper: .notInstalled,
                                                  macOSPauses: macOSPausesCharging(at: s.percent)) } ?? []
             if previewProbe == nil, launchMode == .normal, let back = controller.macOSLimitLiftedFrom {
-                notices.append("On the real battery, Plateau is still putting macOS's Charge Limit back to \(back)%. You can also set it in System Settings → Battery.")
+                notices.append("On the real battery, Plateau is still putting macOS's Charge Limit back to \(back)%. You can also set it in System Settings → Battery → Charging.")
             }
         } else {
             enforce(out, now: now)
@@ -1025,7 +1025,7 @@ final class AppModel {
                 : !policy.macOSChargeLimit ? "setting macOS's limit is allowed again" : "it can be changed again"
             let still = macOSLimit.flatMap { $0 == back ? nil : "macOS's Charge Limit is still \($0)%, as Plateau set it for a while." }
                 ?? "Plateau changed macOS's Charge Limit for a while."
-            n.append("\(still) Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery.")
+            n.append("\(still) Plateau will put \(back)% back once \(why), or you can set it in System Settings → Battery → Charging.")
         }
         // On battery nothing is charging, so there's nothing to pause; nor with the charger asked off.
         if !out.allowCharging && out.adapterEnabled && !macOSPauses && effectivelyPluggedIn && out.limitHold == nil {
@@ -1033,7 +1033,7 @@ final class AppModel {
                 n.append("Charging goes on to macOS's \(limitInForce)% Charge Limit: on this Mac only that limit stops charging.")
             } else if !nothingHoldsALimit {
                 // With macOS's limit off, the limit row says so and how to turn it on.
-                n.append("Nothing pauses charging at \(limitInForce)% on this Mac: only macOS's Charge Limit can, in System Settings → Battery.")
+                n.append("Nothing pauses charging at \(limitInForce)% on this Mac: only macOS's Charge Limit can, in System Settings → Battery → Charging.")
             }
         }
         if !out.adapterEnabled {
@@ -1285,7 +1285,7 @@ final class AppModel {
         case .limitReached, .tooWarm, .weakCharger, .helperProblem, .featureChecks: return nil
         }
         if simulation || canUse(feature) { return nil }
-        return "Can't happen on this Mac as things stand: \(unavailableReason(feature).short.lowercased())."
+        return "Can't happen on this Mac as things stand: \(unavailableReason(feature).short.lowercasedFirst)."
     }
 
     /// Opens System Settings → Battery, where macOS's Charge Limit is changed. Changes nothing itself.
@@ -1310,7 +1310,7 @@ final class AppModel {
             lastActionMessage = nil
         } catch {
             lastActionMessage = "\(error)"
-            return "\(error)"
+            return "\(error)".withoutFullStop       // the caller ends the sentence
         }
         tick(advanceSimulation: false)
         return nil
@@ -1354,7 +1354,7 @@ final class AppModel {
         // wouldn't help.
         if readingLost { return [Self.readingLostReason.full] }
         if !canUse(.calibration) { return [unavailableReason(.calibration).full] }
-        if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery first"] }
+        if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery → Charging first"] }
         if let why = helperBusy { return [why.full] }
         return []
     }

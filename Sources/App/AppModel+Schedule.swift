@@ -76,7 +76,7 @@ extension AppModel {
         } else if limitHeldByMacOS {
             switch action {
             case .setChargeLimit:
-                return "Skipped: macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac. Change it in System Settings → Battery."
+                return "Skipped: macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac. Change it in System Settings → Battery → Charging."
             default: break
             }
         }
@@ -118,7 +118,7 @@ extension AppModel {
         } else if limitHeldByMacOS {
             switch action {
             case .setChargeLimit:
-                return "macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac, so this task would be skipped. Change it in System Settings → Battery."
+                return "macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac, so this task would be skipped. Change it in System Settings → Battery → Charging."
             default: break
             }
         }

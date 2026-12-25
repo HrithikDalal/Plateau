@@ -20,7 +20,7 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
    | `ochre` | #C0831F | Discharging, battery power (was #C98A2B: too faint as a fill on light surfaces) |
    | `ember` | #C8553D | Heat only: "Too warm", the heat threshold |
    | `dusk` | #6B5FD3 | Calibration, simulation, preview |
-   | `slate` | #6E7B88 | On battery, idle, not enforced, switched off (dashed), not built yet (solid), the Mac's own draw, power from the charger, another battery app running (solid warning) |
+   | `slate` | #6E7B88 | On battery, idle, not enforced, switched off (dashed), not built yet (solid), the Mac's own draw, power from the charger |
    | `stone` | #8A7968 | Unavailable: Plateau has no documented, verified way to do it on this Mac (other software may still manage it). Always with a no-entry sign, so colour isn't the only cue |
 
    Charts follow the same rule. A measurement with no state of its own (temperature, power, maximum capacity) is drawn in neutral ink (`ChartStyle.neutral`). Status colours appear only where they mean their state: the battery's power is shaded meadow where it charges and ochre where it powers the Mac, the heat threshold is an ember dashed line (only where heat protection can run), and the charge level stays plateau. The Mac's draw is a thin solid slate line: dashed is kept for "not enforced". The charge chart's limit rule is solid while the limit is enforced and dashed ("Limit 80%, not enforced") when it isn't; it is drawn before the data, so the charge line passes over it.
@@ -75,7 +75,7 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
 | `SettingRow` | Every setting: title, availability badge, explanation, control on the right |
 | `Chip` / `FeatureBadge` | Status: mode, feature state, task outcome |
 | `NoticeBox` | Why something isn't enforced (dashed, slate) |
-| `WarningBox` | A real condition that needs attention (solid): a weak charger (ochre), another battery app running (slate) |
+| `WarningBox` | A real condition that needs attention (solid): a weak charger (ochre) |
 | `ActionMessageBar` | The result of the last action that didn't go as asked; dismissible, gone after five minutes; in the popover and on every page |
 | `StatValue` | A labelled number: icon and title, value, optional detail line |
 | `PowerFlowView` | Charger to Mac to battery; dashed legs carry nothing |

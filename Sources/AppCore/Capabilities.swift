@@ -124,7 +124,7 @@ public enum FeatureMatrix {
         let limitTechnical = "macOS's Charge Limit preferences, set by the helper; read with pmset -g battlimit"
         if let macOSLimit, !policy.macOSChargeLimit {
             list.append(FeatureStatus(id: .chargeLimit, state: .byMacOS,
-                                      detail: "macOS's own Charge Limit is holding \(macOSLimit)%, also when Plateau is closed. System Settings → Battery offers 80% to 100%. Plateau can change it from here once its helper has checked it on this Mac.",
+                                      detail: "macOS's own Charge Limit is holding \(macOSLimit)%, also when Plateau is closed. System Settings → Battery → Charging offers 80% to 100%. Plateau can change it from here once its helper has checked it on this Mac.",
                                       technical: limitTechnical))
         } else {
             list.append(FeatureStatus(id: .chargeLimit, state: gate(policy.macOSChargeLimit),
@@ -144,7 +144,7 @@ public enum FeatureMatrix {
                 ? " Under \(lowest)%, which macOS takes no limit for, it switches the charger off for 5 minutes at a time instead, never at \(ChargeController.heatChargerFloor)% or below."
                 : " Under \(lowest)% it can't, because macOS takes no lower limit."
             list.append(FeatureStatus(id: .heatProtection, state: gate(true),
-                                      detail: "Above the threshold while charging, holds macOS's Charge Limit at the charge until the battery has cooled, at least 5 minutes, while the Mac runs from the charger; then it puts your limit back." + under + " Heat protection hasn't had a live trial yet.",
+                                      detail: "Above the threshold while charging, holds macOS's Charge Limit at the charge until the battery has cooled, at least 5 minutes, while the Mac runs from the charger; then it puts your limit back." + under + " It hasn't been tried on a warm battery yet.",
                                       technical: limitTechnical))
         } else if !adapter {
             list.append(FeatureStatus(id: .heatProtection, state: temp ? gate(false) : .unsupported,
@@ -155,7 +155,7 @@ public enum FeatureMatrix {
             // The charger switch stops the charge (ChargeController, step 5).
             list.append(control(.heatProtection, present: temp, allowed: policy.adapterControl,
                                 missing: "Needs a battery temperature sensor, which this Mac doesn't have.",
-                                detail: "Above the threshold while charging, switches the charger off for 5 minutes, so the Mac runs from the battery and the charge stops; then the charger stays on for at least 5 minutes, so the battery gets charge back between pauses. A load heavier than the charger can still bring the charge down. Starts only at \(ChargeController.heatChargerStart)% or more and never takes the battery to \(ChargeController.heatChargerFloor)% or below; the charger comes back on before sleep and when Plateau quits. " + (policy.adapterControl ? "Built on the charger switch, which passed its check on this Mac; heat protection itself hasn't had a live trial yet." : "Uses the charger switch once its check has passed on this Mac."),
+                                detail: "Above the threshold while charging, switches the charger off for 5 minutes, so the Mac runs from the battery and the charge stops; then the charger stays on for at least 5 minutes, so the battery gets charge back between pauses. A load heavier than the charger can still bring the charge down. Starts only at \(ChargeController.heatChargerStart)% or more and never takes the battery to \(ChargeController.heatChargerFloor)% or below; the charger comes back on before sleep and when Plateau quits. " + (policy.adapterControl ? "Built on the charger switch, which passed its check on this Mac; heat protection itself hasn't been tried on a warm battery yet." : "Uses the charger switch once its check has passed on this Mac."),
                                 technical: probe.adapterControl.map { "SMC key \($0.rawValue) (the charger switch)" }))
         }
         list.append(control(.discharge, present: adapter, allowed: policy.adapterControl,
@@ -167,7 +167,7 @@ public enum FeatureMatrix {
         list.append(control(.calibration, present: adapter, allowed: policy.adapterControl,
                             missing: "Needs the charger switch for its two discharge steps, which this Mac doesn't have.",
                             missingTechnical: "No adapter-control key (CHIE).",
-                            detail: policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after (not yet tried on this Mac)."
+                            detail: policy.macOSChargeLimit ? calibrationSteps + " macOS's Charge Limit is lifted to 100% for the run and put back after. A full run hasn't been tried yet."
                                 : calibrationSteps + " The charge steps need macOS to charge to 100%. Once the macOS Charge Limit check has passed, Plateau lifts the limit for the run; until then, turn off macOS's Charge Limit and Optimized Charging first, or the run stalls.",
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         list.append(FeatureStatus(id: .lowPowerMode, state: gate(policy.powerMode),
@@ -198,7 +198,7 @@ public enum FeatureMatrix {
                                   detail: "Each app's energy impact, the score Activity Monitor shows. A relative number, not watts.",
                                   technical: "/usr/bin/top -o power (read-only, no privileges)"))
         list.append(FeatureStatus(id: .shortcuts, state: .works,
-                                  detail: "No Shortcuts actions of its own (they need full Xcode). Shortcuts can open plateau:// links instead.",
+                                  detail: "The Shortcuts app can control Plateau by opening plateau:// links. Plateau adds no actions of its own there.",
                                   technical: "No App Intents; Open URL"))
         return list
     }

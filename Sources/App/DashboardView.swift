@@ -271,7 +271,8 @@ struct OverviewPage: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(model.spokenReadout(s, compact: false)
-                                            + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
+                                            + " " + (model.nothingHoldsALimit ? "macOS's Charge Limit is off."
+                                                     : (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce))."))
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      color: model.gaugeColor, enforced: model.limitMarkHolds, editable: model.limitControlEditable, showsLimit: model.gaugeShowsLimit,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
@@ -288,7 +289,7 @@ struct OverviewPage: View {
                                 Spacer(minLength: 0)
                                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .fixedSize()
-                                    .help("Opens System Settings → Battery, where macOS's Charge Limit is turned on")
+                                    .help(AppModel.batterySettingsHelp)
                             }
                         }
                     }
@@ -339,7 +340,7 @@ struct OverviewPage: View {
 
                 PageSection(title: "Last 24 hours") {
                     Surface {
-                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
+                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.chartLimit, enforced: model.isEnforced)
                             .frame(height: 150)
                     }
                 }
@@ -360,7 +361,8 @@ enum ChartStyle {
 
 struct LevelChart: View {
     let samples: [HistorySample]
-    let limit: Int
+    /// nil while nothing holds a limit: no rule is drawn.
+    let limit: Int?
     /// Plateau or macOS holds the limit: the rule is solid. Otherwise dashed, like every "not enforced".
     var enforced = true
     /// For VoiceOver's summary: "last 24 hours", "last hour", "last week".
@@ -373,12 +375,14 @@ struct LevelChart: View {
         } else {
             Chart {
                 // First, so the charge line draws over it where they meet at the limit.
-                RuleMark(y: .value("Limit", limit))
-                    .foregroundStyle(Color.primary.opacity(0.55))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: enforced ? [] : [4, 3]))
-                    .annotation(position: .top, alignment: .leading) {
-                        Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
-                    }
+                if let limit {
+                    RuleMark(y: .value("Limit", limit))
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: enforced ? [] : [4, 3]))
+                        .annotation(position: .top, alignment: .leading) {
+                            Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                        }
+                }
                 ForEach(samples) { s in
                     AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
                         .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
@@ -391,7 +395,7 @@ struct LevelChart: View {
             .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
             .accessibilityLabel("Battery level chart")
             .accessibilityValue(Spoken.chart("Charge", span: span, values: samples.map { Double($0.percent) }, unit: "percent")
-                                + " Limit \(Spoken.percent(limit))\(enforced ? "" : ", not enforced").")
+                                + (limit.map { " Limit \(Spoken.percent($0))\(enforced ? "" : ", not enforced")." } ?? ""))
         }
     }
 }

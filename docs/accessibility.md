@@ -31,7 +31,7 @@ for this code, not copied).
 - **Gauge**: VoiceOver's increment and decrement move the limit within what can be set now. Its hint
   says so, and is empty when the limit can't be changed. With the keyboard, Tab reaches it when it
   can be changed, and the left and right arrows move it one step.
-- **Warnings** (weak charger, another battery app running): solid, read as "Warning: …".
+- **Warnings** (a weak charger): solid, read as "Warning: …".
 - **Added 2026-12-20, after the UX review:**
   - The keep-awake menu is named "Keep awake", with its state as the value ("Off", "Awake, 25 min left").
   - Segmented controls inside settings rows are named for the row ("Low Power Mode on battery",

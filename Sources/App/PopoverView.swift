@@ -326,7 +326,7 @@ struct PopoverView: View {
             Surface(padding: Space.m) {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Last 24 hours").font(TypeScale.heading)
-                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
+                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.chartLimit, enforced: model.isEnforced)
                         .frame(height: 80)
                 }
             }
@@ -436,7 +436,7 @@ struct PopoverView: View {
                 Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                     .fixedSize()
-                    .help("Opens System Settings → Battery, where macOS's Charge Limit is set (80% to 100%)")
+                    .help(AppModel.batterySettingsHelp)
             } else if !model.limitControlEditable {
                 // Nothing Plateau may change holds a limit (macOS's not read yet): the value, no control.
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
@@ -535,7 +535,7 @@ struct PopoverView: View {
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
-                .help("\(footerHelper.label) Click for Hardware & Safety.")
+                .help("\(footerHelper.label.withoutFullStop). Click for Hardware & Safety.")
                 .accessibilityLabel(footerHelper.label)
                 .accessibilityHint("Opens Hardware & Safety at Helper")
             }

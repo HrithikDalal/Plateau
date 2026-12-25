@@ -184,14 +184,14 @@ public struct NotificationPlanner: Codable, Equatable, Sendable {
             return note("The battery gauge has been through a full cycle.")
         case .tooWarm:
             guard old.mode != .heatPaused, new.mode == .heatPaused else { return nil }
-            return note("Charging is paused until the battery cools down.")
+            return note("Charging is paused to let the battery cool down.")
         case .weakCharger:
             guard !old.weakCharger, new.weakCharger else { return nil }
             return note("The Mac is drawing more than this charger is rated for, so the battery may lose charge while plugged in.")
         case .helperProblem:
             guard let problem = new.helperProblem, problem != old.helperProblem else { return nil }
             switch problem {
-            case .lostContact: return note("Plateau lost contact with its helper, so it can't change charging. macOS's own settings still apply.")
+            case .lostContact: return note("Plateau lost contact with its helper, so it can't change charging. Open Hardware & Safety in Plateau to get it back. macOS's own settings still apply.")
             case .protocolMismatch: return note(HelperConnection.incompatible(nil).label)
             }
         case .featureChecks:

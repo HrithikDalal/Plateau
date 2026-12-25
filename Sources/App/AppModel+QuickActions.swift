@@ -157,6 +157,6 @@ extension AppModel {
     /// the battery and Plateau can't change it. Nil when it would take.
     var limitChangeBlocked: String? {
         guard limitHeldByMacOS && !canSetMacOSLimit else { return nil }
-        return "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery."
+        return "The limit wasn't changed: macOS's Charge Limit (\(limitInForce)%) sets it on this Mac. Change it in System Settings → Battery → Charging."
     }
 }

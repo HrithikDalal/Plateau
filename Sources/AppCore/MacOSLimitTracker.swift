@@ -155,7 +155,7 @@ public struct MacOSLimitTracker: Equatable, Sendable {
                 out.message = "macOS hasn't taken the \(a.value)% Charge Limit; it still reports \(Self.shown(reading.effectiveLimit)). "
                     + (a.value < SystemChargeLimit.systemSettingsMinimum
                        ? "This Mac may not take limits under 80%: try 80% or more."
-                       : "Set it in System Settings → Battery.")
+                       : "Set it in System Settings → Battery → Charging.")
                 awaiting = nil
             } else {
                 awaiting = a

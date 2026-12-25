@@ -51,7 +51,7 @@ struct SettingsPage: View {
         case .on, .off:
             let base = "Opens Plateau in the menu bar when you log in. It's listed in System Settings → General → Login Items."
             return model.runsFromBuildFolder
-                ? base + " Plateau is running from its build folder: move it to Applications first, or the login item stops working when the build moves."
+                ? base + " Plateau isn't in your Applications folder. Move it there first, or it stops opening at login when you move or delete this copy."
                 : base
         }
     }
@@ -128,7 +128,7 @@ struct SettingsPage: View {
             }
 
             PageSection(title: "High Power Mode") {
-                Text("High Power is one of macOS's Energy Modes, with Automatic and Low Power. macOS keeps one for the charger and one for battery.")
+                Text("High Power is one of macOS's Energy Modes, with Automatic and Low Power. macOS keeps one for the charger and one for battery. Only some Macs have High Power: System Settings → Battery lists it under Energy Mode if yours does.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
                 SettingRow(title: "Energy Mode now", detail: model.energyModeNowText.map { "\($0)." } ?? "Not read yet.") {
