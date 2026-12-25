@@ -134,8 +134,8 @@ struct HelperMain {
     }
 
     enum Consent {
-        static let adapter = "This switches the charger off for about 1 to 5 minutes by writing the SMC key CHIE, then back on."
-        static let macOSLimit = "This raises macOS's own Charge Limit by 10 points through its preferences for up to about 9 minutes, waits for the battery to start charging, then puts the original values back. It doesn't touch the SMC."
+        static let adapter = "This switches the charger off for 1 to 2.5 minutes by writing the SMC key CHIE, then back on."
+        static let macOSLimit = "This raises macOS's own Charge Limit by 10 points through its preferences for up to 15 minutes, waits for the battery to start charging, then puts the original values back. It doesn't touch the SMC."
     }
 
     static func requireConsent(_ args: [String], _ what: String) {

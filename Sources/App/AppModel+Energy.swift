@@ -60,6 +60,8 @@ enum EnergyReader {
         let box = EnergyOutputBox()
         DispatchQueue.global().async {
             box.set(out.fileHandleForReading.readDataToEndOfFile())
+            // After a timeout Foundation can keep `task`, and with it this pipe, for good.
+            try? out.fileHandleForReading.close()
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {

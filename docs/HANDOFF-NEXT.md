@@ -1252,7 +1252,8 @@ where it can, and is fixed. Only faults and savings count, no new features.
 - **Round 1:** interface, charging logic, helper security, a first-time user, performance, schedule and saved data.
 - **Round 2:** changes since 0.3.0, fit with macOS, accessibility, simpler code, long random runs of the whole app, and
   the documents against the code.
-- **The helper changed once** (`0da7fcf`), so after installing this build Plateau asks for one helper update.
+- **The helper changed** (`0da7fcf`, and small fixes on 2026-12-26), so after installing this build Plateau asks for
+  one helper update.
 - After round 2: 1,236 tests in 171 suites pass, and 1,642 random runs of button presses, charger, sleep and helper
   trouble find nothing.
 - **To try live, each with the owner's approval:**

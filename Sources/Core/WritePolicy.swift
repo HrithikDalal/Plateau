@@ -102,20 +102,10 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         }
     }
 
-    private mutating func disable(_ name: String) {
-        switch name {
-        case "adapterControl": adapterControl = false
-        case "macOSChargeLimit": macOSChargeLimit = false
-        case "powerMetrics": powerMetrics = false
-        case "powerMode": powerMode = false
-        default: break
-        }
-    }
-
     /// Turns off every enabled mechanism not stamped as checked on `identity`. Returns their names.
     public mutating func restrict(to identity: MachineIdentity) -> [String] {
         let stale = Self.mechanismNames.filter { isEnabled($0) && verifiedOn[$0] != identity.stamp }
-        for name in stale { disable(name) }
+        for name in stale { setEnabled(name, false) }
         return stale
     }
 
@@ -125,7 +115,7 @@ public struct WritePolicy: Codable, Equatable, Sendable {
         let changed = SetupFeature.allCases
             .filter { isEnabled($0.rawValue) && (checkVersions[$0.rawValue] ?? 1) != $0.checkVersion }
             .map(\.rawValue)
-        for name in changed { disable(name) }
+        for name in changed { setEnabled(name, false) }
         return changed
     }
 
