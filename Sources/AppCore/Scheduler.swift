@@ -146,7 +146,10 @@ public struct Scheduler: Sendable {
         return latest
     }
 
-    public enum Disposition: Equatable, Sendable { case run(Date), skip(Date) }
+    public enum Disposition: Equatable, Sendable {
+        case run(Date), skip(Date)
+        public var occurrence: Date { switch self { case .run(let d), .skip(let d): return d } }
+    }
 
     /// What to do with a task right now. Marks occurrences as handled in the returned task.
     public func evaluate(_ task: ScheduledTask, now: Date, catchUpMissed: Bool) -> (ScheduledTask, Disposition?) {

@@ -157,6 +157,8 @@ final class AppModel {
         // and after a put-back. One set by hand that macOS hasn't taken isn't the limit in force yet.
         if !simulation, canSetMacOSLimit, !limitSetByHandWaits, let chosen = link.macOSLimitPrefs?.limitOn,
            (1...100).contains(chosen) { return chosen }
+        // Switched off since macOS last reported it (it says nothing on battery): the preferences know.
+        if canSetMacOSLimit, limitPrefsOff, macOSLimitFromEarlierReport { return 100 }
         if limitHeldByMacOS { return macOSLimit ?? settings.chargeLimit }
         if canSetMacOSLimit {
             // macOS's limit is the only one here. None set means it charges to 100%; an unreadable
@@ -271,6 +273,9 @@ final class AppModel {
     var sleepControlIsReal: Bool { launchMode == .normal }
 
     var settings = ChargeSettings() { didSet { if settings != oldValue { save(); scheduleReevaluate() } } }
+    /// The real battery's settings while the simulator is on, where changes are for the pretend one: these are
+    /// saved, and come back on leaving it.
+    @ObservationIgnored private(set) var realSettings: ChargeSettings?
     var catchUpMissed = false { didSet { save() } }
     var lowPowerRules = LowPowerRules() { didSet { if lowPowerRules != oldValue { save() } } }
     /// High Power Mode rules (AppModel+EnergyMode.swift). Saved only when changed from the defaults.
@@ -342,6 +347,10 @@ final class AppModel {
             lastNotificationState = nil   // the other side's state is not a transition to post
             chargerReleasedSinceReading = false   // a Stop on one side says nothing about the other's charger
             weakCharger = WeakChargerWatch()   // nor is the other side's charger
+            // Its switches are pretend too: Automatic discharge tried there must not run the real battery down.
+            if launchMode == .normal {
+                if simulation { realSettings = settings } else if let real = realSettings { realSettings = nil; settings = real }
+            }
             if !isLoading {
                 controller.stopDischarge()
                 controller.stopTopUp()
@@ -585,7 +594,8 @@ final class AppModel {
         }
         // Quitting while macOS's limit is changed for a while puts it back now, not only at the next launch,
         // which may never come. From the simulator too: a change on record is always a real one.
-        if settleMacOSLimitNow() { controller.stopTopUp(); persist() }
+        // A Top up that had no limit to lift ends too: it would undo the limit set after the next launch.
+        if settleMacOSLimitNow() || controller.macOSLimitLiftedFrom == nil { controller.stopTopUp(); persist() }
         _ = helperSendAndWait(HelperRequest(command: .reset))   // the charger always comes back on
     }
 
@@ -781,7 +791,9 @@ final class AppModel {
         if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
         // The schedule is the real battery's: it waits while simulating (as if the Mac were asleep), so
         // a task never runs against pretend data or changes saved settings from the simulator.
-        if !simulation { runSchedule(now: now) }
+        // And until the helper has answered once (or isn't there): a task due as Plateau opens would be
+        // logged as skipped, or as not enforced, in the moment before the first reply.
+        if !simulation, link.known { runSchedule(now: now) }
     }
 
     /// A tick without a reading: what was running is stopped, handed back and said once the last reading is
@@ -990,7 +1002,7 @@ final class AppModel {
         if macOSFullCharge.active, let limit = macOSLimit {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: batteryCharging))
         }
-        if macOSLimitFromEarlierReport, macOSLimitAwaitingNextPercent == nil {
+        if macOSLimitFromEarlierReport, macOSLimitAwaitingNextPercent == nil, !limitSwitchedOff {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
         }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
@@ -1187,7 +1199,9 @@ final class AppModel {
         let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
         // Measured against the limit chosen last, not the one still in force: mid-charge macOS keeps the old one
         // for minutes, and choosing that one again is a real change. One macOS never took is sent again.
-        guard value != limitChosen || limitWork.neverTaken == value else { completion?(.done); return }
+        // Nor is one chosen again after it was switched off elsewhere already there, whatever macOS still reports.
+        let switchesOn = limitPrefsOff && limitWork.outstanding == 0 && value < 100
+        guard value != limitChosen || limitWork.neverTaken == value || switchesOn else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
             if !limitPrefsOff {
                 // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.

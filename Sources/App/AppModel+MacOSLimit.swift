@@ -38,9 +38,12 @@ extension AppModel {
 
     /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
     /// and calibration (which charge to 100%), else none. The simulator's are pretend: they never want one.
+    /// Calibration's last step only comes down to the user's limit, so it's back by then: asleep, with the
+    /// charger on, the battery would otherwise charge to 100% again.
     var temporaryLimitWanted: Int? {
         guard !simulation else { return nil }
-        return requested.limitHold ?? (controller.topUpActive || controller.calibration != nil ? 100 : nil)
+        let calibrationCharges = controller.calibration.map { $0.phase != .returnToLimit } ?? false
+        return requested.limitHold ?? (controller.topUpActive || calibrationCharges ? 100 : nil)
     }
 
     /// The limit the person chose, whether or not macOS follows it yet: what a pause is measured against.

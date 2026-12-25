@@ -85,7 +85,7 @@ extension AppModel {
 
     func save() {
         guard !isLoading, let defaults else { return }
-        let s = Stored(settings: settings, controller: controller, tasks: tasks, taskLog: taskLog, catchUpMissed: catchUpMissed,
+        let s = Stored(settings: realSettings ?? settings, controller: controller, tasks: tasks, taskLog: taskLog, catchUpMissed: catchUpMissed,
                        updateInterval: updateInterval,
                        showPercentInMenuBar: menuBarStyle == .iconAndPercent || menuBarStyle == .percentOnly,
                        menuBarStyle: menuBarStyle, popoverLayout: popoverLayout, simulation: simulation, simSpeed: simSpeed,

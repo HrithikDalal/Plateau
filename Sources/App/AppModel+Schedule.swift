@@ -5,10 +5,15 @@ extension AppModel {
     func runSchedule(now: Date) {
         let scheduler = Scheduler()
         var changed = false
-        for i in tasks.indices {
+        // In the order they were due, not the order they were added: of two limits caught up together, the
+        // later one is the one that stands.
+        let due = tasks.indices.compactMap { i in
             let (updated, disposition) = scheduler.evaluate(tasks[i], now: now, catchUpMissed: catchUpMissed)
-            guard let disposition else { continue }
-            tasks[i] = updated
+            return disposition.map { (index: i, task: updated, disposition: $0) }
+        }.sorted { ($0.disposition.occurrence, $0.index) < ($1.disposition.occurrence, $1.index) }
+        // All marked as handled first: an action can run a tick, and with it this, before the next one's turn.
+        for d in due { tasks[d.index] = d.task }
+        for (_, updated, disposition) in due {
             changed = true
             switch disposition {
             case .run(let occ):
