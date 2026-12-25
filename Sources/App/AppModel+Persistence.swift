@@ -60,6 +60,7 @@ extension AppModel {
 
     /// Reads the saved history. A file that can't be read is kept beside it, before the next save replaces it.
     private func loadHistory() {
+        unsavedHistory = []
         if let url = historyURL, let d = try? Data(contentsOf: url) {
             if let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
                 realHistory = h

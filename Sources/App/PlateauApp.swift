@@ -69,8 +69,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Waits for a copy that's quitting. False if it's still open after three seconds: then it isn't quitting.
+    private static func hasQuit(_ other: NSRunningApplication) -> Bool {
+        for _ in 0..<30 {
+            if kill(other.processIdentifier, 0) != 0 { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if model.launchMode == .normal, let other = Self.copyAlreadyOpen() {
+        if model.launchMode == .normal, let other = Self.copyAlreadyOpen(), Self.hasQuit(other) {
+            model.load()    // again: it saved its last changes after this one had read them
+        } else if model.launchMode == .normal, let other = Self.copyAlreadyOpen() {
             isSecondCopy = true     // nothing is saved or sent to the helper on the way out
             let alert = NSAlert()
             alert.messageText = "Plateau is already open"

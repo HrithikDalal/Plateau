@@ -51,6 +51,25 @@ struct DailyCostTests {
         #expect(file.samples.last == model.realHistory.samples.last && file.samples.count == model.realHistory.samples.count)
     }
 
+    /// Quit and opened again at once: the new copy reads the old one's last save when that has quit.
+    @Test func loadingAgainTakesTheLastSave() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: dir)
+        let mac = FakeMac()
+        let old = AppModel(launchMode: .normal, hooks: mac.hooks, storage: storage)
+        old.start()
+        mac.run(1200, every: 60, model: old)
+        let new = AppModel(launchMode: .normal, hooks: mac.hooks, storage: storage)     // before the old one saved
+        old.addTask(ScheduledTask(action: .topUp, start: mac.now + 9000, rule: .daily))
+        mac.run(120, every: 60, model: old)
+        old.shutdown()
+        new.load()
+        #expect(new.tasks == old.tasks)
+        #expect(new.realHistory == old.realHistory)
+        #expect(new.unsavedHistory.isEmpty)
+    }
+
     /// A steady battery saves the settings only with the five-minute save, not at every reading.
     @Test(arguments: [(80, true, false, 0), (60, true, true, 3000), (60, false, false, -900)])
     func aSteadyHourSavesOnlyEveryFiveMinutes(_ percent: Int, _ plugged: Bool, _ charging: Bool, _ amps: Int) {
