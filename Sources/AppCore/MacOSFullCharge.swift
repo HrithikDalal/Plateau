@@ -1,9 +1,9 @@
 import Foundation
 
 /// macOS charging past its own Charge Limit on purpose. It does this for a periodic full charge (about
-/// every few weeks, by reports; `batt`'s maintainer saw powerd log a limit suspension for it) and when
-/// "Charge to Full Now" is chosen. Plateau can't read which one it is without root, only the behaviour:
-/// plugged in and charging above macOS's limit for a minute, with nothing of Plateau's own explaining it.
+/// every few weeks, by reports; `batt`'s maintainer saw powerd log a limit suspension for it). Plateau goes
+/// by the behaviour: plugged in and charging above macOS's limit for a minute, with nothing of Plateau's own
+/// explaining it. "Charge to Full Now" isn't this: it switches the limit off (SAFETY §1a).
 ///
 /// Once seen it stays until the charger is unplugged or the battery is back at or below the limit, so a
 /// battery that macOS has charged to 100% is still explained after the charging stops.
@@ -54,6 +54,6 @@ public struct MacOSFullChargeWatch: Equatable, Sendable {
     public static func notice(limit: Int, charging: Bool) -> String {
         let what = charging ? "macOS is charging past its \(limit)% Charge Limit, to 100%."
                             : "macOS charged past its \(limit)% Charge Limit."
-        return what + " It does this every few weeks for a full charge that keeps its battery readings accurate, or when Charge to Full Now is chosen in the battery menu. Once the battery comes back down, macOS holds \(limit)% again on its own. Plateau's automatic discharge waits while macOS is charging."
+        return what + " It does this every few weeks for a full charge that keeps its battery readings accurate. Once the battery comes back down, macOS holds \(limit)% again on its own. Plateau's automatic discharge waits while macOS is charging."
     }
 }

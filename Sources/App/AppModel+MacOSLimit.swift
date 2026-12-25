@@ -24,6 +24,18 @@ extension AppModel {
     /// The preferences say macOS's limit is off (or macOS is charging to 100% with it set aside).
     var limitPrefsOff: Bool { link.macOSLimitPrefs.map { $0.limitOn == nil } ?? false }
 
+    /// Plateau can set macOS's limit, and it's off: macOS charges to 100% until one is set again. Not while a
+    /// limit just chosen is on its way.
+    var limitSwitchedOff: Bool {
+        canSetMacOSLimit && limitPrefsOff && limitWork.outstanding == 0 && limitInForce >= 100
+    }
+
+    /// Under "Charge limit" in the popover: whose limit it is. Nil when there's nothing to say.
+    var limitSource: String? {
+        if nothingHoldsALimit || limitSwitchedOff { return "Off in macOS" }
+        return limitHeldByMacOS || canSetMacOSLimit ? "macOS's own limit" : nil
+    }
+
     /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
     /// and calibration (which charge to 100%), else none. The simulator's are pretend: they never want one.
     var temporaryLimitWanted: Int? {
@@ -102,8 +114,9 @@ extension AppModel {
             lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours, ended: ended)
         case .limitOff:
             guard hold != nil else { return }
-            endHolds(saying: "macOS's Charge Limit was switched off, or macOS is charging to 100%"
-                     + (controller.macOSLimitLiftedFrom.map { ". Your \($0)% limit comes back once it's on again" } ?? ""))
+            // macOS doesn't switch it on again after Charge to Full Now (SAFETY §1a), so don't promise that.
+            endHolds(saying: "macOS's Charge Limit was switched off (by Charge to Full Now, or 100% in System Settings), so the battery charges to 100%"
+                     + (controller.macOSLimitLiftedFrom.map { ". To get your \($0)% limit back, set it again" } ?? ""))
         }
     }
 

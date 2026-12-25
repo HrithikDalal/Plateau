@@ -1211,15 +1211,15 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
   check while Plateau holds a limit, still knows whose limit is whose. A reviewer's model tried every order of
   changes, failures and crashes it covers (`review-0.3.0-helper-record.md` in the review outputs).
 - **Known and left:** `--reset` or uninstalling while macOS charges to full during a pause (Charge to Full Now)
-  forgets your limit, so the pause's level could stay if macOS goes back to it: see what macOS does first, in the
-  live checks. A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
+  forgets your limit, so the pause's level could stay if macOS goes back to it. macOS didn't within 80 minutes of
+  a full charge (SAFETY §1a). A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
   Plateau crashing before the helper's next reply: the one from System Settings stays. The helper dying just
   before it writes a lasting limit over a newer System Settings choice: `--reset` goes back to the older one.
 - Results for 0.3.0: 1,161 tests in 153 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
 
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
-Charge to Full Now during a pause (read both preferences during it and after the charge ends), another limit in System Settings during a pause,
+another limit in System Settings during a pause,
 and heat protection with its threshold set just under the battery's temperature.
 
 ### What's installed on this Mac now (read 2026-12-24)
@@ -1229,7 +1229,8 @@ and heat protection with its threshold set just under the battery's temperature.
 **Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
 (SAFETY §1a). Pause while charging, Resume 2 points under the limit, Quit during a pause, and
 force quit then reopen, another limit in System Settings during a pause, and about 12 minutes of sleep during a pause
-(Apple menu, not the lid): all worked (SAFETY §1a). The other
+(Apple menu, not the lid): all worked (SAFETY §1a). Charge to Full Now during a pause: the pause ended, and macOS left its
+limit off afterwards; the app's words say so (`limitSwitchedOff`). The other
 checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)

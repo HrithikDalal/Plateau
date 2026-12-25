@@ -272,6 +272,36 @@ struct PauseTroubleTests {
                 == "The charge limit was switched off outside Plateau, so the calibration ended and your earlier 95% wasn't put back.")
     }
 
+    /// Charge to Full Now, as seen on a Mac (macOS 27.3): macOS switches its limit off and doesn't switch it
+    /// on again after the charge. Every screen says so, and setting a limit is the way back.
+    @Test func chargeToFullNowSaysTheLimitIsOffAndHowToGetItBack() {
+        let m = PausingMac(limit: 90)
+        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.mac.charging = true; m.mac.amperageMA = 3000
+        m.run(60)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 61, "nothing is sent")
+        #expect(m.model.lastActionMessage == "Charging isn't paused any more: macOS's Charge Limit was switched off (by Charge to Full Now, or 100% in System Settings), so the battery charges to 100%. To get your 90% limit back, set it again.")
+        for percent in [70, 100] {
+            m.mac.level.percent = percent; m.mac.charging = percent < 100; m.run(60)
+            #expect(m.model.limitInForce == 100 && m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS")
+            #expect(m.model.reasonLine == "macOS's Charge Limit is off, so the battery charges to 100%")
+        }
+        m.model.setLimit(90); m.run(60)
+        #expect(m.prefs.values == MCLValues(featureState: 1, limit: 90))
+        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit" && m.model.limitInForce == 90)
+    }
+
+    /// 100% chosen in Plateau is a limit that's on: not called off, and a Top up keeps its own words.
+    @Test func aLimitOf100IsntCalledOff() {
+        let m = PausingMac()
+        m.model.setLimit(100); m.run(60)
+        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
+        m.prefs.values = MCLValues(featureState: 2, limit: 80); m.prefs.reported = nil; m.run(60)
+        m.model.startTopUp(); m.run(10)
+        #expect(m.model.controller.topUpActive && m.model.reasonLine == "Charging to 100% once, until you unplug")
+    }
+
     /// Charge to Full Now chosen while the helper is away: the battery shows the pause is over.
     @Test(arguments: [false, true]) func chargingToFullWhileTheHelperIsAwayEndsThePause(heat: Bool) {
         let m = PausingMac()

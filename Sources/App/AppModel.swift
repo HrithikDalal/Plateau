@@ -192,7 +192,7 @@ final class AppModel {
         get { macOSLimitTracker.awaiting }
         set { macOSLimitTracker.awaiting = newValue }
     }
-    /// macOS charging past its own limit on purpose (a periodic full charge or Charge to Full Now).
+    /// macOS charging past its own limit on purpose (a periodic full charge).
     private(set) var macOSFullCharge = MacOSFullChargeWatch()
     static let awaitingGrace = MacOSLimitTracker.awaitingGrace
     /// The longest Plateau waits with neither happening.

@@ -151,6 +151,9 @@ extension AppModel {
     var reasonLine: String {
         guard let p = physical else { return requested.reason }
         if pauseOnItsWay, let hold = limitHold { return "Charging pauses at \(hold)%" }
+        if limitSwitchedOff, !controller.topUpActive, [.charging, .full].contains(requested.mode) {
+            return "macOS's Charge Limit is off, so the battery charges to 100%"
+        }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 

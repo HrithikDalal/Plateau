@@ -13,7 +13,9 @@ struct ChargeControlPage: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Limit") {
                 SettingRow(title: "Charge limit",
-                           detail: model.canSetMacOSLimit
+                           detail: model.limitSwitchedOff
+                               ? "macOS's Charge Limit is off, so the battery charges to 100%. Charge to Full Now switches it off, and so does 100% in System Settings. Choose a limit here to switch it on again."
+                               : model.canSetMacOSLimit
                                ? "Plateau sets macOS's own Charge Limit, from \(LimitInput.macOSRange.lowerBound)% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it. System Settings goes no lower than 80%, so moving its slider replaces a lower limit."
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint

@@ -417,10 +417,8 @@ struct PopoverView: View {
         HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Charge limit").font(TypeScale.heading)
-                if model.limitHeldByMacOS || model.canSetMacOSLimit {
-                    Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(Theme.muted)
-                } else if model.nothingHoldsALimit {
-                    Text("Off in macOS").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                if let source = model.limitSource {
+                    Text(source).font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()

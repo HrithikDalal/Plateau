@@ -153,7 +153,15 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   short DarkWakes in between. macOS's sleep log gave 82% at every one, and after waking the limit still read 82%, the
   battery was idle and Plateau still showed the pause. After Resume the limit read 90% at 19:00:50 and charging had
   restarted by 19:01:20. Not tried: a whole night, and sleep with the lid closed.
-- Not tried yet: Charge to Full Now during a pause, and heat protection.
+- **Charge to Full Now during a pause, checked on this Mac (2026-12-24, 0.3.0, macOS 27.3).** Limit 90%, paused at
+  85%. The owner chose it in macOS's battery menu at 19:47:44. macOS set `MCLFeatureState` to 2, kept the pause's 85 in
+  `mclLimitValue` and listed no limit; System Settings showed 100%. Plateau ended the pause within about 10 s and
+  sent nothing. The battery was full and charging ended at 20:38:02. At 22:05 nothing had changed: more than 80
+  minutes at full on the charger, about 30 s unplugged, then 2 minutes connected again. So macOS doesn't switch its limit on
+  again by itself, at least in that time, and the state is the same as choosing 100% in System Settings: Plateau can't tell the two apart. Choosing 75%
+  in Plateau switched the limit on again (state 1, limit 75), `battlimit` listed it at 22:05:49 and the battery ran
+  down to it. Not tried: whether macOS switches it on again after a longer time unplugged.
+- Not tried yet: heat protection.
 
 ## 2. Write controls (defence in depth)
 
@@ -763,7 +771,7 @@ A crash or power loss mid-test leaves the higher limit in place with the origina
   - The app's Start and Remove buttons.
   - Heat protection, Pause charging, calibration and keep awake. For pauses: a limit one point above the
     charge, whether charging starts again after a raise of less than 5 points, holds from 50% to 70%,
-    Charge to Full Now during a pause, and a limit chosen in System Settings during one.
+    and a limit chosen in System Settings during one.
   - A real "has powered on" message, `--reset` typed by hand or asking a running service, the daemon's
     exit when a check holds its lock, its SMC retry loop, its exit status 3 after an incomplete SIGTERM
     rollback, the idle-sleep refusal, the refusal to switch off without sleep notifications, and the
