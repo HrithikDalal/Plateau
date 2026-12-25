@@ -126,7 +126,7 @@ final class EnergyMonitor {
     /// Reads if the last read is older than `interval` (or `force`), and none is running.
     func refresh(now: Date, force: Bool = false) {
         guard !reading else { return }
-        if !force, let lastRead, now.timeIntervalSince(lastRead) < Self.interval { return }
+        if !force, let lastRead, now >= lastRead, now.timeIntervalSince(lastRead) < Self.interval { return }
         lastRead = now
         if let read {
             absorb(read())

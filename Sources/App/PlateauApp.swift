@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let renderDirectory: String?
     private var menuBarMenu: MenuBarMenu?
     private var termSource: DispatchSourceSignal?
+    private var isSecondCopy = false
 
     override init() {
         let args = CommandLine.arguments
@@ -57,7 +58,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    /// A Plateau opened before this one, from another folder (macOS itself keeps to one per folder). Two would
+    /// overwrite each other's settings, run every task twice and switch the charger back and forth.
+    private static func copyAlreadyOpen() -> NSRunningApplication? {
+        let me = NSRunningApplication.current
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+            $0.processIdentifier != me.processIdentifier && !$0.isTerminated
+                && ($0.launchDate ?? .distantPast, $0.processIdentifier) < (me.launchDate ?? .now, me.processIdentifier)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if model.launchMode == .normal, let other = Self.copyAlreadyOpen() {
+            isSecondCopy = true     // nothing is saved or sent to the helper on the way out
+            let alert = NSAlert()
+            alert.messageText = "Plateau is already open"
+            alert.informativeText = "It's running from \(other.bundleURL?.path ?? "another folder"). To use this copy instead, quit that one, then open this one again."
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
         if let dir = renderDirectory {
@@ -79,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if renderDirectory == nil { model.shutdown() }
+        if renderDirectory == nil && !isSecondCopy { model.shutdown() }
     }
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {

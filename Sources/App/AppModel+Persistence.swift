@@ -31,6 +31,8 @@ extension AppModel {
         var lowRuleBatteryBefore: EnergyMode?
         /// True once the first-launch helper offer was answered (or a helper was found); nil before.
         var helperPromptAnswered: Bool?
+        /// The time zone the tasks' times are in; absent in older state.
+        var scheduleZone: String?
         /// 1 from 2026-12-20. Absent in state saved before then.
         var schema: Int?
         static let currentSchema = 1
@@ -51,10 +53,33 @@ extension AppModel {
         return dir.appendingPathComponent("history.json")
     }
 
+    /// Samples `history.json` doesn't have yet: a week of history is 2 MB, too much to write every five minutes.
+    private var recentHistoryURL: URL? { historyURL?.deletingLastPathComponent().appendingPathComponent("history-recent.json") }
+    /// Past this many samples (six hours) the whole history is written again.
+    static let recentHistoryLimit = 360
+
+    /// Reads the saved history. A file that can't be read is kept beside it, before the next save replaces it.
+    private func loadHistory() {
+        if let url = historyURL, let d = try? Data(contentsOf: url) {
+            if let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
+                realHistory = h
+                historyFileIsSound = true
+            } else {
+                try? d.write(to: url.deletingLastPathComponent().appendingPathComponent("history.unreadable.json"), options: .atomic)
+            }
+        }
+        if let url = recentHistoryURL, let d = try? Data(contentsOf: url), let recent = try? JSONDecoder().decode([HistorySample].self, from: d) {
+            realHistory.merge(recent)
+            unsavedHistory = recent
+        }
+    }
+
     func load() {
         isLoading = true
         defer { isLoading = false }
-        if let d = defaults?.data(forKey: "plateau.state"), let s = try? JSONDecoder().decode(Stored.self, from: d) {
+        loadHistory()
+        guard let d = defaults?.data(forKey: "plateau.state") else { return }
+        if let s = try? JSONDecoder().decode(Stored.self, from: d) {
             // Entries that didn't decode were dropped one by one; keep the original for inspection.
             if Self.droppedEntries(in: d, tasks: s.tasks.count, log: s.taskLog.count) { defaults?.set(d, forKey: Self.unreadableStateKey) }
             settings = s.settings
@@ -63,6 +88,8 @@ extension AppModel {
             controller.endHolds(now: currentDate())   // a pause ends with Plateau, also with a crash; its limit goes back
             tasks = s.tasks
             taskLog = s.taskLog
+            for i in taskLog.indices where taskLog[i].outcome == Self.sentToHelperOutcome { taskLog[i].outcome = Self.quitBeforeAnswerOutcome }
+            scheduleZone = s.scheduleZone
             catchUpMissed = s.catchUpMissed
             updateInterval = s.updateInterval
             menuBarStyle = s.menuBarStyle
@@ -77,9 +104,8 @@ extension AppModel {
             energyModeSetHigh = s.energyModeSetHigh ?? false
             lowRuleBatteryBefore = s.lowRuleBatteryBefore
             helperPromptAnswered = s.helperPromptAnswered ?? false
-        }
-        if let url = historyURL, let d = try? Data(contentsOf: url), let h = try? JSONDecoder().decode(BatteryHistory.self, from: d) {
-            realHistory = h
+        } else {
+            defaults?.set(d, forKey: Self.unreadableStateKey)
         }
     }
 
@@ -95,14 +121,23 @@ extension AppModel {
                        energyModeSetHigh: energyModeSetHigh ? true : nil,
                        lowRuleBatteryBefore: lowRuleBatteryBefore,
                        helperPromptAnswered: helperPromptAnswered ? true : nil,
-                       schema: Stored.currentSchema)
+                       scheduleZone: scheduleZone, schema: Stored.currentSchema)
         if let d = try? JSONEncoder().encode(s) { defaults.set(d, forKey: "plateau.state") }
     }
 
-    func persist() {
+    /// `wholeHistory` false (the save every five minutes): only the samples `history.json` doesn't have yet.
+    func persist(wholeHistory: Bool = true) {
         save()
         lastPersist = currentDate()
-        if let url = historyURL, let d = try? JSONEncoder().encode(realHistory) { try? d.write(to: url, options: .atomic) }
+        if !wholeHistory, historyFileIsSound, unsavedHistory.count <= Self.recentHistoryLimit {
+            if let url = recentHistoryURL, let d = try? JSONEncoder().encode(unsavedHistory) { try? d.write(to: url, options: .atomic) }
+            return
+        }
+        guard let url = historyURL, let d = try? JSONEncoder().encode(realHistory),
+              (try? d.write(to: url, options: .atomic)) != nil else { return }
+        historyFileIsSound = true
+        unsavedHistory = []
+        if let recent = recentHistoryURL { try? FileManager.default.removeItem(at: recent) }
     }
 }
 
@@ -132,6 +167,7 @@ extension AppModel.Stored {
         energyModeSetHigh = (try? c.decodeIfPresent(Bool.self, forKey: .energyModeSetHigh)) ?? nil
         lowRuleBatteryBefore = (try? c.decodeIfPresent(EnergyMode.self, forKey: .lowRuleBatteryBefore)) ?? nil
         helperPromptAnswered = (try? c.decodeIfPresent(Bool.self, forKey: .helperPromptAnswered)) ?? nil
+        scheduleZone = (try? c.decodeIfPresent(String.self, forKey: .scheduleZone)) ?? nil
         schema = (try? c.decodeIfPresent(Int.self, forKey: .schema)) ?? nil
     }
 }

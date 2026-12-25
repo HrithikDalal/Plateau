@@ -55,7 +55,8 @@ These need Plateau's helper, which you install from the app with your password (
 
 - **Schedule:** set the limit, top up, pause charging, discharge, calibrate, or turn Low Power Mode on or off, at set
   times, once or repeating. Tasks run while Plateau is open and the Mac is awake; to catch up on one the Mac
-  slept through, turn on **Run missed tasks on wake**.
+  slept through, turn on **Run missed tasks on wake**. If you travel, a repeating task keeps its time of day in
+  the new time zone.
 - **Energy Mode rules:** turn Low Power Mode on or off by power source and when the battery runs low,
   and, on a Mac that has High Power Mode, switch to it on a strong charger while the battery is cool.
 - **Keep awake:** keep the Mac awake for 30 minutes, an hour, 3 hours or until you turn it off.

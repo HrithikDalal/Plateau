@@ -96,7 +96,7 @@ struct PageShell: View {
             NoticeBox(lines: model.notices)
             if showsActionMessage { ActionMessageBar() }
             switch page {
-            case .overview: OverviewPage()
+            case .overview: WhileOpen { OverviewPage() }
             case .history: HistoryPage()
             case .control: ChargeControlPage()
             case .calibration: CalibrationPage()
@@ -194,6 +194,7 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 880, minHeight: 600)
+        .reportsOnScreen()
         .tint(Theme.plateau)
         // First launch on a Mac without the helper: offer it once. Escape counts as "Not now".
         .sheet(isPresented: Binding(get: { model.helperPromptShowing },
@@ -247,6 +248,7 @@ extension DashboardView {
 
 struct OverviewPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.plateauOnScreen) private var onScreen
 
     var body: some View {
         if let s = model.snapshot {
@@ -305,8 +307,9 @@ struct OverviewPage: View {
                     Text(model.powerFlowFootnote)
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
-                // Ask the helper for power by component only while this page shows (rate-limited there).
-                .onAppear { model.powerBreakdown.wanted = true }
+                // Ask the helper for power by component only while this page can be seen (rate-limited there).
+                .onAppear { model.powerBreakdown.wanted = onScreen }
+                .onChange(of: onScreen) { model.powerBreakdown.wanted = onScreen }
                 .onDisappear { model.powerBreakdown.wanted = false }
 
                 PageSection(title: "Battery") {
@@ -330,9 +333,9 @@ struct OverviewPage: View {
                 PageSection(title: "Using significant energy") {
                     EnergyUsersView(monitor: model.energy)
                 }
-                // Read while the page shows, every 30 s; `top` itself takes about two seconds.
-                .task {
-                    while !Task.isCancelled {
+                // Read while the page can be seen, every 30 s; `top` itself takes about two seconds of CPU.
+                .task(id: onScreen) {
+                    while onScreen && !Task.isCancelled {
                         model.energy.refresh(now: Date())
                         try? await Task.sleep(for: .seconds(EnergyMonitor.interval))
                     }

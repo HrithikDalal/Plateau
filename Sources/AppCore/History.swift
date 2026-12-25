@@ -37,14 +37,27 @@ public struct BatteryHistory: Codable, Equatable, Sendable {
     /// Returns true if the sample was stored.
     @discardableResult
     public mutating func record(_ s: BatterySnapshot) -> Bool {
-        if let last = samples.last, s.timestamp.timeIntervalSince(last.timestamp) < interval { return false }
-        samples.append(HistorySample(s))
+        // Samples dated ahead of now were taken while the clock was wrong: they don't hold this one back.
+        let place = place(for: s.timestamp)
+        if place > 0, s.timestamp.timeIntervalSince(samples[place - 1].timestamp) < interval { return false }
+        samples.insert(HistorySample(s), at: place)
         let cutoff = s.timestamp.addingTimeInterval(-retention)
         if let firstKept = samples.firstIndex(where: { $0.timestamp >= cutoff }), firstKept > 0 {
             samples.removeFirst(firstKept)
         }
         return true
     }
+
+    /// Adds samples saved apart from these; one that's already here isn't added twice.
+    public mutating func merge(_ recent: [HistorySample]) {
+        for s in recent {
+            let place = place(for: s.timestamp)
+            if place == 0 || samples[place - 1].timestamp != s.timestamp { samples.insert(s, at: place) }
+        }
+    }
+
+    /// Where a sample taken then belongs: after every one that isn't later.
+    private func place(for time: Date) -> Int { (samples.lastIndex { $0.timestamp <= time }).map { $0 + 1 } ?? 0 }
 
     public func window(_ seconds: TimeInterval, endingAt end: Date) -> [HistorySample] {
         let start = end.addingTimeInterval(-seconds)

@@ -78,6 +78,8 @@ public enum LimitInput {
 
     /// A dragged or typed value, rounded to the step and kept inside the range.
     public static func snap(_ value: Double, range: ClosedRange<Int>, step: Int) -> Int {
+        // Into the range first: a link can hold a number too big to convert, which would stop the app.
+        let value = value.clamped(to: Double(range.lowerBound)...Double(range.upperBound))
         let stepped = Int((value / Double(step)).rounded()) * step
         return min(max(stepped, range.lowerBound), range.upperBound)
     }

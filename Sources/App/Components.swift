@@ -130,10 +130,11 @@ private struct AdjustableLimit: ViewModifier {
 }
 
 /// The gauge's fill: the state colour, lit from above. While energy flows, a soft highlight drifts
-/// along it.
+/// along it, and rests while nobody can see the window.
 private struct StrataFill: View {
     let color: Color
     let flow: GaugeFlow
+    @Environment(\.plateauOnScreen) private var onScreen
 
     var body: some View {
         GeometryReader { geo in
@@ -147,7 +148,7 @@ private struct StrataFill: View {
                                               startPoint: .top, endPoint: .bottom))
                     .frame(height: h)
                 if flow != .none {
-                    TimelineView(.animation(minimumInterval: 1 / 30)) { t in
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !onScreen)) { t in
                         let period = 2.6
                         let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
                         let p = flow == .into ? phase : 1 - phase
@@ -999,5 +1000,74 @@ struct KeepAwakeMenu: View {
         .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "In the simulation nothing is held")
         .accessibilityLabel("Keep awake")
         .accessibilityValue(control.status(now: model.snapshot?.timestamp ?? Date()))
+    }
+}
+
+// MARK: - Work only while seen
+
+/// Whether any of the window can be seen: false while it's closed, minimised, wholly covered or on another
+/// Space, and while the display sleeps.
+private struct OnScreenKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var plateauOnScreen: Bool {
+        get { self[OnScreenKey.self] }
+        set { self[OnScreenKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Tells the views inside whether their window can be seen (`plateauOnScreen`). Put it on a window's root.
+    func reportsOnScreen() -> some View { modifier(ReportsOnScreen()) }
+}
+
+private struct ReportsOnScreen: ViewModifier {
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _onScreen = State<Bool>(initialValue: true)
+
+    func body(content: Content) -> some View {
+        content.environment(\.plateauOnScreen, _onScreen.wrappedValue)
+            .background(OcclusionReader { if $0 != _onScreen.wrappedValue { _onScreen.wrappedValue = $0 } })
+    }
+}
+
+/// An invisible view that follows its window's occlusion state: SwiftUI has no word for it.
+private struct OcclusionReader: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader(onChange) }
+    func updateNSView(_ view: Reader, context: Context) { view.onChange = onChange }
+
+    final class Reader: NSView {
+        var onChange: (Bool) -> Void
+        init(_ onChange: @escaping (Bool) -> Void) { self.onChange = onChange; super.init(frame: .zero) }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func viewWillMove(toWindow new: NSWindow?) {
+            let name = NSWindow.didChangeOcclusionStateNotification
+            if let window { NotificationCenter.default.removeObserver(self, name: name, object: window) }
+            if let new { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: new) }
+        }
+        /// Once SwiftUI is done updating: it's making this view now.
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { [weak self] in self?.changed() } }
+        @objc private func changed() { onChange(window?.occlusionState.contains(.visible) ?? false) }
+    }
+}
+
+/// A page's content, only while its window is open. SwiftUI keeps a closed window's views and goes on
+/// redrawing them at every reading, so a costly page is let go when it closes and made again when it opens.
+/// What the user typed or chose must be kept outside.
+struct WhileOpen<Content: View>: View {
+    @ViewBuilder var content: Content
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _open = State<Bool>(initialValue: true)
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if _open.wrappedValue { content }
+        }
+        .onAppear { _open.wrappedValue = true }
+        .onDisappear { _open.wrappedValue = false }
     }
 }

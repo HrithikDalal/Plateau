@@ -2,8 +2,24 @@ import Foundation
 
 /// Scheduled tasks: running them, logging what came of them, and what the form says beforehand.
 extension AppModel {
+    var scheduler: Scheduler {
+        var calendar = Calendar.current
+        calendar.timeZone = currentTimeZone
+        return Scheduler(calendar: calendar)
+    }
+    private var currentTimeZone: TimeZone { hooks?.timeZone?() ?? .current }
+
+    /// The Mac's time zone changed since the tasks' times were last looked at: they keep their time of day.
+    func followTimeZone() {
+        let zone = currentTimeZone
+        guard scheduleZone != zone.identifier else { return }
+        if let old = scheduleZone.flatMap(TimeZone.init(identifier:)) { tasks = tasks.map { $0.moved(from: old, to: zone) } }
+        scheduleZone = zone.identifier
+        save()
+    }
+
     func runSchedule(now: Date) {
-        let scheduler = Scheduler()
+        let scheduler = scheduler
         var changed = false
         // In the order they were due, not the order they were added: of two limits caught up together, the
         // later one is the one that stands.
@@ -44,6 +60,8 @@ extension AppModel {
     }
 
     static let sentToHelperOutcome = "Sent to the helper; waiting for its answer"
+    /// What a log entry still waiting becomes when Plateau opens again: no answer comes any more.
+    static let quitBeforeAnswerOutcome = "Plateau quit before the helper answered"
 
     /// Runs a scheduled action and returns its outcome. Where the helper decides (macOS's Charge Limit),
     /// that first outcome says so and `settle` later gets the final one.
@@ -145,7 +163,11 @@ extension AppModel {
         return nil
     }
 
-    func addTask(_ t: ScheduledTask) { tasks.append(countingFromNow(t)); save() }
+    func addTask(_ t: ScheduledTask) {
+        followTimeZone()    // first, or a time chosen in the new zone would be moved as well
+        tasks.append(countingFromNow(t))
+        save()
+    }
     func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id }; save() }
     func setTask(_ id: UUID, enabled: Bool) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
@@ -157,7 +179,7 @@ extension AppModel {
     /// A task counts from when it's added or switched on: times gone by before that weren't missed, so
     /// they're neither logged as missed nor caught up on. One still on time (`Scheduler.grace`) runs.
     private func countingFromNow(_ task: ScheduledTask) -> ScheduledTask {
-        let scheduler = Scheduler()
+        let scheduler = scheduler
         guard let past = scheduler.latestOccurrence(of: task, after: task.lastHandledOccurrence,
                                                     upTo: currentDate().addingTimeInterval(-scheduler.grace)) else { return task }
         var t = task

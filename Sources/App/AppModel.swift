@@ -27,6 +27,8 @@ struct AppHooks {
     var adminRunner: AdminRunner? = nil
     /// Replaces "is the helper's launchd file installed". Nil: it isn't, in this test.
     var helperFilesInstalled: (() -> Bool)? = nil
+    /// Replaces the Mac's time zone. Nil: the real one.
+    var timeZone: (() -> TimeZone)? = nil
 }
 
 /// Where the app's saved state is kept: `UserDefaults` in the app, an in-memory store in tests.
@@ -108,6 +110,8 @@ final class AppModel {
     }
     var tasks: [ScheduledTask] = []
     var taskLog: [ScheduleLogEntry] = []
+    /// The time zone the tasks' times are in (saved; nil in a state from before it was).
+    var scheduleZone: String?
     /// What the app's own read-only probe found (or the simulation's pretend Mac).
     private var localProbe: HardwareProbe = .none
     /// The probe Plateau goes by. In normal mode, while the helper is connected, its probe's
@@ -417,6 +421,10 @@ final class AppModel {
     var pauseSettle: ((String) -> Void)?
     private var systemLimitReadInFlight = false
     var lastPersist = Date()
+    /// Samples recorded since `history.json` was last written; they're saved in a small file beside it.
+    var unsavedHistory: [HistorySample] = []
+    /// `history.json` was read or written by this launch, so the small file is enough for now.
+    var historyFileIsSound = false
     /// True while the saved state is being read: what it sets isn't saved again.
     var isLoading = false
     /// When the battery was last read; a reading older than `staleReadingGrace` isn't shown.
@@ -578,6 +586,7 @@ final class AppModel {
         let t = Timer(timeInterval: updateInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        t.tolerance = updateInterval / 10   // lets macOS wake once for this and other timers
         // Common modes: the loop (and its heartbeat to the helper) keeps running while a menu or an
         // alert is open. In the default mode alone it would stop, and the helper's watchdog would step in.
         RunLoop.main.add(t, forMode: .common)
@@ -703,6 +712,7 @@ final class AppModel {
     func tick(advanceSimulation: Bool = true) {
         let now = currentDate()
         sleepControl.expire(now: now)   // before the battery read, which can return early
+        followTimeZone()
         if launchMode == .normal, setupCheckInProgress(now: now),
            abs(now.timeIntervalSince(lastSetupPoll)) >= Self.setupPollWhileChecking { pollSetup() }
         runSetupScheduler(now: now)
@@ -793,12 +803,18 @@ final class AppModel {
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
         if powerBreakdown.wanted { requestPowerSample() }
-        if history.record(s) && now.timeIntervalSince(lastPersist) > 300 { persist() }
+        if history.record(s) {
+            if !simulation { unsavedHistory.append(HistorySample(s)) }
+            if now.timeIntervalSince(lastPersist) > 300 || now < lastPersist { persist(wholeHistory: false) }
+        }
         // The schedule is the real battery's: it waits while simulating (as if the Mac were asleep), so
         // a task never runs against pretend data or changes saved settings from the simulator.
         // And until the helper has answered once (or isn't there): a task due as Plateau opens would be
         // logged as skipped, or as not enforced, in the moment before the first reply.
-        if !simulation, link.known { runSchedule(now: now) }
+        // Nor in the first minute without the helper: a lost reply comes again within seconds, and the task
+        // is still on time then instead of skipped.
+        let helperBack = helperUnreachableSince.map { now.timeIntervalSince($0) >= Self.helperLostAfter } ?? true
+        if !simulation, link.known, helperBack { runSchedule(now: now) }
     }
 
     /// A tick without a reading: what was running is stopped, handed back and said once the last reading is
@@ -1183,6 +1199,7 @@ final class AppModel {
     /// After wake: assume nothing about the charger; the helper's next reply says what it holds.
     func systemDidWake() {
         controller.sleepPending = false
+        helperUnreachableSince = nil    // hours asleep aren't time without the helper
         link.didWake()
         tick(advanceSimulation: false)
     }

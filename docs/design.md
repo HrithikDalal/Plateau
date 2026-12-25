@@ -56,9 +56,13 @@ follows the other app. Hard requirements from the owner:
   as the other app documents. (The sailing band, 1–20%, went with sailing on 2026-12-23.)
 - Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
 - Schedule grace window 10 min; catch-up off by default; 200-entry log.
+- A repeating task keeps its time of day when the clocks or the time zone change; one that runs once keeps
+  its moment.
+- One Plateau at a time: a second copy opened from another folder says where the first one is and quits.
 - Heartbeat 30 s, watchdog timeout 90 s.
 - Admin group required to talk to the helper.
-- History: one sample a minute, kept for 7 days.
+- History: one sample a minute, kept for 7 days. Every five minutes only the samples `history.json` lacks are saved,
+  in `history-recent.json`; the whole file is written every six hours and on quitting.
 
 ## Left open
 

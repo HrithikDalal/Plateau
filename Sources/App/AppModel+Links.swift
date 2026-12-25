@@ -74,6 +74,11 @@ extension AppModel {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
+        // Said at once: without its number a link did nothing, with no word, and `lowpower/on` asked to turn it off.
+        if ["limit", "discharge"].contains(parts[0]), value == nil {
+            say("\(parts[0] == "limit" ? "Limit" : "Discharge") links end in a whole number, as in plateau://\(parts[0])/80: \(Self.shortLink(url))"); return
+        }
+        if parts[0] == "lowpower", value != 0, value != 1 { say("Low Power Mode links take 1 (on) or 0 (off): \(Self.shortLink(url))"); return }
         // A limit that can't be changed here is said at once, not after asking.
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
         if parts[0] == "pause" {

@@ -61,6 +61,21 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
         self.rule = rule
         self.enabled = enabled
     }
+
+    /// After the Mac's time zone changed: a repeating task keeps its time of day (01:00 stays 01:00), as it
+    /// does when the clocks change. One that runs once keeps its moment, so a flight can't carry the Mac past it.
+    public func moved(from old: TimeZone, to new: TimeZone) -> ScheduledTask {
+        guard rule != .once else { return self }
+        func moved(_ date: Date) -> Date {
+            let clock = date.addingTimeInterval(TimeInterval(old.secondsFromGMT(for: date)))
+            let near = clock.addingTimeInterval(-TimeInterval(new.secondsFromGMT(for: clock)))
+            return clock.addingTimeInterval(-TimeInterval(new.secondsFromGMT(for: near)))
+        }
+        var t = self
+        t.start = moved(start)
+        t.lastHandledOccurrence = lastHandledOccurrence.map(moved)   // the same day's time isn't due again
+        return t
+    }
 }
 
 public struct ScheduleLogEntry: Codable, Equatable, Identifiable, Sendable {
@@ -146,6 +161,23 @@ public struct Scheduler: Sendable {
         return latest
     }
 
+    /// The widest gap between two places' clocks: how far ahead of now a handled occurrence can be after a flight.
+    static let widestZoneGap: TimeInterval = 26 * 3600
+
+    /// Occurrences up to here are dealt with. One handled further ahead than a flight explains was handled
+    /// while the clock was wrong: without this the task would wait, silently, until that date.
+    private func handledUpTo(_ task: ScheduledTask, now: Date) -> Date? {
+        guard let handled = task.lastHandledOccurrence else { return nil }
+        if handled.timeIntervalSince(now) > Self.widestZoneGap { return now.addingTimeInterval(-grace) }
+        return handled.addingTimeInterval(1)    // a moved time can differ in its last decimals
+    }
+
+    /// When the task really runs next: never at a time already dealt with. Nil while it's switched off.
+    public func next(_ task: ScheduledTask, now: Date) -> Date? {
+        guard task.enabled else { return nil }
+        return nextOccurrence(of: task, after: max(now, handledUpTo(task, now: now) ?? now))
+    }
+
     public enum Disposition: Equatable, Sendable {
         case run(Date), skip(Date)
         public var occurrence: Date { switch self { case .run(let d), .skip(let d): return d } }
@@ -153,7 +185,7 @@ public struct Scheduler: Sendable {
 
     /// What to do with a task right now. Marks occurrences as handled in the returned task.
     public func evaluate(_ task: ScheduledTask, now: Date, catchUpMissed: Bool) -> (ScheduledTask, Disposition?) {
-        guard task.enabled, let occ = latestOccurrence(of: task, after: task.lastHandledOccurrence, upTo: now) else {
+        guard task.enabled, let occ = latestOccurrence(of: task, after: handledUpTo(task, now: now), upTo: now) else {
             return (task, nil)
         }
         var updated = task

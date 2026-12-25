@@ -59,14 +59,14 @@ struct SchedulePage: View {
 
     var body: some View {
         @Bindable var model = model
-        let scheduler = Scheduler()
+        let scheduler = model.scheduler
         let now = Date()
         let upcoming = model.tasks
-            .compactMap { t in t.enabled ? scheduler.nextOccurrence(of: t, after: now).map { (t, $0) } : nil }
+            .compactMap { t in scheduler.next(t, now: now).map { (t, $0) } }
             .sorted { $0.1 < $1.1 }
         let ordered = model.tasks.sorted { a, b in
-            let na = a.enabled ? scheduler.nextOccurrence(of: a, after: now) : nil
-            let nb = b.enabled ? scheduler.nextOccurrence(of: b, after: now) : nil
+            let na = scheduler.next(a, now: now)
+            let nb = scheduler.next(b, now: now)
             switch (na, nb) {
             case let (x?, y?): return x < y
             case (_?, nil): return true
@@ -167,7 +167,7 @@ struct SchedulePage: View {
                                 .foregroundStyle(t.enabled ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
                             // The same few words as the form's menu when this Mac can't carry it out now.
                             let note = model.scheduleNote(for: t.action).map { ". " + $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
-                            Text((t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
+                            Text((t.enabled ? "\(t.rule.title), next \(scheduler.next(t, now: now).map(formatDateTime) ?? "never")"
                                             : "\(t.rule.title), switched off") + note)
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
@@ -226,10 +226,16 @@ struct SchedulePage: View {
 // MARK: - History
 
 struct HistoryPage: View {
-    @Environment(AppModel.self) private var model
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
     private let _range = State<Double>(initialValue: 86_400.0)
-    private var range: Double { get { _range.wrappedValue } nonmutating set { _range.wrappedValue = newValue } }
+
+    // The chosen range stays here, so it outlives a closed window.
+    var body: some View { WhileOpen { HistoryCharts(range: _range.projectedValue) } }
+}
+
+private struct HistoryCharts: View {
+    @Environment(AppModel.self) private var model
+    @Binding var range: Double
 
     var body: some View {
         let samples = model.history.window(range, endingAt: Date())
