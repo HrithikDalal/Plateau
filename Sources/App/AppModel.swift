@@ -813,7 +813,7 @@ final class AppModel {
         // logged as skipped, or as not enforced, in the moment before the first reply.
         // Nor in the first minute without the helper: a lost reply comes again within seconds, and the task
         // is still on time then instead of skipped.
-        let helperBack = helperUnreachableSince.map { now.timeIntervalSince($0) >= Self.helperLostAfter } ?? true
+        let helperBack = helperUnreachableSince.map { now.timeIntervalSince($0) >= Self.helperLostAfter || now < $0 } ?? true
         if !simulation, link.known, helperBack { runSchedule(now: now) }
     }
 

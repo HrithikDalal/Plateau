@@ -11,6 +11,8 @@ extension AppModel {
 
     /// The Mac's time zone changed since the tasks' times were last looked at: they keep their time of day.
     func followTimeZone() {
+        // The app keeps the zone it first read until this (measured: under 0.1 ms).
+        if hooks == nil { NSTimeZone.resetSystemTimeZone() }
         let zone = currentTimeZone
         guard scheduleZone != zone.identifier else { return }
         if let old = scheduleZone.flatMap(TimeZone.init(identifier:)) { tasks = tasks.map { $0.moved(from: old, to: zone) } }

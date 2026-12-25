@@ -111,6 +111,20 @@ struct TaskInterruptedTests {
         #expect(prefs.values.limit == 70, "\(model.taskLog.map(\.outcome))")
     }
 
+    /// The wait for the helper doesn't last until a clock that was set back catches up.
+    @Test func aClockSetBackWithoutTheHelperDoesntStopTheSchedule() {
+        let mac = FakeMac()
+        let model = launch(mac, storage())
+        mac.run(30, model: model)
+        mac.helperDown = true
+        model.refreshHelper(force: true)
+        mac.run(10, model: model)
+        mac.now -= 86_400
+        model.addTask(ScheduledTask(action: .lowPowerMode(true), start: mac.now + 60, rule: .once))
+        mac.run(180, model: model)
+        #expect(model.taskLog.count == 1)
+    }
+
     /// A reply lost just before the Mac slept isn't "over a minute without the helper" on waking.
     @Test func wakingDoesntSayTheHelperIsLost() {
         let mac = FakeMac(); let port = PostBox()
