@@ -1252,10 +1252,15 @@ where it can, and is fixed. Only faults and savings count, no new features.
 - **Round 1:** interface, charging logic, helper security, a first-time user, performance, schedule and saved data.
 - **Round 2:** changes since 0.3.0, fit with macOS, accessibility, simpler code, long random runs of the whole app, and
   the documents against the code.
+- **Round 3:** battery numbers and charts, run-time faults (hangs, leaks, threads), building and installing, the power
+  features over long days, and a last reader for everything changed since 0.3.0, who found three wrong sentences and
+  no charging fault.
+- **What mattered most:** calibration lifts macOS's limit only in its two charge steps (a lid closed in a discharge
+  step charged to 100% before); a pretend heat pause ends with the simulator; your limit survives a helper that is
+  away at quit, at sleep or on entering the simulator; History opens on a battery above 103% of its design capacity.
 - **The helper changed** (`0da7fcf`, and small fixes on 2026-12-26), so after installing this build Plateau asks for
-  one helper update.
-- After round 2: 1,236 tests in 171 suites pass, and 1,642 random runs of button presses, charger, sleep and helper
-  trouble find nothing.
+  one helper update. The protocol is still 7: until then the 0.3.0 helper goes on working.
+- After round 3: 1,279 tests in 176 suites and 66 script cases pass.
 - **To try live, each with the owner's approval:**
   - Top up right after starting a discharge, and a Top up unplugged while the Mac sleeps.
   - Pausing again within half a minute of Resume: macOS may not have taken the new limit yet, and the pause could end.
@@ -1264,3 +1269,6 @@ where it can, and is fixed. Only faults and savings count, no new features.
   - Quit with the first-launch window open; the helper switched off in Login Items and started again.
   - Processor use with the dashboard covered, closed and opened again.
   - One pass with VoiceOver, and one with Increase Contrast.
+  - The first real calibration, watched: macOS's limit changes four times.
+  - Open at login on and off on an account that never had it; Start helper with one that doesn't answer.
+  - Whether "Off on the charger" for Low Power undoes a High Power chosen by hand on plugging in.
