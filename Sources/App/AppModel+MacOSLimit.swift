@@ -346,6 +346,9 @@ extension AppModel {
 
     private var limitPrefsHeard: Bool { link.macOSLimitPrefsCount > limitWork.prefsNeededPast }
 
+    /// The helper has named the preferences before, but they may have changed since.
+    var limitPrefsOutdated: Bool { link.macOSLimitPrefs != nil && !limitPrefsHeard }
+
     /// `ended`: what the change stopped ("the pause"), nil when nothing was running any more.
     static func changedWhileLiftedMessage(_ now: Int?, back: Int, ended: String?) -> String {
         if now == back {

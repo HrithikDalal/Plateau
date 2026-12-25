@@ -169,4 +169,22 @@ struct RandomRunFindingsTests {
         m.run(120)
         #expect(m.prefs.values.limit == 95)
     }
+
+    /// Changed in System Settings while the simulator is on; a missed task sets the earlier limit on leaving it.
+    @Test func aScheduledLimitIsSetAlsoRightAfterTheSimulator() {
+        let m = PausingMac(limit: 80, percent: 70), model = m.model
+        m.run(70)
+        model.simulation = true
+        model.catchUpMissed = true
+        model.addTask(ScheduledTask(action: .setChargeLimit(80), start: m.mac.now.addingTimeInterval(60), rule: .daily))
+        m.run(600)
+        m.prefs.values = MCLValues(featureState: 1, limit: 90); m.prefs.notifyChanged(); m.prefs.reported = 90
+        m.run(60)
+        m.gate.holds = { _ in true }
+        model.simulation = false
+        m.gate.holds = nil; m.gate.release()
+        m.run(60)
+        #expect(model.taskLog.first?.outcome == "Done")
+        #expect(m.prefs.values.limit == 80)
+    }
 }

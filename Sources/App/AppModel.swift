@@ -1263,9 +1263,10 @@ final class AppModel {
         let value = LimitInput.snap(Double(v), range: LimitInput.macOSRange, step: LimitInput.step(macOSLimit: true))
         // Measured against the limit chosen last, not the one still in force: mid-charge macOS keeps the old one
         // for minutes, and choosing that one again is a real change. One macOS never took is sent again.
-        // Nor is one chosen again after it was switched off elsewhere already there, whatever macOS still reports.
+        // Nor is one chosen again after it was switched off elsewhere already there, whatever macOS still reports,
+        // nor one the helper named before the simulator.
         let switchesOn = limitPrefsOff && limitWork.outstanding == 0 && value < 100
-        guard value != limitChosen || limitWork.neverTaken == value || switchesOn else { completion?(.done); return }
+        guard value != limitChosen || limitWork.neverTaken == value || switchesOn || limitPrefsOutdated else { completion?(.done); return }
         if controller.macOSLimitLiftedFrom != nil {
             if !limitPrefsOff {
                 // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.
