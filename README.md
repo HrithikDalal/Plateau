@@ -70,8 +70,8 @@ These need Plateau's helper, which you install from the app with your password (
 - The helper changes only what has passed its check on your Mac, one feature at a time. Each check
   puts back what it changed, and you can stop it while it runs.
 - If Plateau quits, crashes or stops answering, or the Mac sleeps or restarts, the helper puts the
-  charger back on. Quitting also puts your limit back after a top up or a pause. After a crash or a
-  force quit, that happens when you next open Plateau.
+  charger back on. Quitting also puts your limit back after a top up, a pause or a calibration. After a
+  crash or a force quit, that happens when you next open Plateau.
 - The **Hardware & Safety** page shows what works on your Mac, what's waiting for setup and what
   isn't possible, and why.
 - A **simulator** lets you try the controls on pretend readings (the schedule waits while it's on).
@@ -88,7 +88,8 @@ macOS's own limit, so Plateau works with that limit rather than around it:
   you pick, Plateau tells you.
 - **Pause charging** holds macOS's limit at the charge the battery has now, or one point higher if it's
   charging. macOS takes a lower limit only when the percentage next changes, so a pause can take a few
-  minutes to start, and Plateau says it's waiting. macOS takes no limit under 50%, so neither does a pause.
+  minutes to start, and Plateau says it's waiting. Plateau sets no limit under 50%, so a pause can't be
+  lower either.
   A pause stays on while the Mac sleeps. If macOS doesn't hold it, Plateau ends the pause, puts your limit
   back and says so. Choosing another limit in System Settings also ends it, and that limit stays.
 - **Heat protection** pauses charging the same way, and puts your limit back before the Mac sleeps. Under
@@ -239,7 +240,7 @@ one Mac proves nothing about another, so every Mac runs its own checks.
 | Power by component | CPU, GPU and Neural Engine power on Overview | Any time | Nothing |
 | Energy Mode | Low Power Mode and High Power Mode | Any time | Nothing (Low Power Mode is switched on, or off where it's already on, and put back within seconds) |
 | Charger switch | Discharge, automatic discharge, calibration, and heat protection's fallback (switching the charger off) | Plugged in, battery at 30% or more | The charger is switched off for 1 to 2.5 minutes: macOS shows it as disconnected and the Mac runs from the battery. The whole check takes up to 5 minutes |
-| macOS's Charge Limit | Changing the limit from Plateau, Top up, Pause charging, and heat protection | Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back |
+| macOS's Charge Limit | Changing the limit from Plateau, Top up, Pause charging, and heat protection | Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back. The whole check usually takes 6 to 8 minutes, and at most about half an hour |
 
 Each check waits until its conditions have held for two minutes, and never runs during a discharge,
 Top up, pause or calibration. While one runs, the popover says so and shows **Stop**:
@@ -318,7 +319,7 @@ sudo zsh -f /Applications/Plateau.app/Contents/Resources/Helper/uninstall-helper
 | The popover's footer says **Helper problem** or **No helper** | Open **Hardware & Safety**, which offers to start or install it. Or check the service: `sudo launchctl print system/com.plateau.helper \| grep state` should say `running` |
 | The charge limit doesn't seem to hold | Check the limit macOS holds: `pmset -g battlimit`. While charging, macOS may show the old limit until the percentage next changes. Give it a few minutes (see [Changes take a moment](#changes-take-a-moment)) |
 | Charging is stuck under your limit after a crash or force quit | A pause was running. Open Plateau: it puts your limit back and ends the pause |
-| You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back. Energy Mode stays as it is |
+| You want the charger and limit put back now | Quit Plateau, then run `sudo /Library/PrivilegedHelperTools/com.plateau.helper --reset`. It switches the charger back on and puts macOS's limit back to what it was before Plateau changed it, so a limit you set in Plateau goes too. Energy Mode stays as it is |
 | You want to turn one feature off but keep the helper | Click **Switch off** next to its check under **Hardware & Safety → Setting up on this Mac** |
 | Plateau's icon isn't in the menu bar | The menu bar may be full. Open Plateau again from Applications: the dashboard appears |
 | You see several Plateau entries in Spotlight or Launchpad | Delete any copies of **Plateau.app** outside **Applications** |
@@ -448,7 +449,9 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/com.plateau.helper.plist
 
 Exit code 0 means it passed; SAFETY.md explains the other codes. A check run by hand doesn't switch
 anything on. To switch features on by hand, write the policy file yourself, listing only the features that
-passed. Each `verifiedOn` entry must name your Mac's stamp: the part after `this Mac:` on the second line that
+passed. The command below replaces the whole file, so include every feature that's already on
+(`/Library/PrivilegedHelperTools/com.plateau.helper --policy` shows them). Each `verifiedOn` entry must
+name your Mac's stamp: the part after `this Mac:` on the second line that
 `/Library/PrivilegedHelperTools/com.plateau.helper --version` prints (for example `Mac16,7 macOS 26C62`):
 
 ```sh

@@ -66,8 +66,8 @@ follows the other app. Hard requirements from the owner:
 
 ## Left open
 
-- Not yet run on this Mac: heat protection, pauses, calibration and keep awake, the no-limit form of
-  the macOS Charge Limit check, and protocol 7. SAFETY §6 lists what has run.
+- Not yet run on this Mac: heat protection, calibration, keep awake, and the no-limit form of the macOS
+  Charge Limit check. SAFETY §1a and §6 list what has run.
 - This Mac has no SMC key that pauses charging. Its limit is macOS's own Charge Limit, which Plateau sets
   through the helper within 50–100% once the macOS Charge Limit check passes (SAFETY §1, §1a). `CHIE`
   (the charger switch) is the only SMC key Plateau writes. The MagSafe light (`ACLC`) failed its check on

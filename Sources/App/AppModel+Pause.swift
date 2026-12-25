@@ -60,7 +60,7 @@ extension AppModel {
         case .at: return nil
         case .tooLow:
             let lowest = SystemChargeLimit.settableRange.lowerBound
-            return ("macOS takes no limit under \(lowest)%, so charging can't be paused yet", "Under \(lowest)%")
+            return ("Plateau sets no limit under \(lowest)%, so charging can't be paused yet", "Under \(lowest)%")
         case .limitStopsIt:
             return (batteryCharging && p < limit ? "Charging stops at the \(limit)% limit in a moment"
                     : "Charging is already stopped by the \(limit)% limit", p > limit ? "Above the limit" : "At the limit")

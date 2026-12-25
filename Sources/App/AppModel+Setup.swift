@@ -10,7 +10,7 @@ extension AppModel {
     /// While a check runs the helper is polled this often: for its progress, and as the sign the app
     /// is still there (the helper stops a check after 90 s without one).
     static let setupPollWhileChecking: TimeInterval = 5
-    /// No check runs longer than this (the limit check's longest is about 20 minutes); past it a
+    /// No check runs longer than this (the limit check's longest is about 28 minutes); past it a
     /// "running" status the app can no longer refresh isn't taken as a reason to stay quiet.
     static let longestCheck: TimeInterval = 30 * 60
 
