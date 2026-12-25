@@ -182,7 +182,7 @@ public enum FeatureMatrix {
                             detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
                             technical: highPower))
         list.append(FeatureStatus(id: .schedule, state: .works,
-                                  detail: "Runs while Plateau is open and the Mac is awake. A task that needs something switched off here is logged as skipped."))
+                                  detail: "Runs while Plateau is open and the Mac is awake. A task that needs something switched off here has no effect, and the task history says why."))
         list.append(FeatureStatus(id: .powerFlow, state: .approximate,
                                   detail: probe.systemPowerKey != nil ? "Battery power is voltage times current. The Mac's draw comes from a read-only sensor."
                                                                       : "Battery power is voltage times current. The Mac's draw is estimated.",

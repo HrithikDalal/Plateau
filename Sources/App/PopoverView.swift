@@ -369,18 +369,19 @@ struct PopoverView: View {
     }
 
     private func readout(_ s: BatterySnapshot) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
+        // The status sits beside the percentage only, so the lines under it have the whole width.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top) {
                 percentText(s.percent, size: 46, tint: model.gaugeColor)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true,
-                                          macOSLoweringTo: model.macOSLoweringTo)).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
-                    Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                }
+                Spacer()
+                model.statusChip
+                    .padding(.top, Space.s)
             }
-            Spacer()
-            model.statusChip
-                .padding(.top, Space.s)
+            Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true,
+                                      macOSLoweringTo: model.macOSLoweringTo)).font(TypeScale.caption).foregroundStyle(Theme.muted)
+            if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
+                Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.spokenReadout(s, compact: true))

@@ -96,7 +96,7 @@ extension AppModel {
             setLowPowerMode(on)
         }
         let needs = ScheduleActionKind(action).feature
-        if !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
+        if !isUsable(needs) { return "Ran, but not enforced on this Mac (\(unavailableReason(needs).short.lowercasedFirst))" }
         return "Done"
     }
 
@@ -134,17 +134,29 @@ extension AppModel {
         }
         let needs = ScheduleActionKind(action).feature
         if !isUsable(needs) {
-            let state = feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"
-            return "This Mac can't carry this out as things stand (\(state)): it would be logged as run but not enforced."
+            // The same few words as the form's menu.
+            return "This Mac can't carry this out as things stand (\(unavailableReason(needs).short.lowercasedFirst)): it would be logged as run but not enforced."
         }
         return nil
     }
 
-    func addTask(_ t: ScheduledTask) { tasks.append(t); save() }
+    func addTask(_ t: ScheduledTask) { tasks.append(countingFromNow(t)); save() }
     func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id }; save() }
     func setTask(_ id: UUID, enabled: Bool) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[i].enabled = enabled
+        if enabled { tasks[i] = countingFromNow(tasks[i]) }
         save()
+    }
+
+    /// A task counts from when it's added or switched on: times gone by before that weren't missed, so
+    /// they're neither logged as missed nor caught up on. One still on time (`Scheduler.grace`) runs.
+    private func countingFromNow(_ task: ScheduledTask) -> ScheduledTask {
+        let scheduler = Scheduler()
+        guard let past = scheduler.latestOccurrence(of: task, after: task.lastHandledOccurrence,
+                                                    upTo: currentDate().addingTimeInterval(-scheduler.grace)) else { return task }
+        var t = task
+        t.lastHandledOccurrence = past
+        return t
     }
 }

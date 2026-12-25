@@ -50,6 +50,13 @@ struct SchedulePage: View {
         }
     }
 
+    /// Why the chosen time can't be added: it would never come, or no day is chosen.
+    private var timeProblem: String? {
+        if ruleKind == 3 && weekdays.isEmpty { return "Choose at least one day." }
+        if ruleKind == 0 && start < Date().addingTimeInterval(-60) { return "That time has passed. Choose a later one." }
+        return nil
+    }
+
     var body: some View {
         @Bindable var model = model
         let scheduler = Scheduler()
@@ -138,8 +145,12 @@ struct SchedulePage: View {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
                             .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
+                    if let problem = timeProblem {
+                        NoticeBox(lines: [problem])
+                    }
                     Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
                         .plateauButton(.primary)
+                        .disabled(timeProblem != nil)
                 }
             }
 
@@ -192,16 +203,19 @@ struct SchedulePage: View {
             PageSection(title: "Task history") {
                 if model.taskLog.isEmpty { Text("Nothing has run yet.").font(TypeScale.body).foregroundStyle(Theme.muted) }
                 ForEach(model.taskLog.prefix(30)) { e in
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text(formatDateTime(e.ranAt)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(Theme.muted)
                             .frame(width: 160, alignment: .leading)
-                        Text(e.action.title).font(TypeScale.body)
-                        Spacer()
-                        if e.outcome == "Done" {
-                            Chip(text: "Done", color: Theme.meadow)
-                        } else {
-                            Chip(text: e.outcome, color: Theme.slate, dashed: true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.action.title).font(TypeScale.body)
+                            // Any other outcome is a sentence, too long for a chip: it wraps under the action.
+                            if e.outcome != "Done" {
+                                Text(e.outcome).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
+                        Spacer()
+                        if e.outcome == "Done" { Chip(text: "Done", color: Theme.meadow) }
                     }
                 }
             }
@@ -242,7 +256,7 @@ struct HistoryPage: View {
                     }
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) °C") } } }
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) °C") } } }
                 .accessibilityLabel("Battery temperature chart")
                 .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
                                     + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
@@ -271,7 +285,7 @@ struct HistoryPage: View {
                 }
                 .chartForegroundStyleScale(["Battery": ChartStyle.neutral, "Mac": Theme.slate,
                                             "Charging": Theme.meadow.opacity(0.45), "Powering the Mac": Theme.ochre.opacity(0.45)])
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) W") } } }
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) W") } } }
                 .accessibilityLabel("Battery power chart")
                 .accessibilityValue(Spoken.chart("Battery power, positive while charging", span: span,
                                                  values: samples.map { ($0.batteryPowerW * 10).rounded() / 10 }, unit: "watts"))
@@ -294,6 +308,11 @@ struct HistoryPage: View {
                  : "\(model.history.samples.count) samples stored in ~/Library/Application Support/Plateau.")
                 .font(TypeScale.footnote).foregroundStyle(Theme.muted)
         }
+    }
+
+    /// A mark between whole numbers keeps its decimals: as whole numbers a quiet day's read "30, 30, 31, 31".
+    private func axisNumber(_ v: AxisValue) -> String {
+        (v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2)))
     }
 
     private var span: String { range <= 3_600 ? "last hour" : range <= 86_400 ? "last 24 hours" : "last week" }

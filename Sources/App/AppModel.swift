@@ -1416,4 +1416,7 @@ extension String {
     var lowercasedFirst: String {
         ["Plateau", "macOS"].contains { hasPrefix($0) } ? self : prefix(1).lowercased() + dropFirst()
     }
+
+    /// A helper's error put inside a longer sentence, which ends with its own full stop.
+    var withoutFullStop: String { hasSuffix(".") ? String(dropLast()) : self }
 }

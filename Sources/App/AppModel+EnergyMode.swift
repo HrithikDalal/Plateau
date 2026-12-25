@@ -279,7 +279,7 @@ extension AppModel {
                 self.energyModeChanged(change.source, toHigh: change.mode == .high)
                 if change.source == .charger && change.mode == .high { self.energyModeSetHigh = self.energyModeSetHigh || !alreadyHigh }
             case .success(let resp):
-                self.energyModeFailed(change, why: resp.error ?? "the helper refused")
+                self.energyModeFailed(change, why: resp.error?.withoutFullStop ?? "the helper refused")
             case .failure:
                 self.energyModeFailed(change, why: "the helper didn't answer")
             }
@@ -350,7 +350,7 @@ extension AppModel {
         helperSend(HelperRequest(command: .setEnergyMode, energyMode: mode, energyModeSource: source)) { [weak self] r in
             var why: String?
             switch r {
-            case .success(let resp) where !resp.ok: why = resp.error ?? "the helper refused"
+            case .success(let resp) where !resp.ok: why = resp.error?.withoutFullStop ?? "the helper refused"
             case .failure: why = "the helper didn't answer"
             default: break
             }
