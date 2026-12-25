@@ -73,7 +73,7 @@ struct PauseTroubleTests {
         #expect(m.model.simulation && m.prefs.values.limit == 80)
     }
 
-    /// Charge to Full Now had switched the limit off when the simulator was opened; it comes on again later.
+    /// Charge to Full Now had switched the limit off when the simulator was opened; should it come on again by itself, yours is put back.
     @Test(arguments: [false, true]) func aLimitSwitchedOnAgainIsPutBackFromTheSimulatorToo(quits: Bool) {
         let m = paused()
         m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.run(60)
@@ -281,12 +281,20 @@ struct PauseTroubleTests {
         m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.mac.charging = true; m.mac.amperageMA = 3000
         m.run(60)
         #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 61, "nothing is sent")
-        #expect(m.model.lastActionMessage == "Charging isn't paused any more: macOS's Charge Limit was switched off (by Charge to Full Now, or 100% in System Settings), so the battery charges to 100%. To get your 90% limit back, set it again.")
+        #expect(m.model.lastActionMessage == "Charging isn't paused any more: macOS's Charge Limit was switched off, so it charges to 100%. Set your 90% limit again to get it back.",
+                "short enough for the popover, which shows four lines")
         for percent in [70, 100] {
             m.mac.level.percent = percent; m.mac.charging = percent < 100; m.run(60)
             #expect(m.model.limitInForce == 100 && m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS")
             #expect(m.model.reasonLine == "macOS's Charge Limit is off, so the battery charges to 100%")
         }
+        // macOS's own report goes quiet on battery, and a relaunch starts without one: still off.
+        m.mac.cablePluggedIn = false; m.mac.level.percent = 97; m.run(60)
+        #expect(m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS" && m.model.limitInForce == 100)
+        m.relaunch(); m.run(10)
+        #expect(m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS" && m.model.limitInForce == 100)
+        m.mac.cablePluggedIn = true; m.run(60)
+        #expect(m.model.limitSwitchedOff && m.model.controller.macOSLimitLiftedFrom == 90)
         m.model.setLimit(90); m.run(60)
         #expect(m.prefs.values == MCLValues(featureState: 1, limit: 90))
         #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit" && m.model.limitInForce == 90)

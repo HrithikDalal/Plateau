@@ -21,7 +21,7 @@ extension AppModel {
     /// After a refused heat pause, the next one waits as long as between two heat pauses.
     static let heatRetryDelay: TimeInterval = 300
 
-    /// The preferences say macOS's limit is off (or macOS is charging to 100% with it set aside).
+    /// The preferences say macOS's limit is off: Charge to Full Now, or 100% in System Settings.
     var limitPrefsOff: Bool { link.macOSLimitPrefs.map { $0.limitOn == nil } ?? false }
 
     /// Plateau can set macOS's limit, and it's off: macOS charges to 100% until one is set again. Not while a
@@ -115,8 +115,8 @@ extension AppModel {
         case .limitOff:
             guard hold != nil else { return }
             // macOS doesn't switch it on again after Charge to Full Now (SAFETY §1a), so don't promise that.
-            endHolds(saying: "macOS's Charge Limit was switched off (by Charge to Full Now, or 100% in System Settings), so the battery charges to 100%"
-                     + (controller.macOSLimitLiftedFrom.map { ". To get your \($0)% limit back, set it again" } ?? ""))
+            endHolds(saying: "macOS's Charge Limit was switched off, so it charges to 100%"
+                     + (controller.macOSLimitLiftedFrom.map { ". Set your \($0)% limit again to get it back" } ?? ""))
         }
     }
 

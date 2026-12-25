@@ -183,7 +183,7 @@ struct MacOSLimitControllerTests {
         #expect(prefs.values.limit == 80 && !restarted.hasOutstandingChanges)
     }
 
-    /// Charge to Full Now sets the limit aside for one charge: "off" isn't what to go back to.
+    /// Charge to Full Now switches the limit off and keeps its number: "off" isn't what to go back to.
     @Test func aLimitSetWhileMacOSChargesToFullKeepsTheOriginal() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)

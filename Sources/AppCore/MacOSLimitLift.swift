@@ -15,8 +15,9 @@ public enum MacOSLimitMove: Equatable, Sendable {
     case finished
     /// The limit is one Plateau never set: somebody chose it meanwhile. It stays, and the record is cleared.
     case changedElsewhere(now: Int?, yours: Int)
-    /// macOS's limit is off, or macOS set it aside to charge to 100%. Nothing is sent: Plateau can't
-    /// switch it off again afterwards. A record stays, and is acted on once the limit is on again.
+    /// macOS's limit is off: Charge to Full Now, or 100% in System Settings. Nothing is sent: Plateau can't
+    /// switch it off again afterwards. macOS leaves it off (SAFETY §1a), so the person sets a limit again; a
+    /// record stays in case the limit does come on with the temporary value.
     case limitOff
 }
 
