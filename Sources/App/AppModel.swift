@@ -203,9 +203,12 @@ final class AppModel {
     /// macOS charging past its own limit on purpose (a periodic full charge).
     private(set) var macOSFullCharge = MacOSFullChargeWatch()
 
-    /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
+    /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to. A limit set over
+    /// none counts before macOS reports it: that can take until the next percent, and on battery the next plug-in.
     func macOSPausesCharging(at percent: Int) -> Bool {
-        limitHold != nil ? macOSHoldsPause : limitHeldByMacOS && percent >= limitInForce
+        if limitHold != nil { return macOSHoldsPause }
+        let limitIsSet = limitHeldByMacOS || (canSetMacOSLimit && link.macOSLimitPrefs?.limitOn != nil)
+        return limitIsSet && percent >= limitInForce
     }
     /// The conversation with the helper: what was sent, what it confirmed, its policy.
     var link = HelperLink()
@@ -1024,7 +1027,8 @@ final class AppModel {
         if macOSFullCharge.active, let limit = macOSLimit {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: batteryCharging))
         }
-        if macOSLimitFromEarlierReport, macOSLimitAwaitingNextPercent == nil, !limitSwitchedOff {
+        // Back on the charger, macOS's next report is at most a minute away.
+        if macOSLimitFromEarlierReport, snapshot?.isPluggedIn != true, macOSLimitAwaitingNextPercent == nil, !limitSwitchedOff {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
         }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
@@ -1231,7 +1235,7 @@ final class AppModel {
                 // Changed for Top up, calibration or a pause: the new limit is the one to put back afterwards.
                 controller.macOSLimitLiftedFrom = value
                 settings.chargeLimit = value
-                limitWork.chosenMeanwhile = (value, link.macOSLimitPrefsCount)
+                limitWork.chosenMeanwhile = (value, link.macOSLimitPrefsCount, currentDate())
                 askHelperSoon()
                 completion?(.done)
                 return

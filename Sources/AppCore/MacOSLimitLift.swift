@@ -35,7 +35,8 @@ extension ChargeController {
         guard let yours = macOSLimitLiftedFrom else {
             guard let wanted else { return .none }
             guard let now = prefs.limitOn else { return .limitOff }
-            guard wanted == 100 ? now < 100 : wanted < now else { return .none }
+            // A pause during a Top up can sit above the limit that is there.
+            guard wanted < now || (wanted > now && (wanted == 100 || topUpActive)) else { return .none }
             return record(yours: now, send: wanted, over: now)
         }
         let known = [macOSLimitLiftedTo ?? 100, macOSLimitLiftedBefore]

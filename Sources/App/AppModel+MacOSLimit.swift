@@ -18,6 +18,8 @@ extension AppModel {
     /// After the helper refused a change, wait this long before asking again; after no answer, less.
     static let liftRetryDelay: TimeInterval = 30
     static let noAnswerRetryDelay: TimeInterval = 10
+    /// How long a limit chosen in Plateau goes before another that the helper reports next.
+    static let choiceStands: TimeInterval = 600
     /// After a refused heat pause, the next one waits as long as between two heat pauses.
     static let heatRetryDelay: TimeInterval = 300
 
@@ -53,9 +55,9 @@ extension AppModel {
             ?? link.macOSLimitPrefs?.limitOn ?? limitInForce
     }
 
-    /// macOS still holds another limit than the one the person set from Plateau, and says so.
+    /// macOS still holds another limit (or none) than the one the person set from Plateau, and says so.
     var limitSetByHandWaits: Bool {
-        guard limitHeldByMacOS, snapshot?.isPluggedIn == true, let chosen = link.macOSLimitPrefs?.limitOn, macOSLimit != chosen else { return false }
+        guard limitHeldByMacOS || macOSLimitOff, snapshot?.isPluggedIn == true, let chosen = link.macOSLimitPrefs?.limitOn, macOSLimit != chosen else { return false }
         return limitWork.neverTaken == chosen
             || (limitWork.setByHand == chosen && macOSLimitAwaitingNextPercent?.value == chosen)
     }
@@ -81,6 +83,7 @@ extension AppModel {
         guard !simulation else { putBackWhileSimulating(); return }
         guard limitPrefsAreCurrent, let prefs = link.macOSLimitPrefs,
               !setupCheckInProgress(now: currentDate()) else { return }
+        forgetUnseenLimit(unless: prefs.limitOn)        // chosen again in System Settings since
         // Where Plateau can't change the limit it still looks: the helper may have put it back itself (the
         // limit's check was switched off), or somebody chose another.
         let mayChange = canSetMacOSLimit
@@ -125,6 +128,11 @@ extension AppModel {
     /// have told of it: theirs from Plateau is the later choice.
     private func replacesEarlierChoice(_ now: Int?) -> Bool {
         guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsSince <= chosen.afterReply + 1, let now else { return false }
+        // The helper is asked at once. After a long outage the limit there is more likely the later choice.
+        guard (0..<Self.choiceStands).contains(currentDate().timeIntervalSince(chosen.at)) else {
+            limitWork.chosenMeanwhile = nil
+            return false
+        }
         // Kept until a reply made after the choice: System Settings may have moved again before it.
         if link.macOSLimitPrefsCount > chosen.afterReply { limitWork.chosenMeanwhile = nil }
         controller.replaceLimit(now, with: chosen.value)
@@ -359,7 +367,7 @@ extension AppModel {
         /// macOS doesn't seem to hold the pause's limit: judged by the reply after this many.
         var holdDoubtedAfterReply: Int?
         /// A limit the person chose while Plateau had it changed, and the replies heard until then.
-        var chosenMeanwhile: (value: Int, afterReply: Int)?
+        var chosenMeanwhile: (value: Int, afterReply: Int, at: Date)?
         /// macOS didn't hold the limit for heat protection: the charger switch does it until the next unplug.
         var heatHoldFailed = false
         /// The helper refused a heat pause: the limit is tried again after a while.
