@@ -109,9 +109,9 @@ private let storyStamp = "Mac16,7 macOS 27C62"
 private let storyDate = Date(timeIntervalSince1970: 1_797_940_800)
 
 private func checkState(_ f: SetupFeature, _ result: CheckResultKind? = nil, stamp: String = storyStamp,
-                        switchedOff: Bool = false, consented: Bool = true) -> SetupFeatureState {
+                        switchedOff: Bool = false, consented: Bool = true, detail: String? = nil) -> SetupFeatureState {
     SetupFeatureState(feature: f, consented: consented, record: result.map {
-        CheckRecord(feature: f, result: $0, detail: $0 == .failed ? "the charger didn't switch off" : nil, stamp: stamp,
+        CheckRecord(feature: f, result: $0, detail: detail ?? ($0 == .failed ? "the charger didn't switch off" : nil), stamp: stamp,
                     checkVersion: f.checkVersion, helperSource: "test", finishedAt: storyDate, switchedOffByYou: switchedOff)
     })
 }
@@ -139,6 +139,13 @@ struct FeatureWaitTests {
         #expect(wait(.highPowerRules, .writeDisabled,
                      setup: SetupStatus(features: [checkState(.powerMode, .passed, stamp: "Mac16,7 macOS 26A1")])) == .check(.powerMode),
                 "a pass from before a macOS update runs again by itself")
+        #expect(wait(.discharge, .writeDisabled,
+                     setup: SetupStatus(features: [checkState(.adapterControl, .passed)])) == .checkAgain(.adapterControl),
+                "passed but off: it doesn't run by itself")
+        #expect(wait(.discharge, .writeDisabled,
+                     setup: SetupStatus(features: [checkState(.adapterControl, .stopped, detail: CheckRecord.stoppedByYou)])) == .checkAgain(.adapterControl))
+        #expect(wait(.discharge, .writeDisabled,
+                     setup: SetupStatus(features: [checkState(.adapterControl, .stopped)])) == .check(.adapterControl), "runs again later")
         #expect(wait(.discharge, .works) == nil && wait(.batteryMonitoring, .works) == nil)
     }
 
@@ -163,7 +170,7 @@ struct FeatureWaitTests {
         #expect(FeatureWait.chargeLimitOff.short(.chargeLimit) == "Turn on Charge Limit")
         #expect(FeatureWait.chargeLimitOff.short(.topUp) == "No limit to lift")
         for w in [FeatureWait.helper, .updateHelper, .chargeLimitOff, .check(.adapterControl), .checking(.powerMode),
-                  .failed(.macOSChargeLimit), .switchedOff(.powerMetrics)] {
+                  .failed(.macOSChargeLimit), .switchedOff(.powerMetrics), .checkAgain(.adapterControl)] {
             let full = w.full(.topUp)
             #expect(!full.hasSuffix("."), "a sentence callers end themselves: \(full)")
         }
@@ -259,6 +266,9 @@ final class SetupStoryAppTests {
         #expect(words == "Plateau doesn't change charging yet. Its helper runs the charger switch and macOS Charge Limit checks by itself.")
         let failed = start(policy: .disabled, setup: SetupStatus(features: [checkState(.adapterControl, .failed), checkState(.macOSChargeLimit)]))
         #expect(failed.chargingWaitWords == "Plateau doesn't change charging yet. Its helper runs the macOS Charge Limit check by itself. The charger switch check didn't pass; you can run it again.")
+        let stopped = start(policy: .disabled, setup: SetupStatus(features: [
+            checkState(.adapterControl, .stopped, detail: CheckRecord.stoppedByYou), checkState(.macOSChargeLimit)]))
+        #expect(stopped.chargingWaitWords == "Plateau doesn't change charging yet. Its helper runs the macOS Charge Limit check by itself. Start the charger switch check again on Hardware & Safety to switch it on.")
         let limitOff = start(policy: .disabled, limit: SystemChargeLimit(.none))
         #expect(limitOff.chargingWaitWords.hasSuffix("macOS's Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower, so its check can run."))
         #expect(!limitOff.chargingWaitWords.contains("macOS Charge Limit check"))

@@ -228,13 +228,13 @@ public struct ChargeController: Codable, Equatable, Sendable {
         if s.isPluggedIn {
             if let target = manualDischargeTarget {
                 if s.percent > target {
-                    return dischargeOutput(target: target, settings: settings, manual: true)
+                    return dischargeOutput(target: target, manual: true)
                 }
                 manualDischargeTarget = nil
             }
             if settings.automaticDischarge && !topUpActive && !macOSChargingToFull && !heatHoldsCharger
                 && s.percent > max(limit, Self.minimumDischargeTarget) {
-                return dischargeOutput(target: limit, settings: settings, manual: false)
+                return dischargeOutput(target: limit, manual: false)
             }
         }
 
@@ -347,7 +347,7 @@ public struct ChargeController: Codable, Equatable, Sendable {
         return canSwitchCharger ? .charger : .none
     }
 
-    private func dischargeOutput(target: Int, settings: ChargeSettings, manual: Bool) -> ControlOutput {
+    private func dischargeOutput(target: Int, manual: Bool) -> ControlOutput {
         ControlOutput(allowCharging: false, adapterEnabled: false,
                       mode: .discharging,
                       reason: manual ? "Discharging to \(target)%" : "Automatic discharge to the \(target)% limit")

@@ -75,7 +75,7 @@ extension AppModel {
         items.append(controller.topUpActive ? QuickItem(title: "Stop top up", action: .stopTopUp)
                      : QuickItem(title: "Top up to 100%", action: .topUp, disabledReason: topUpBlocker?.full))
         items.append(controller.calibration != nil ? QuickItem(title: "Stop calibration", action: .stopCalibration)
-                     : QuickItem(title: "Calibrate", action: .calibrate, disabledReason: calibrationBlocker))
+                     : QuickItem(title: "Calibrate", action: .calibrate, disabledReason: calibrationBlocker?.full))
         items.append(controller.pausedAt != nil ? QuickItem(title: "Resume charging", action: .resume)
                      : QuickItem(title: "Pause charging", action: .pause, disabledReason: pauseBlocker?.full))
         return items
@@ -125,7 +125,7 @@ extension AppModel {
     }
 
     func startCalibration() {
-        if let why = calibrationBlocker { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
+        if let why = calibrationBlocker?.full { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
         controller.startCalibration(now: currentDate(), lowTarget: settings.calibrationLowPercent); tick(advanceSimulation: false)
     }
     func stopCalibration() { controller.stopCalibration(); tick(advanceSimulation: false) }
@@ -137,7 +137,7 @@ extension AppModel {
     /// Calibration from a button or the right-click menu: hours long and a full cycle of wear, so it's
     /// confirmed first. (A link asks its own question; a scheduled run was set up on purpose.)
     func startCalibrationAfterConfirming() {
-        if let why = calibrationBlocker { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
+        if let why = calibrationBlocker?.full { say("Calibration didn't start: \(why.lowercasedFirst)."); return }
         let yes: Bool
         if let confirmCalibration { yes = confirmCalibration() }
         else if hooks != nil { yes = false }                 // tests that don't answer get "no"

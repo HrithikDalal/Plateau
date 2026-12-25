@@ -141,15 +141,10 @@ struct CalibrationPage: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
 
-    /// The Helper section's state as Hardware & Safety shows it (the renderer's preview has none: not installed).
-    private var helperShown: HelperSetupState {
-        asNormal && model.helperSetup == .unused ? .notInstalled : model.helperSetup
-    }
-
     var body: some View {
         let run = model.controller.calibration
         // Why it can't start, said once, with the way on: no badge beside the button then.
-        let notice = model.calibrationNotice(helper: helperShown)
+        let notice = model.calibrationNotice(helper: model.helperSetupShown(asNormal: asNormal))
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Progress", accessory: {
                 HStack(spacing: Space.s) {
@@ -160,7 +155,7 @@ struct CalibrationPage: View {
                         Button("Calibrate…") { model.startCalibrationAfterConfirming() }
                             .plateauButton(.primary, tint: Theme.dusk)
                             .disabled(model.calibrationBlocker != nil)
-                            .help(model.calibrationBlocker ?? "")
+                            .help(model.calibrationBlocker?.full ?? "")
                     }
                 }
             }) {
@@ -194,7 +189,7 @@ struct CalibrationPage: View {
                     NoticeBox(lines: [notice.text], action: notice.action.map { action in
                         (title: notice.actionTitle ?? "", run: {
                             switch action {
-                            case .showHelper: showHelperSection(openWindow)
+                            case .showHelper: openDashboard(openWindow, page: .hardware, helper: true)
                             case .batterySettings: model.openBatterySettings()
                             }
                         })

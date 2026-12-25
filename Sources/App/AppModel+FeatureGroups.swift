@@ -123,6 +123,9 @@ enum FeatureWait: Equatable {
     case failed(SetupFeature)
     /// The person switched it off on Hardware & Safety.
     case switchedOff(SetupFeature)
+    /// It's off and its check doesn't run again by itself: the person stopped it, or it passed but the
+    /// helper's policy has it off.
+    case checkAgain(SetupFeature)
 
     /// nil for a feature that works, or that no check can switch on.
     static func of(_ f: FeatureStatus, setup: SetupStatus?, policy: WritePolicy, macOSLimitOff: Bool,
@@ -139,6 +142,7 @@ enum FeatureWait: Equatable {
         guard let r = s.record else { return .check(check) }
         if r.switchedOffByYou { return .switchedOff(check) }
         if r.result == .failed { return .failed(check) }
+        if r.result != .restoring, !SetupScheduler.needsCheck(r, stamp: stamp) { return .checkAgain(check) }
         return .check(check)
     }
 
@@ -152,6 +156,7 @@ enum FeatureWait: Equatable {
         case .checking: return "Checking"
         case .failed: return "Didn't pass"
         case .switchedOff: return "Switched off"
+        case .checkAgain: return "Check it again"
         }
     }
 
@@ -167,6 +172,7 @@ enum FeatureWait: Equatable {
         case .checking(let f): return "Plateau is checking the \(f.checkName) on this Mac now"
         case .failed(let f): return "The \(f.checkName) check didn't pass on this Mac"
         case .switchedOff(let f): return "You switched off the \(f.checkName) on Hardware & Safety"
+        case .checkAgain(let f): return "Off until the \(f.checkName) check runs again: start it on Hardware & Safety"
         }
     }
 
@@ -175,7 +181,7 @@ enum FeatureWait: Equatable {
         switch self {
         case .helper, .updateHelper: return nil
         case .chargeLimitOff: return .macOSChargeLimit
-        case .check(let f), .checking(let f), .failed(let f), .switchedOff(let f): return f
+        case .check(let f), .checking(let f), .failed(let f), .switchedOff(let f), .checkAgain(let f): return f
         }
     }
 }
@@ -230,13 +236,14 @@ extension AppModel {
     /// switch is on: which of the two checks wait, which didn't pass, and the person's step if macOS's
     /// Charge Limit is off. Energy Mode may well be on: this speaks of charging only.
     var chargingWaitWords: String {
-        var waiting: [String] = [], failed: [String] = [], off: [String] = []
+        var waiting: [String] = [], failed: [String] = [], off: [String] = [], again: [String] = []
         var limitOff = false
         for (id, check) in [(FeatureID.discharge, SetupFeature.adapterControl), (.topUp, .macOSChargeLimit)] {
             switch featureWait(id) {
             case .chargeLimitOff: limitOff = true
             case .failed: failed.append(check.checkName)
             case .switchedOff: off.append(check.checkName)
+            case .checkAgain: again.append(check.checkName)
             case .helper, .updateHelper, .check, .checking: waiting.append(check.checkName)
             case nil: break
             }
@@ -248,6 +255,9 @@ extension AppModel {
         }
         if !failed.isEmpty {
             words.append("The \(names(failed)) \(failed.count == 1 ? "check" : "checks") didn't pass; you can run \(failed.count == 1 ? "it" : "them") again.")
+        }
+        if !again.isEmpty {
+            words.append("Start the \(names(again)) \(again.count == 1 ? "check" : "checks") again on Hardware & Safety to switch \(again.count == 1 ? "it" : "them") on.")
         }
         if !off.isEmpty { words.append("You switched off the \(names(off)) on Hardware & Safety.") }
         if limitOff {
@@ -295,7 +305,7 @@ extension AppModel {
     /// What changing macOS's limit from Plateau waits for, for the Charge limit row while macOS holds it.
     var limitChangeHint: String {
         switch featureWait(.topUp) {
-        case .failed?: return "Plateau's check of it didn't pass on this Mac, so change it in System Settings → Battery → Charging."
+        case .failed?: return Self.checkDidntPass
         case .helper?: return "Plateau can change it from here once its helper is installed and has checked it."
         default: return "Plateau can change it from here once its check has passed; until then, change it in System Settings → Battery → Charging."
         }

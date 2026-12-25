@@ -33,7 +33,7 @@ struct QuickActionsTests {
         let model = mac.launch()
         #expect(model.feature(.discharge)?.state == .needsHelper)
         #expect(model.dischargeBlocker?.short == "Needs helper")
-        #expect(model.calibrationBlockers == ["Needs Plateau's helper, which isn't installed or isn't answering"])
+        #expect(model.calibrationBlocker?.full == "Needs Plateau's helper, which isn't installed or isn't answering")
     }
 
     /// A plateau:// link, once confirmed, still can't start what the button wouldn't.

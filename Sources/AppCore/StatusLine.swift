@@ -19,18 +19,6 @@ public enum StatusLine {
         }
     }
 
-    /// - Parameters:
-    ///   - requested: Plateau's own reason for what it asked for (`ControlOutput.reason`).
-    ///   - mode: what Plateau asked for.
-    ///   - enforced: whether that is being carried out on this Mac (by Plateau or by macOS's own limit).
-    ///   - limit: the limit in force.
-    /// Plateau's reason is shown only when it's carried out and true right now. Otherwise the line says
-    /// what the battery is really doing next to the limit, and leaves the "why not" to the notice.
-    public static func reason(requested: String, mode: ControlMode, enforced: Bool, limit: Int, physical p: Physical) -> String {
-        if enforced && matches(mode, limit: limit, physical: p) { return requested }
-        return describe(p, limit: limit)
-    }
-
     /// Whether Plateau's mode is what the battery is visibly doing. It can be enforced and still not match:
     /// macOS's limit holds 80% while the battery sits at 85% ("holding at the limit" would be false), or
     /// Plateau allows charging below the limit but macOS hasn't resumed yet ("charging" would be false).

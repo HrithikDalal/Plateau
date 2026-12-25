@@ -1164,7 +1164,7 @@ struct MacOSLimitAppWiringTests {
         mac.charging = true
         model.tick()
         model.setLimit(80)
-        mac.run(AppModel.awaitingCap - 100, model: model)
+        mac.run(MacOSLimitTracker.awaitingCap - 100, model: model)
         #expect(model.macOSLimitAwaitingNextPercent != nil, "a weak charger can take most of an hour for a percent")
         mac.run(200, model: model)
         #expect(model.macOSLimitAwaitingNextPercent == nil)
@@ -1368,7 +1368,7 @@ struct MacOSLimitLiftTests {
     @Test func calibrationRunsWithTheLimitLiftedAndPutsItBackWhenStopped() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
-        #expect(model.calibrationBlockers.isEmpty, "allowed once Plateau can lift macOS's limit")
+        #expect(model.calibrationBlocker == nil, "allowed once Plateau can lift macOS's limit")
         model.startCalibration()
         #expect(model.controller.calibration != nil)
         #expect(prefs.values.limit == 100)

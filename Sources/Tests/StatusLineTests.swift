@@ -25,23 +25,19 @@ struct StatusLineTests {
 
     @Test func enforcedReasonIsKeptWhenItIsTrue() {
         let p = P(percent: 80, pluggedIn: true, charging: false, drawingOnBattery: false)
-        #expect(StatusLine.reason(requested: "At the 80% limit, running from the charger", mode: .holding,
-                                  enforced: true, limit: 80, physical: p) == "At the 80% limit, running from the charger")
+        #expect(StatusLine.matches(.holding, limit: 80, physical: p))
     }
 
     /// 85% with an 80% limit held by macOS must not say "At the 80% limit".
     @Test func aboveTheLimitIsNeverCalledAtTheLimit() {
         let p = P(percent: 85, pluggedIn: true, charging: false, drawingOnBattery: false)
-        for enforced in [true, false] {
-            let line = StatusLine.reason(requested: "At the 80% limit, running from the charger", mode: .holding,
-                                         enforced: enforced, limit: 80, physical: p)
-            #expect(line == "Above the 80% limit, not charging", "enforced: \(enforced)")
-        }
+        #expect(!StatusLine.matches(.holding, limit: 80, physical: p))
+        #expect(StatusLine.describe(p, limit: 80) == "Above the 80% limit, not charging")
     }
 
     @Test func notEnforcedDescribesWhatTheBatteryIsDoing() {
         func line(_ p: P, limit: Int = 80) -> String {
-            StatusLine.reason(requested: "At the \(limit)% limit, running from the charger", mode: .holding, enforced: false, limit: limit, physical: p)
+            StatusLine.describe(p, limit: limit)
         }
         #expect(line(P(percent: 85, pluggedIn: true, charging: true, drawingOnBattery: false)) == "Charging past the 80% limit")
         #expect(line(P(percent: 60, pluggedIn: true, charging: true, drawingOnBattery: false)) == "Charging toward the 80% limit")
@@ -56,13 +52,11 @@ struct StatusLineTests {
     /// resumed charging. Plateau allows charging, so it counts as enforced, but "Charging to 80%" is false.
     @Test func enforcedChargingThatIsntHappeningIsDescribed() {
         let p = P(percent: 78, pluggedIn: true, charging: false, drawingOnBattery: false)
-        #expect(StatusLine.reason(requested: "Charging to 80%", mode: .charging, enforced: true, limit: 80, physical: p)
-                == "Below the 80% limit, not charging")
+        #expect(StatusLine.describe(p, limit: 80) == "Below the 80% limit, not charging")
         #expect(!StatusLine.matches(.charging, limit: 80, physical: p))
         #expect(StatusLine.physicalMode(p) == .pausedByUser)
         let charging = P(percent: 78, pluggedIn: true, charging: true, drawingOnBattery: false)
-        #expect(StatusLine.reason(requested: "Charging to 80%", mode: .charging, enforced: true, limit: 80, physical: charging)
-                == "Charging to 80%")
+        #expect(StatusLine.matches(.charging, limit: 80, physical: charging))
     }
 
     @Test func modeMatchesOnlyWhatTheBatteryIsDoing() {
@@ -82,8 +76,7 @@ struct StatusLineTests {
     @Test func notEnforcedNeverRepeatsTheLimitation() {
         for pct in [10, 79, 80, 81, 100] {
             for (plugged, charging, drawing) in [(true, true, false), (true, false, false), (false, false, false), (true, false, true)] {
-                let l = StatusLine.reason(requested: "x", mode: .holding, enforced: false, limit: 80,
-                                          physical: P(percent: pct, pluggedIn: plugged, charging: charging, drawingOnBattery: drawing))
+                let l = StatusLine.describe(P(percent: pct, pluggedIn: plugged, charging: charging, drawingOnBattery: drawing), limit: 80)
                 #expect(!l.contains("enforce") && !l.contains("can't"))
             }
         }

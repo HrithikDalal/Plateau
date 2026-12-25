@@ -456,7 +456,6 @@ final class Harness {
 
 final class HeatHarness {
     var h = HeatProtection()
-    var pausedUntil: Date? { h.pausedUntil }
     func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date) -> Bool {
         h.shouldPause(temperature: temperature, threshold: threshold, enabled: enabled, now: now)
     }

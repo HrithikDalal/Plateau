@@ -81,6 +81,4 @@ public struct HeatProtection: Codable, Equatable, Sendable {
         case .idle: break
         }
     }
-
-    public var pausedUntil: Date? { if case .paused(let u) = phase { return u }; return nil }
 }

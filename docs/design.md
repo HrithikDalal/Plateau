@@ -38,7 +38,7 @@ follows the other app. Hard requirements from the owner:
 
 ## Architecture
 
-- **Core** is pure and testable: the controller is a function of (reading, settings, time) → request.
+- **AppCore** is pure and testable: the controller is a function of (reading, settings, time) → request.
   The simulator models charge tapering, temperature and load, so scenarios like an overnight hold,
   heat under fast charging, a discharge on the charger and a full calibration run in milliseconds.
   Since 2026-12-23 it pretends to be this Mac: the charger switch and macOS's limit, no pause key.

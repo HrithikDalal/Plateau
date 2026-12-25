@@ -80,21 +80,17 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 struct PageShell: View {
     @Environment(AppModel.self) private var model
     let page: DashboardPage
-    /// Off in the window, which pins the banner above the scrolling page instead (scrolled out of view,
-    /// pretend readings looked real).
-    var showsModeBanner = true
-    /// Off in the window too: the answer to a button press is pinned under the banner, so it shows
-    /// however far down the button was.
-    var showsActionMessage = true
+    /// The window pins the banner, the unreadable warning and the answer to a button press above the
+    /// scrolling page: scrolled out of view, pretend readings looked real, and an answer went unseen.
+    var pinsMessages = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
-            if showsModeBanner { ModeBannerView(linksToHardware: page != .hardware) }
-            // In the window the unreadable warning is pinned above the page instead.
-            WarningBox(lines: showsActionMessage ? model.warnings : model.warnings.filter { $0 != AppModel.batteryUnreadableNotice })
+            if !pinsMessages { ModeBannerView(linksToHardware: page != .hardware) }
+            WarningBox(lines: pinsMessages ? model.warnings.filter { $0 != AppModel.batteryUnreadableNotice } : model.warnings)
             NoticeBox(lines: model.notices)
-            if showsActionMessage { ActionMessageBar() }
+            if !pinsMessages { ActionMessageBar() }
             switch page {
             case .overview: WhileOpen { OverviewPage() }
             case .history: HistoryPage()
@@ -180,7 +176,7 @@ struct DashboardView: View {
                             .frame(maxWidth: .infinity)   // centred, as the scroll view centres the page
                             Hairline()
                         }
-                        ScrollView { PageShell(page: page, showsModeBanner: false, showsActionMessage: false) }
+                        ScrollView { PageShell(page: page, pinsMessages: true) }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }

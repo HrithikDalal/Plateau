@@ -555,7 +555,7 @@ struct FeatureBadge: View {
     @Environment(\.plateauSimulated) private var simulated
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        if simulated, let s = status, s.state == .works || s.state == .approximate {
+        if simulated, let s = status, s.state.canAct {
             Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
@@ -563,7 +563,7 @@ struct FeatureBadge: View {
             // that needs the helper leads to the Helper section, where it's installed or started.
             let toHelper = s.state == .needsHelper
             Button {
-                if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
+                openDashboard(openWindow, page: .hardware, feature: toHelper ? nil : s.name, helper: toHelper)
             } label: {
                 // The pill is about 18 pt tall; the click area reaches 4 pt above and below it without
                 // moving anything around it (small hit targets).
@@ -577,14 +577,6 @@ struct FeatureBadge: View {
             .accessibilityHint("\(s.detail) Opens \(toHelper ? "the helper in " : "")Hardware & Safety.")
         }
     }
-}
-
-/// Opens Hardware & Safety at its Helper section, where the helper is installed, started or updated
-/// (and setting up on this Mac follows). The same route as the first-launch offer's Install.
-@MainActor
-func showHelperSection(_ openWindow: OpenWindowAction) {
-    DashboardNavigation.shared.focusHelper = true
-    openDashboard(openWindow, page: .hardware)
 }
 
 // MARK: - Buttons
@@ -943,8 +935,7 @@ struct SettingRow<Control: View>: View {
     @ViewBuilder var control: Control
 
     private var unavailable: Bool {
-        guard disableWhenUnavailable, let s = feature?.state else { return false }
-        return s != .works && s != .approximate
+        disableWhenUnavailable && feature?.state.canAct == false
     }
 
     var body: some View {

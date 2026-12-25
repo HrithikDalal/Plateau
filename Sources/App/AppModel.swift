@@ -195,17 +195,13 @@ final class AppModel {
         get { macOSLimitTracker.pending.map { ($0.value, $0.sentAt) } }
         set { macOSLimitTracker.pending = newValue.map { MacOSLimitTracker.Pending(value: $0.value, sentAt: $0.sentAt) } }
     }
-    /// A limit sent mid-charge that macOS hasn't taken yet (`MacOSLimitTracker.Awaiting`).
-    typealias MacOSLimitAwaiting = MacOSLimitTracker.Awaiting
-    var macOSLimitAwaitingNextPercent: MacOSLimitAwaiting? {
+    /// A limit sent mid-charge that macOS hasn't taken yet.
+    var macOSLimitAwaitingNextPercent: MacOSLimitTracker.Awaiting? {
         get { macOSLimitTracker.awaiting }
         set { macOSLimitTracker.awaiting = newValue }
     }
     /// macOS charging past its own limit on purpose (a periodic full charge).
     private(set) var macOSFullCharge = MacOSFullChargeWatch()
-    static let awaitingGrace = MacOSLimitTracker.awaitingGrace
-    /// The longest Plateau waits with neither happening.
-    static let awaitingCap = MacOSLimitTracker.awaitingCap
 
     /// True when macOS itself is pausing charging at this level, so Plateau doesn't need to.
     func macOSPausesCharging(at percent: Int) -> Bool {
@@ -533,7 +529,6 @@ final class AppModel {
     }
 
     func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }
-    func isUsable(_ id: FeatureID) -> Bool { feature(id)?.state == .works }
 
     /// True when the UI should reflect this Mac's real capabilities (normal mode, or the renderer's preview).
     var realCapabilities: Bool { !simulation || previewProbe != nil }
@@ -545,8 +540,7 @@ final class AppModel {
     /// it works (exactly or approximately); a feature with no row can't be.
     static func canUse(_ id: FeatureID, in features: [FeatureStatus], realCapabilities: Bool) -> Bool {
         guard realCapabilities else { return true }
-        guard let state = features.first(where: { $0.id == id })?.state else { return false }
-        return state == .works || state == .approximate
+        return features.first { $0.id == id }?.state.canAct ?? false
     }
 
     var isEnforced: Bool {
@@ -807,7 +801,7 @@ final class AppModel {
             enforce(out, now: now)
         }
         let neededFeature: FeatureID = out.adapterEnabled ? .chargeLimit : .discharge
-        updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && isUsable(neededFeature))
+        updateSleepAssertion(launchMode == .normal && !simulation && out.preventSleep && isEnforced && canUse(neededFeature))
         // Judged by the charger Plateau has confirmed off, not by what it asked for.
         weakCharger.update(adapterWatts: chargerHeldOff ? nil : s.adapterRatedWatts, systemPowerW: s.systemPowerW, now: now)
         updateNotifications(s, out: out, now: now)
@@ -987,8 +981,6 @@ final class AppModel {
         }
     }
 
-    static let limitNotReportedOnBattery = MacOSLimitTracker.notReportedOnBattery
-
     static func shown(_ limit: Int?) -> String { MacOSLimitTracker.shown(limit) }
 
     /// Sends the requested state to the helper and explains, in plain words, anything that can't be enforced.
@@ -1043,7 +1035,7 @@ final class AppModel {
         } else if let a = macOSLimitAwaitingNextPercent {
             n.append("macOS switches to the \(a.value)% Charge Limit when the battery's percentage next changes: it doesn't change the limit mid-charge. Until then it keeps \(Self.shown(macOSLimit)).")
         }
-        if !simulation, case .unknown(let why)? = systemLimit?.reading, why == Self.limitNotReportedOnBattery {
+        if !simulation, case .unknown(let why)? = systemLimit?.reading, why == MacOSLimitTracker.notReportedOnBattery {
             n.append("\(why), so Plateau will read it when you plug in.")
         }
         if let back = macOSLimitPutBackWaiting {
@@ -1380,18 +1372,16 @@ final class AppModel {
         if controller.topUpActive { stopTopUp(); return }
         if let why = startTopUp() { say("Top up didn't start: \(why.lowercasedFirst).") }
     }
-    /// Every reason calibration can't start right now, in plain words.
-    var calibrationBlockers: [String] {
-        // When it can't run on this Mac at all, that's the only reason given: turning off macOS's limit
-        // wouldn't help.
-        if readingLost { return [Self.readingLostReason.full] }
-        if !canUse(.calibration) { return [unavailableReason(.calibration).full] }
-        if limitHeldByMacOS && !canSetMacOSLimit { return ["macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery → Charging first"] }
-        if let why = helperBusy { return [why.full] }
-        return []
+    /// Why calibration can't start right now: a full sentence and a caption short enough for a tile.
+    var calibrationBlocker: (full: String, short: String)? {
+        if readingLost { return Self.readingLostReason }
+        // Before macOS's limit: where it can't run at all, turning that limit off wouldn't help.
+        if !canUse(.calibration) { return unavailableReason(.calibration) }
+        if limitHeldByMacOS && !canSetMacOSLimit {
+            return ("macOS's \(limitInForce)% Charge Limit would stop the charge to 100%. Turn it off in System Settings → Battery → Charging first", "macOS's limit is on")
+        }
+        return helperBusy
     }
-    /// The first reason, for places with room for one line.
-    var calibrationBlocker: String? { calibrationBlockers.first }
 
     // MARK: Opening at login
 

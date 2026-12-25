@@ -1,7 +1,5 @@
 import Foundation
 
-// App-side, not in Core: Core is part of the helper's build ID, and a drag in Settings is no business of
-// the helper's.
 extension PopoverLayout {
     /// Moves a section to another's place (a drop on that row): dragged down, it lands after it; dragged
     /// up, before it. True if anything moved.

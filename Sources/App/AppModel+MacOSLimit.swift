@@ -61,9 +61,7 @@ extension AppModel {
     }
 
     /// The helper has reported the preferences since the last change was asked for, and none is under way.
-    private var limitPrefsAreCurrent: Bool {
-        limitWork.outstanding == 0 && link.macOSLimitPrefsCount > limitWork.prefsNeededPast
-    }
+    private var limitPrefsAreCurrent: Bool { limitWork.outstanding == 0 && limitPrefsHeard }
 
     /// A heat pause goes on as long as its limit is there, as last heard: while the helper can't be reached
     /// for a moment, and where Plateau may no longer set the limit. The charger isn't switched off too.

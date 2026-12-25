@@ -193,10 +193,10 @@ struct MacOSLimitAppTests {
     @Test func calibrationIsRefusedWhileMacOSWouldStopItAt80() {
         let mac = FakeMac()
         let model = start(mac)
-        #expect(model.calibrationBlockers.contains { $0.contains("80% Charge Limit would stop the charge to 100%") })
+        #expect(model.calibrationBlocker?.full.contains("80% Charge Limit would stop the charge to 100%") == true)
         model.startCalibration()
         #expect(model.controller.calibration == nil)
-        #expect(model.lastActionMessage == "Calibration didn't start: \(model.calibrationBlocker!.lowercasedFirst).")
+        #expect(model.lastActionMessage == "Calibration didn't start: \(model.calibrationBlocker!.full.lowercasedFirst).")
     }
 
     @Test func noReadingMeansPlateausOwnLimit() {

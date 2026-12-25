@@ -39,9 +39,6 @@ struct SettingsPage: View {
         return base + " This charger: \(Int(w.rounded())) W."
     }
 
-    /// Both rule sets change the same macOS setting on the charger, so Low Power's choice there waits.
-    private var energyRulesActOnCharger: Bool { model.energyModeRules.enabled && model.canSwitchEnergyMode }
-
     private var loginDetail: String {
         switch model.loginItemState {
         case .needsApproval:
@@ -111,7 +108,7 @@ struct SettingsPage: View {
                 }
                 if model.lowPowerRules.enabled {
                     Hairline()
-                    SettingRow(title: "On the charger", detail: energyRulesActOnCharger
+                    SettingRow(title: "On the charger", detail: model.energyModeRulesActive
                                ? "When you plug in. Skipped while High Power Mode's rules act: both change the same macOS setting."
                                : "When you plug in.") {
                         Segmented(options: LowPowerRules.Action.allCases.map { ($0.title, $0) }, selection: $model.lowPowerRules.onCharger,
@@ -133,20 +130,20 @@ struct SettingsPage: View {
             PageSection(title: "High Power Mode") {
                 Text("High Power is one of macOS's Energy Modes, with Automatic and Low Power. macOS keeps one for the charger and one for battery. Only some Macs have High Power: System Settings → Battery lists it under Energy Mode if yours does.")
                     .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
                 SettingRow(title: "Energy Mode now", detail: model.energyModeNowText.map { "\($0)." } ?? "Not read yet.") {
                     EmptyView()
                 }
                 Hairline()
                 SettingRow(title: "Switch High Power Mode automatically", detail: highPowerDetail,
                            feature: model.simulation ? nil : model.feature(.highPowerRules)) {
+                    // Off whenever it can't act, whatever is saved: the saved choice waits for the helper.
                     Toggle("Switch High Power Mode automatically",
-                           isOn: Binding(get: { model.energyModeRules.enabled && model.canSwitchEnergyMode },
+                           isOn: Binding(get: { model.energyModeRulesActive },
                                          set: { model.energyModeRules.enabled = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                         .disabled(!model.canSwitchEnergyMode)
                 }
-                if model.energyModeRules.enabled && model.canSwitchEnergyMode {
+                if model.energyModeRulesActive {
                     Hairline()
                     SettingRow(title: "Charger at least", detail: chargerAtLeastDetail) {
                         Segmented(options: EnergyModeRules.wattChoices.map { ("\($0) W", $0) }, selection: $model.energyModeRules.minimumChargerWatts,

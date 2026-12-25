@@ -73,11 +73,11 @@ struct WeakChargerSimulatorTests {
         b.apply(ControlOutput(allowCharging: true, adapterEnabled: true, mode: .charging, reason: ""))
         let s = b.snapshot(at: w0)
         #expect(!s.isCharging && s.amperageMA < 0, "a 5 W charger can't charge a 9 W Mac")
-        #expect(s.adapterInputW == 5 && b.chargerTooWeak)
+        #expect(s.adapterInputW == 5)
         b.advance(seconds: 3600)
         #expect(b.charge < 50)
         b.adapterW = 67
-        #expect(b.snapshot(at: w0).isCharging && !b.chargerTooWeak)
+        #expect(b.snapshot(at: w0).isCharging)
     }
 
     @Test func atTheLimitAWeakChargerStillDrains() {

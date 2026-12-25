@@ -81,8 +81,8 @@ struct ModeBannerView: View {
     var linksToHardware = true
 
     /// Whether a banner shows at all: pretend data, or nothing Plateau can change.
-    @MainActor static func isShown(_ model: AppModel, asNormal: Bool = false) -> Bool {
-        model.isPureSimulation || (model.previewProbe != nil && !asNormal)
+    @MainActor static func isShown(_ model: AppModel) -> Bool {
+        model.isPureSimulation || model.previewProbe != nil
             || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
@@ -450,9 +450,7 @@ struct PopoverView: View {
         let c = model.controller
         let dischargeWhy = model.dischargeBlocker
         let topUpWhy = model.topUpBlocker
-        let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
-            (full, !model.canUse(.calibration) ? model.unavailableReason(.calibration).short : "macOS's limit is on")
-        }
+        let calibrateWhy = model.calibrationBlocker
         return HStack(spacing: Space.s) {
             // A running automatic discharge can be stopped here too; stopping it switches the setting off, and says so.
             if c.manualDischargeTarget != nil || model.automaticDischargeRunning {
@@ -551,7 +549,6 @@ struct PopoverView: View {
     }
 }
 
-/// Reports a view's height (used to size the popover's scrolling middle).
 /// Each block of the popover's middle reports where it ends, so the visible part can stop between them.
 private struct BlockBottomsKey: PreferenceKey {
     static let defaultValue: [CGFloat] = []
@@ -566,6 +563,7 @@ private extension View {
     }
 }
 
+/// Reports a view's height (used to size the popover's scrolling middle).
 struct HeightReader: View {
     let onChange: (CGFloat) -> Void
     var body: some View {

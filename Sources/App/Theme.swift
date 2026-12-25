@@ -76,10 +76,9 @@ enum Theme {
         dynamic { dark, increased in (dark ? NSColor.white : NSColor.black).withAlphaComponent(increased ? max(alpha, increasedAlpha) : alpha) }
     }
 
-    /// Fill for instrument surfaces: close to the window colour, so it reads cleanly over the
-    /// translucent menu-bar window whatever the desktop behind it.
     /// The popover's opaque backdrop (Palette.popoverBackdrop): text never depends on what's behind it.
     static let backdrop = dynamic { dark, _ in ns(Palette.popoverBackdrop(dark: dark)) }
+    /// Fill for instrument surfaces, close to the window colour.
     static let surfaceFill = Color(nsColor: .controlBackgroundColor).opacity(0.88)
     static let surfaceStroke = primary(0.08)
 
@@ -117,11 +116,6 @@ enum Theme {
         }
     }
 
-    /// Display names. Raw values stay unchanged because they're saved and sent to the helper.
-    static func title(_ mode: ControlMode) -> String { mode.displayTitle }
-
-    static func title(_ state: FeatureState) -> String { state.displayTitle }
-
     /// A symbol for states that colour alone shouldn't carry: "Not on this Mac" gets a no-entry sign.
     static func symbol(_ state: FeatureState) -> String? { state == .unsupported ? "nosign" : nil }
 
@@ -135,8 +129,6 @@ enum Theme {
 /// Two voices: SF Pro Rounded for numbers and page titles (the display voice), SF Pro Text for words.
 /// One fixed scale.
 enum TypeScale {
-    static let display = Font.system(size: 56, weight: .semibold, design: .rounded).monospacedDigit()
-    static let readout = Font.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit()
     static let value = Font.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit()
     static let smallValue = Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
     static let title = Font.system(size: 26, weight: .bold, design: .rounded)
@@ -189,11 +181,6 @@ extension BatterySnapshot {
         }
         return nil
     }
-}
-
-func formatDuration(_ minutes: Int) -> String {
-    if minutes < 60 { return "\(minutes) min" }
-    return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
 }
 
 func formatWatts(_ w: Double?) -> String {

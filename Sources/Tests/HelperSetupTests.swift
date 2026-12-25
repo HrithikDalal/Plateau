@@ -223,7 +223,8 @@ final class HelperSetupTests {
         #expect(why == "Plateau's helper is being changed; wait for that to finish")
         #expect(model.controller.manualDischargeTarget == nil)
         #expect(model.dischargeBlocker?.short == "Helper busy")
-        #expect(model.calibrationBlocker == "Plateau's helper is being changed; wait for that to finish")
+        #expect(model.calibrationBlocker?.full == "Plateau's helper is being changed; wait for that to finish")
+        #expect(model.calibrationBlocker?.short == "Helper busy", "the tile's caption: not \"macOS's limit is on\"")
         runner.answer(.cancelled)
         #expect(model.dischargeBlocker?.short != "Helper busy")
     }

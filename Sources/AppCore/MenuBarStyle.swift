@@ -47,8 +47,7 @@ public enum MenuBarStyle: String, Codable, CaseIterable, Sendable {
         guard let s, let text = text(for: s, toFullMeaningful: toFullMeaningful), !text.hasSuffix("%") else { return nil }
         guard self == .iconAndTime else { return Spoken.powerNode("battery", display: "resting", batteryWatts: s.batteryPowerW) }
         let m = (s.isPluggedIn ? s.minutesToFull : s.minutesToEmpty) ?? 0
-        let time = m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
-        return Spoken.words(time) + (s.isPluggedIn ? " until full" : " left")
+        return Spoken.words(formatDuration(m)) + (s.isPluggedIn ? " until full" : " left")
     }
 
     /// Settings saved before this option existed only had "show the percentage".

@@ -13,7 +13,7 @@ public enum ControlMode: String, Codable, Sendable {
     case pausedByUser = "Charging paused"
     case full = "Full"
 
-    /// Display words. Raw values stay unchanged because they're saved and sent to the helper.
+    /// Display words.
     public var displayTitle: String { self == .heatPaused ? "Too warm, paused" : rawValue }
 }
 

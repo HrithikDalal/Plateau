@@ -100,9 +100,7 @@ extension AppModel {
             default: break
             }
         }
-        if case .startCalibration = action, !calibrationBlockers.isEmpty {
-            return "Skipped: \(calibrationBlockers.joined(separator: "; "))"
-        }
+        if case .startCalibration = action, let why = calibrationBlocker?.full { return "Skipped: \(why)" }
         switch action {
         case .setChargeLimit(let v): settings.chargeLimit = v
         case .startCalibration: startCalibration()
@@ -121,7 +119,7 @@ extension AppModel {
             setLowPowerMode(on)
         }
         let needs = ScheduleActionKind(action).feature
-        if !isUsable(needs) { return "Ran, but not enforced on this Mac (\(unavailableReason(needs).short.lowercasedFirst))" }
+        if !canUse(needs) { return "Ran, but not enforced on this Mac (\(unavailableReason(needs).short.lowercasedFirst))" }
         return "Done"
     }
 
@@ -142,7 +140,7 @@ extension AppModel {
             default: break
             }
         }
-        if case .startCalibration = action, let why = calibrationBlocker {
+        if case .startCalibration = action, let why = calibrationBlocker?.full {
             return "As things stand this would be skipped: \(why.lowercasedFirst)."
         }
         // Top up and discharge pass the same check as their buttons: where the feature can't be used
@@ -158,7 +156,7 @@ extension AppModel {
         default: break
         }
         let needs = ScheduleActionKind(action).feature
-        if !isUsable(needs) {
+        if !canUse(needs) {
             // The same few words as the form's menu.
             return "This Mac can't carry this out as things stand (\(unavailableReason(needs).short.lowercasedFirst)): it would be logged as run but not enforced."
         }

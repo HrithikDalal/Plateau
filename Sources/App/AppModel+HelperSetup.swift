@@ -115,12 +115,7 @@ extension AppModel {
         helperActionRunning = nil
         // Up to a minute after the password: VoiceOver is told, whatever it's on by then.
         defer { if let result = helperActionResult { announce(result.text) } }
-        if outcome == .cancelled {
-            helperActionResult = HelperActionResult(text: "Cancelled: nothing was changed.", isProblem: false,
-                                                    offers: [], offersIssueLink: false)
-            return
-        }
-        refreshHelper(force: true)
+        if outcome != .cancelled { refreshHelper(force: true) }
         // A helper removed on purpose isn't "lost contact" a minute later.
         if action.isRemove, isSuccess(outcome) { forgetHelperContact() }
         helperActionResult = Self.result(of: action, outcome, stoppedNow: helperSetup == .stopped)
@@ -140,7 +135,6 @@ extension AppModel {
     }
 
     static func result(of action: HelperAction, _ outcome: AdminOutcome, stoppedNow: Bool) -> HelperActionResult {
-        let detail: String
         switch outcome {
         case .cancelled:
             return HelperActionResult(text: "Cancelled: nothing was changed.", isProblem: false, offers: [], offersIssueLink: false)
@@ -180,10 +174,9 @@ extension AppModel {
             return HelperActionResult(text: text, isProblem: true, offers: stoppedNow ? [.start] : [],
                                       offersIssueLink: false, details: output)
         case .couldNotRun(let why):
-            detail = why
+            return HelperActionResult(text: "The helper action didn't finish: \(why)", isProblem: true,
+                                      offers: stoppedNow ? [.start] : [], offersIssueLink: false)
         }
-        return HelperActionResult(text: "The helper action didn't finish: \(detail)", isProblem: true,
-                                  offers: stoppedNow ? [.start] : [], offersIssueLink: false)
     }
 }
 

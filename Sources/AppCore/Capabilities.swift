@@ -14,6 +14,9 @@ public enum FeatureState: String, Sendable {
 }
 
 extension FeatureState {
+    /// A control for the feature can do something, exactly or approximately.
+    public var canAct: Bool { self == .works || self == .approximate }
+
     /// The words the UI shows for this state.
     public var displayTitle: String {
         switch self {

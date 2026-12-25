@@ -80,9 +80,6 @@ public struct SleepControl: Equatable, Sendable {
     public func status(now: Date) -> String {
         guard isOn else { return "Off" }
         guard let left = remaining(now: now) else { return "Awake until turned off" }
-        let minutes = max(1, Int((left / 60).rounded(.up)))
-        let h = minutes / 60, m = minutes % 60
-        let text = h == 0 ? "\(m) min" : (m == 0 ? "\(h) h" : "\(h) h \(m) min")
-        return "Awake, \(text) left"
+        return "Awake, \(formatDuration(max(1, Int((left / 60).rounded(.up))))) left"
     }
 }

@@ -28,15 +28,7 @@ struct SchedulePage: View {
         Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).gridColumnAlignment(.leading)
     }
 
-    /// What the form offers on this Mac: an action it can't do as things stand says so
-    /// in its menu item; one that would always be skipped here isn't offered.
-    private var choices: [ScheduleChoice] { model.scheduleChoices }
-    /// The chosen action, or the first offered if the chosen one no longer is.
-    private var kind: ScheduleActionKind {
-        choices.contains { $0.kind == actionKind } ? actionKind : (choices.first?.kind ?? .setLimit)
-    }
-
-    private var builtAction: ScheduleAction { kind.action(percent: value) }
+    private var builtAction: ScheduleAction { actionKind.action(percent: value) }
 
     private var builtRule: RepeatRule {
         switch ruleKind {
@@ -100,16 +92,16 @@ struct SchedulePage: View {
                         GridRow {
                             formLabel("Action")
                             HStack(spacing: Space.m) {
-                                Picker("Action", selection: Binding(get: { kind }, set: { actionKind = $0 })) {
-                                    ForEach(choices, id: \.kind) { Text($0.label).tag($0.kind) }
+                                Picker("Action", selection: _actionKind.projectedValue) {
+                                    ForEach(model.scheduleChoices, id: \.kind) { Text($0.label).tag($0.kind) }
                                 }
                                     .labelsHidden().fixedSize()
-                                if kind.takesPercent {
+                                if actionKind.takesPercent {
                                     // Never cut to "…" by a long action name beside it.
                                     Text("\(value)%").font(TypeScale.smallValue).fixedSize()
                                     // A limit task offers only what this Mac's limit takes (50–100% where macOS sets it).
-                                    Stepper(kind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
-                                            in: kind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
+                                    Stepper(actionKind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
+                                            in: actionKind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }
                             }
                         }
@@ -142,7 +134,7 @@ struct SchedulePage: View {
                     if let hint = model.scheduleHint(for: builtAction) {
                         NoticeBox(lines: [hint])
                     }
-                    if kind == .calibrate {
+                    if actionKind == .calibrate {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
                             .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
