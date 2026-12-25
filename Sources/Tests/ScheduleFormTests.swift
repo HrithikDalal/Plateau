@@ -32,9 +32,9 @@ struct ScheduleFormTests {
     @Test func switchedOnAgainItWaitsForItsNextTime() {
         let (mac, model) = start()
         model.catchUpMissed = true
-        var t = ScheduledTask(action: .topUp, start: mac.now.addingTimeInterval(-75 * 3600), rule: .daily, enabled: false)
-        t.lastHandledOccurrence = t.start
+        let t = ScheduledTask(action: .topUp, start: mac.now.addingTimeInterval(3600), rule: .daily, enabled: false)
         model.addTask(t)
+        mac.now += 75 * 3600        // its times go by while it's off
         model.setTask(t.id, enabled: true)
         model.runSchedule(now: mac.now)
         #expect(!model.controller.topUpActive && model.taskLog.isEmpty, "\(model.taskLog.map(\.outcome))")

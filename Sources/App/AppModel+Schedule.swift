@@ -47,7 +47,7 @@ extension AppModel {
                 }
                 entryID = log(updated, occurrence: occ, outcome: settled ?? outcome)
             case .skip(let occ):
-                log(updated, occurrence: occ, outcome: "Missed (Mac asleep or app not running)")
+                log(updated, occurrence: occ, outcome: "Missed (Mac asleep, app not running or time zone changed)")
             }
         }
         if changed { save() }

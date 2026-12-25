@@ -163,6 +163,9 @@ final class AppModel {
            (1...100).contains(chosen) { return chosen }
         // Switched off since macOS last reported it (it says nothing on battery): the preferences know.
         if canSetMacOSLimit, limitPrefsOff, macOSLimitFromEarlierReport { return 100 }
+        // While Plateau has the charger off macOS says nothing: a lost reply mustn't bring its earlier report
+        // back over the limit the helper named since.
+        if chargerHeldOff, macOSLimitFromEarlierReport, !simulation, let chosen = link.macOSLimitPrefs?.limitOn { return chosen }
         if limitHeldByMacOS { return macOSLimit ?? settings.chargeLimit }
         if canSetMacOSLimit {
             // macOS's limit is the only one here. None set means it charges to 100%; an unreadable
@@ -581,7 +584,7 @@ final class AppModel {
 
     private func restartTimer() {
         timer?.invalidate()
-        guard hooks == nil else { return }   // tests drive tick() themselves
+        guard hooks == nil, !isLoading else { return }   // tests drive tick() themselves; `start` sets it after loading
         guard launchMode == .normal || simulation else { return }
         let t = Timer(timeInterval: updateInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -701,6 +704,7 @@ final class AppModel {
     }
 
     private func scheduleReevaluate() {
+        guard !isLoading else { return }    // `start` ticks; a second copy, which never starts, mustn't
         pendingReevaluate?.cancel()
         let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tick(advanceSimulation: false) } }
         pendingReevaluate = item
@@ -900,9 +904,9 @@ final class AppModel {
             helperUnreachableSince = nil
             return .protocolMismatch
         case .error, .notInstalled:
-            guard helperWasConnected else { return nil }
             let since = helperUnreachableSince ?? now
             helperUnreachableSince = since
+            guard helperWasConnected else { return nil }
             return now.timeIntervalSince(since) >= Self.helperLostAfter ? .lostContact : nil
         }
     }
@@ -1027,7 +1031,8 @@ final class AppModel {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
         }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {
-            n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau will check for the \(a.value)% once the charger is connected.")
+            // With the charger held off by Plateau it's connected all the same: nothing to do, so nothing to say.
+            if !chargerHeldOff { n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau will check for the \(a.value)% once the charger is connected.") }
         } else if out.limitHold != nil, pauseOnItsWay {
             if !holdTaken { n.append(Self.pauseOnItsWayNotice) }
         } else if let a = macOSLimitAwaitingNextPercent {
@@ -1246,7 +1251,12 @@ final class AppModel {
                 switch outcome {
                 case .done, .changedElsewhere: break
                 case .refused(let why):
-                    self.settings.chargeLimit = self.settingBeforeMacOSLimitSends      // the change didn't happen
+                    // The change didn't happen. In the simulator by now? The real setting is the one to put back.
+                    if self.realSettings != nil {
+                        self.realSettings?.chargeLimit = self.settingBeforeMacOSLimitSends
+                    } else {
+                        self.settings.chargeLimit = self.settingBeforeMacOSLimitSends
+                    }
                     self.lastActionMessage = "macOS's Charge Limit wasn't changed: \(why)"
                 case .noAnswer:
                     self.lastActionMessage = "The helper didn't answer in time, so macOS's Charge Limit may not be \(value)% yet."

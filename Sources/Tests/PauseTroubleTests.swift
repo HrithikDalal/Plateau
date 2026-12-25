@@ -304,7 +304,8 @@ struct PauseTroubleTests {
     @Test func aLimitOf100IsntCalledOff() {
         let m = PausingMac()
         m.model.setLimit(100); m.run(60)
-        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
+        m.reach(61); m.run(60)      // macOS takes it at the next percent
+        #expect(m.model.limitInForce == 100 && !m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
         m.prefs.values = MCLValues(featureState: 2, limit: 80); m.prefs.reported = nil; m.run(60)
         m.model.startTopUp(); m.run(10)
         #expect(m.model.controller.topUpActive && m.model.reasonLine == "Charging to 100% once, until you unplug")
