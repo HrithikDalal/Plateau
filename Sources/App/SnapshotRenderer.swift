@@ -348,15 +348,18 @@ enum SnapshotRenderer {
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        // Views that size themselves after measuring (the popover's scrolling middle) settle after the
-        // first pass, so fit once more.
-        if height == nil {
+        // Views that size themselves after measuring (the popover's scrolling middle) take a few passes, and the
+        // fitting size lags one behind: fit until it's the same twice.
+        var same = 0
+        for _ in 0..<12 where height == nil && same < 2 {
+            host.layoutSubtreeIfNeeded()
             let settled = CGSize(width: width, height: max(100, host.fittingSize.height))
-            if settled != host.frame.size {
+            same = settled == host.frame.size ? same + 1 : 0
+            if same == 0 {
                 host.frame = CGRect(origin: .zero, size: settled)
                 window.setContentSize(settled)
-                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
