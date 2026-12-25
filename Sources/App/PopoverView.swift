@@ -109,7 +109,7 @@ struct ModeBannerView: View {
             helperBanner(held + "Plateau's helper is stopped, so Plateau changes nothing.",
                          action: "Start helper…", .start, note: "Start it below, under Helper.")
         case .differentCode:
-            helperBanner(held + "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated.",
+            helperBanner(held + model.otherVersionWords,
                          action: "Update helper…", .update, note: "Update it below, under Helper.")
         case .running:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,

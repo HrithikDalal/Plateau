@@ -71,7 +71,7 @@ is saved with the app's state first, and put back when the pause ends.
   under 82%.
 
 Top up and calibration's charge steps work by
-**lifting** macOS's limit to 100% for the run, once `macOSChargeLimit` is enabled after
+**lifting** macOS's limit to 100% while they charge, once `macOSChargeLimit` is enabled after
 `--verify-macos-limit` passes (§4b); until then calibration is refused while macOS's limit holds,
 because its charge to 100% would stop at the limit. Discharge, automatic discharge and calibration's
 discharge phases work through `CHIE` (verified 2026-12-17, third run) and stay **off** until

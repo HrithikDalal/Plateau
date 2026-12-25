@@ -95,7 +95,7 @@ struct SetupStoryMatrixTests {
         let before = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy([.adapterControl]), macOSLimit: 80)
         #expect(row(before, .calibration)?.detail.contains("Once the macOS Charge Limit check has passed, Plateau lifts the limit") == true)
         let after = FeatureMatrix.evaluate(probe: thisMac, helperConnected: true, policy: policy([.adapterControl, .macOSChargeLimit]), macOSLimit: 80)
-        #expect(row(after, .calibration)?.detail.contains("lifted to 100% for the run") == true)
+        #expect(row(after, .calibration)?.detail.contains("lifted to 100% for the two charge steps") == true)
     }
 
     @Test func aMacWithoutTheSwitchCantDischarge() {

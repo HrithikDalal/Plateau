@@ -266,7 +266,7 @@ anywhere in the app, opens this page at the helper or at that check.
   page, **Feature checks**).
 
 Calibration's charging steps need macOS's limit out of the way. Once the check for macOS's Charge Limit has
-passed, Plateau lifts the limit for the run and puts it back afterwards. Until then, turn off macOS's limit
+passed, Plateau lifts the limit for each of them and puts it back after. Until then, turn off macOS's limit
 and Optimized Charging in System Settings before you start, and turn the limit back on afterwards, at 90%
 or lower, so Plateau can check it.
 

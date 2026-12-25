@@ -1061,8 +1061,10 @@ final class AppModel {
         if macOSFullCharge.active, let limit = macOSLimit {
             n.append(MacOSFullChargeWatch.notice(limit: limit, charging: batteryCharging))
         }
-        // Back on the charger, macOS's next report is at most a minute away.
-        if macOSLimitFromEarlierReport, snapshot?.isPluggedIn != true, macOSLimitAwaitingNextPercent == nil, !limitSwitchedOff {
+        // Back on the charger, macOS's next report is at most a minute away. Nor when the helper names
+        // another limit, chosen since: `limitInForce` goes by that one.
+        if macOSLimitFromEarlierReport, snapshot?.isPluggedIn != true, macOSLimitAwaitingNextPercent == nil, !limitSwitchedOff,
+           !canSetMacOSLimit || (link.macOSLimitPrefs?.limitOn ?? macOSLimit) == macOSLimit {
             n.append("macOS isn't reporting its Charge Limit on battery right now. Plateau goes by the last limit it reported: \(Self.shown(macOSLimit)).")
         }
         if let a = macOSLimitAwaitingNextPercent, snapshot?.isPluggedIn == false {

@@ -266,6 +266,14 @@ extension AppModel {
         return words.joined(separator: " ")
     }
 
+    /// The same banner while the helper is from another version: one that still answers works and runs its checks.
+    var otherVersionWords: String {
+        guard helper == .connected else {
+            return "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated."
+        }
+        return chargingWaitWords + " The helper is from another version of Plateau, so update it too."
+    }
+
     /// What `id` is waiting for, or nil.
     func featureWait(_ id: FeatureID) -> FeatureWait? {
         guard let f = feature(id) else { return nil }
