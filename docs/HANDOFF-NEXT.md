@@ -1243,3 +1243,24 @@ text and the rest) moved to `Sources/AppCore`, which the app and tests compile a
 does. So `helperSource` covers exactly the helper's code: an edit in AppCore leaves it unchanged
 (checked), and the app no longer asks for a helper update after a wording change. The Makefile's
 `APPCORE` adds it to the app and test builds.
+
+## Review rounds after 0.3.0 (since 2026-12-25; helper-next, not installed, not released)
+
+Fresh reviewers, each with one speciality, look at the app; every finding is checked, gets a failing test first
+where it can, and is fixed. Only faults and savings count, no new features.
+
+- **Round 1:** interface, charging logic, helper security, a first-time user, performance, schedule and saved data.
+- **Round 2:** changes since 0.3.0, fit with macOS, accessibility, simpler code, long random runs of the whole app, and
+  the documents against the code.
+- **The helper changed once** (`0da7fcf`), so after installing this build Plateau asks for one helper update.
+- After round 2: 1,236 tests in 171 suites pass, and 1,642 random runs of button presses, charger, sleep and helper
+  trouble find nothing.
+- **To try live, each with the owner's approval:**
+  - Top up right after starting a discharge, and a Top up unplugged while the Mac sleeps.
+  - Pausing again within half a minute of Resume: macOS may not have taken the new limit yet, and the pause could end.
+  - Whether the Mac goes to sleep by itself during a discharge started by hand, and a discharge with the lid closed.
+  - Opening a second copy; `plateau://topup` with Plateau closed; opening Plateau again with its menu bar item hidden.
+  - Quit with the first-launch window open; the helper switched off in Login Items and started again.
+  - Processor use with the dashboard covered, closed and opened again.
+  - One pass with VoiceOver, and one with Increase Contrast.
+- **Known and left:** the week chart takes about half a second to draw, once a minute while it's on screen.
