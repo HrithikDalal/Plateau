@@ -4,6 +4,8 @@ import SwiftUI
 /// its state, and what the person can do about it. Shown before the helper is installed too, so the
 /// page says what installing it leads to.
 struct SetupSection: View {
+    /// Moves VoiceOver to a check's row when a tile or badge leads here.
+    var voiceOverRow: AccessibilityFocusState<String?>.Binding? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
 
@@ -55,6 +57,7 @@ struct SetupSection: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(SetupRow.title(f)).font(TypeScale.heading)
+                    .voiceOverLands(voiceOverRow, on: DashboardNavigation.setupID(f))
                 Text(SetupRow.turnsOn(f)).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(words).font(TypeScale.caption).foregroundStyle(Theme.muted)
@@ -82,19 +85,24 @@ struct SetupSection: View {
         }
     }
 
+    /// Every row has the same few buttons, so VoiceOver hears which feature each one is for.
     @ViewBuilder private func actions(_ f: SetupFeature, _ s: SetupFeatureState, setup: SetupStatus) -> some View {
         let r = s.record
         if setup.running?.feature == f {
             Button("Stop") { model.stopCheck() }.plateauButton(.secondary)
+                .accessibilityLabel("Stop checking \(SetupRow.title(f))")
         } else if setup.running == nil, s.consented {
             if r?.switchedOffByYou == true
                 || (r?.stillCounts(stamp: AppModel.machineStamp) == true && !allows(f)) {
                 Button("Check and switch on") { model.requestCheck(f) }.plateauButton(.secondary)
+                    .accessibilityLabel("Check and switch on \(SetupRow.title(f))")
             } else if r?.stillCounts(stamp: AppModel.machineStamp) == true, allows(f) {
                 Button("Switch off") { model.switchOff(f) }.plateauButton(.quiet)
                     .help(SetupRow.switchOffHelp(f))
+                    .accessibilityLabel("Switch off \(SetupRow.title(f))")
             } else if r?.result == .failed || (r?.result == .stopped && r?.detail == CheckRecord.stoppedByYou) {
                 Button("Check again") { model.requestCheck(f) }.plateauButton(.secondary)
+                    .accessibilityLabel("Check again: \(SetupRow.title(f))")
             }
         }
     }

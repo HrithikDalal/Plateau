@@ -12,7 +12,7 @@ struct HelperPromptSheet: View {
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(spacing: Space.m) {
                 IconTile(symbol: DashboardPage.hardware.symbol, tint: DashboardPage.hardware.tint, size: 30)
-                Text(HelperPrompt.title).font(TypeScale.title)
+                Text(HelperPrompt.title).font(TypeScale.title).accessibilityAddTraits(.isHeader)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(HelperPrompt.what).font(TypeScale.body)

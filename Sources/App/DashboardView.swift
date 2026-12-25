@@ -124,7 +124,7 @@ final class DashboardNavigation {
     var page: DashboardPage = .overview
     /// A Hardware & Safety row to scroll to once the page shows; cleared after use.
     var focusFeature: String?
-    /// The row just scrolled to, tinted so the eye finds it, until another row is asked for or the page
+    /// The row just scrolled to, tinted so the eye finds it (the Helper section isn't), until another row is asked for or the page
     /// is left (two seconds was easy to miss).
     var highlightedFeature: String?
     /// Scroll Hardware & Safety to its Helper section once the page shows; cleared after use.
@@ -142,6 +142,7 @@ final class DashboardNavigation {
 
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var nav: DashboardNavigation { DashboardNavigation.shared }
     private var page: DashboardPage { get { nav.page } nonmutating set { nav.page = newValue } }
 
@@ -217,19 +218,22 @@ extension DashboardView {
     func scrollToFocus(_ proxy: ScrollViewProxy) {
         if page == .hardware, nav.focusHelper {
             nav.focusHelper = false
+            nav.highlightedFeature = nil      // first, so asking for the same place again counts as a change
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(DashboardNavigation.helperID, anchor: .top) }
+                nav.highlightedFeature = DashboardNavigation.helperID
+                withAnimation(scrollAnimation) { proxy.scrollTo(DashboardNavigation.helperID, anchor: .top) }
             }
             return
         }
         guard page == .hardware, let feature = nav.focusFeature else { return }
         nav.focusFeature = nil
+        nav.highlightedFeature = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             let target: String
             switch model.hardwareTarget(for: feature) {
             case .helper:
                 target = DashboardNavigation.helperID
-                nav.highlightedFeature = nil
+                nav.highlightedFeature = target
             case .setup(let check):
                 target = DashboardNavigation.setupID(check)
                 nav.highlightedFeature = target
@@ -239,9 +243,12 @@ extension DashboardView {
                 target = group.map { DashboardNavigation.groupID($0.id) } ?? DashboardNavigation.rowID(name)
                 nav.highlightedFeature = name
             }
-            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .top) }
+            withAnimation(scrollAnimation) { proxy.scrollTo(target, anchor: .top) }
         }
     }
+
+    /// With Reduce Motion on the page jumps to the row.
+    private var scrollAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.25) }
 }
 
 // MARK: - Overview
@@ -362,6 +369,19 @@ enum ChartStyle {
     static let neutral = Color.primary.opacity(0.75)
 }
 
+extension View {
+    /// The time axis as Charts draws it, with its labels in Plateau's secondary ink: the system grey they
+    /// take by themselves is about 4:1 on a light surface, under the 4.5:1 all other text keeps.
+    func readableTimeAxis() -> some View {
+        chartXAxis { AxisMarks { _ in AxisGridLine(); AxisTick(); AxisValueLabel().foregroundStyle(Theme.muted) } }
+    }
+
+    /// VoiceOver moves here when `row` becomes `id`: where a tile's or badge's click leads.
+    @ViewBuilder func voiceOverLands(_ row: AccessibilityFocusState<String?>.Binding?, on id: String) -> some View {
+        if let row { accessibilityFocused(row, equals: id) } else { self }
+    }
+}
+
 struct LevelChart: View {
     let samples: [HistorySample]
     /// nil while nothing holds a limit: no rule is drawn.
@@ -395,7 +415,8 @@ struct LevelChart: View {
                 }
             }
             .chartYScale(domain: 0...100)
-            .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
+            .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%").foregroundStyle(Theme.muted) } } }
+            .readableTimeAxis()
             .accessibilityLabel("Battery level chart")
             .accessibilityValue(Spoken.chart("Charge", span: span, values: samples.map { Double($0.percent) }, unit: "percent")
                                 + (limit.map { " Limit \(Spoken.percent($0))\(enforced ? "" : ", not enforced")." } ?? ""))

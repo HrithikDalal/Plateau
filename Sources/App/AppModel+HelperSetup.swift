@@ -113,6 +113,8 @@ extension AppModel {
 
     private func finishHelperAction(_ action: HelperAction, _ outcome: AdminOutcome) {
         helperActionRunning = nil
+        // Up to a minute after the password: VoiceOver is told, whatever it's on by then.
+        defer { if let result = helperActionResult { announce(result.text) } }
         if outcome == .cancelled {
             helperActionResult = HelperActionResult(text: "Cancelled: nothing was changed.", isProblem: false,
                                                     offers: [], offersIssueLink: false)

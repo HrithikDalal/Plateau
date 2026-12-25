@@ -129,6 +129,16 @@ extension AppModel {
     /// The status chip's words when it's enforced (otherwise the chip says "Not enforced").
     var statusTitle: String { observed?.title ?? displayMode.displayTitle }
 
+    /// The menu-bar item for VoiceOver. Its icon shows what the battery does even while nothing is enforced,
+    /// and its text may be a time or a power, so both are said.
+    var menuBarSpoken: String {
+        if readingLost && !isPureSimulation { return "Plateau, battery unreadable" }
+        return Spoken.menuBar(percent: snapshot?.percent,
+                              state: snapshot == nil ? nil : (isEnforced ? statusTitle : "\(statusTitle), not enforced"),
+                              shown: menuBarStyle.spoken(for: snapshot, toFullMeaningful: timeToFullMeaningful),
+                              simulated: isPureSimulation)
+    }
+
     /// macOS's time to 100% means something only when the battery is headed there: no lower limit,
     /// Top up, calibration's charge, or a limit nothing holds (the battery charges past it).
     var timeToFullMeaningful: Bool {

@@ -17,10 +17,7 @@ struct MenuBarLabel: View {
             if let text { Text(text).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.readingLost && !model.isPureSimulation ? "Plateau, battery unreadable"
-                            : Spoken.menuBar(percent: model.snapshot?.percent,
-                                             state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
-                                             simulated: model.isPureSimulation))
+        .accessibilityLabel(model.menuBarSpoken)
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
         // The first-launch helper offer is a sheet on the dashboard; this label is the one view that

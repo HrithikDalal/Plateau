@@ -13,6 +13,8 @@ struct HelperSetupControls: View {
     /// Why starting can't (a running task doesn't block it).
     let startBlocker: String?
     let perform: (HelperAction) -> Void
+    /// Moves VoiceOver to the helper's state when a badge or notice leads here.
+    var voiceOverRow: AccessibilityFocusState<String?>.Binding? = nil
 
     static let issueURL = URL(string: "https://github.com/HrithikDalal/Plateau/issues/new")!
 
@@ -26,6 +28,7 @@ struct HelperSetupControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(statusLine, systemImage: "lock.shield").font(TypeScale.body)
+                .voiceOverLands(voiceOverRow, on: DashboardNavigation.helperID)
             // While an action runs, its own words say what happens next.
             if running == nil, let explainer {
                 Text(explainer).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
@@ -119,7 +122,7 @@ struct HelperSetupControls: View {
 
     private func working(_ action: HelperAction) -> some View {
         HStack(alignment: .top, spacing: Space.s) {
-            ProgressView().controlSize(.small)
+            ProgressView().controlSize(.small).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(AppModel.adminRequest(for: action).prompt).font(TypeScale.body)
                 Text("macOS asks for your password next. Its dialog warns that Apple couldn't check the script: that's expected for an app shared without an Apple Developer ID. This can take up to a minute.")

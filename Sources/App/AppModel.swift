@@ -254,8 +254,8 @@ final class AppModel {
     /// Counts repeats, so a view can show that the same answer came again.
     private(set) var actionMessageRepeats = 0
 
-    /// The bar appears silently; VoiceOver hears it too. Not in tests.
-    private func announce(_ m: String) {
+    /// Something appeared on screen in silence; VoiceOver hears it too. Not in tests.
+    func announce(_ m: String) {
         guard hooks == nil else { return }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: m, .priority: NSAccessibilityPriorityLevel.high.rawValue])

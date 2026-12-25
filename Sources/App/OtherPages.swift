@@ -132,6 +132,7 @@ struct SchedulePage: View {
                                             if on { weekdays.remove(d) } else { weekdays.insert(d) }
                                         }
                                         .plateauButton(on ? .primary : .quiet)
+                                        .accessibilityLabel(Calendar.current.weekdaySymbols[d - 1])
                                         .accessibilityAddTraits(on ? .isSelected : [])
                                     }
                                 }
@@ -148,7 +149,11 @@ struct SchedulePage: View {
                     if let problem = timeProblem {
                         NoticeBox(lines: [problem])
                     }
-                    Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
+                    Button("Add task") {
+                        model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule))
+                        // The new row appears further down the page: VoiceOver hears that it's there.
+                        model.announce("Added \(builtAction.title).")
+                    }
                         .plateauButton(.primary)
                         .disabled(timeProblem != nil)
                 }
@@ -177,6 +182,7 @@ struct SchedulePage: View {
                         Button {
                             recentlyDeleted = t
                             model.deleteTask(t.id)
+                            model.announce("Deleted \(t.action.title). Undo is under the tasks.")
                         } label: { Image(systemName: "trash") }
                             .plateauButton(.quiet)
                             .help("Delete task")
@@ -191,6 +197,7 @@ struct SchedulePage: View {
                         Button("Undo") {
                             model.addTask(gone)
                             recentlyDeleted = nil
+                            model.announce("Added \(gone.action.title) again.")
                         }
                         .plateauButton(.secondary)
                         .keyboardShortcut("z", modifiers: .command)
@@ -262,7 +269,8 @@ private struct HistoryCharts: View {
                     }
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) °C") } } }
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) °C").foregroundStyle(Theme.muted) } } }
+                .readableTimeAxis()
                 .accessibilityLabel("Battery temperature chart")
                 .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
                                     + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
@@ -289,9 +297,20 @@ private struct HistoryCharts: View {
                     }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
                 }
-                .chartForegroundStyleScale(["Battery": ChartStyle.neutral, "Mac": Theme.slate,
-                                            "Charging": Theme.meadow.opacity(0.45), "Powering the Mac": Theme.ochre.opacity(0.45)])
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) W") } } }
+                .chartForegroundStyleScale(domain: Self.powerSeries.map(\.name), range: Self.powerSeries.map(\.color))
+                .chartLegend(position: .bottom, alignment: .leading) {
+                    HStack(spacing: Space.s) {
+                        ForEach(Self.powerSeries, id: \.name) { s in
+                            HStack(spacing: Space.xs) {
+                                Circle().fill(s.color).frame(width: 7, height: 7)
+                                Text(s.name).font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
+                    .accessibilityHidden(true)   // the chart's own words say which way is charging
+                }
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) W").foregroundStyle(Theme.muted) } } }
+                .readableTimeAxis()
                 .accessibilityLabel("Battery power chart")
                 .accessibilityValue(Spoken.chart("Battery power, positive while charging", span: span,
                                                  values: samples.map { ($0.batteryPowerW * 10).rounded() / 10 }, unit: "watts"))
@@ -305,9 +324,10 @@ private struct HistoryCharts: View {
                         .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
                 }
                 .chartYScale(domain: lo...hi)
+                .readableTimeAxis()
                 .accessibilityLabel("Maximum capacity chart")
                 .accessibilityValue(Spoken.chart("Maximum capacity", span: span, values: health.map { ($0 * 10).rounded() / 10 }, unit: "percent"))
-                .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
+                .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)).foregroundStyle(Theme.muted) } } }
             }
             Text(model.simulation
                  ? "\(model.history.samples.count) pretend samples, kept in memory only: the simulation saves nothing."
@@ -320,6 +340,11 @@ private struct HistoryCharts: View {
     private func axisNumber(_ v: AxisValue) -> String {
         (v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2)))
     }
+
+    private static let powerSeries: [(name: String, color: Color)] = [
+        ("Battery", ChartStyle.neutral), ("Mac", Theme.slate),
+        ("Charging", Theme.meadow.opacity(0.45)), ("Powering the Mac", Theme.ochre.opacity(0.45)),
+    ]
 
     private var span: String { range <= 3_600 ? "last hour" : range <= 86_400 ? "last 24 hours" : "last week" }
 
@@ -374,7 +399,7 @@ struct HardwarePage: View {
             PageSection(title: "Helper") {
                 HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
                                     blocker: model.helperActionBlocker, startBlocker: model.helperActionBlocker(for: .start),
-                                    perform: { model.performHelperAction($0) })
+                                    perform: { model.performHelperAction($0) }, voiceOverRow: $voiceOverRow)
                 if let guide = model.safetyGuideURL {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                         Text("The Safety Guide says what each check does and how everything is put back.")
@@ -391,7 +416,7 @@ struct HardwarePage: View {
             }
             .id(DashboardNavigation.helperID)
 
-            if !helperUnused { SetupSection() }
+            if !helperUnused { SetupSection(voiceOverRow: $voiceOverRow) }
 
             ForEach(groups) { group in
                 PageSection(title: group.title) {

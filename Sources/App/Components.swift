@@ -634,7 +634,7 @@ struct PlateauButtonStyle: ButtonStyle {
                 .font(TypeScale.button)
                 .padding(.horizontal, Space.m).padding(.vertical, 6)
                 .foregroundStyle(!isEnabled ? AnyShapeStyle(Theme.muted) : kind == .primary ? AnyShapeStyle(Color.white) : (kind == .quiet ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.ink(tint))))
-                .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
+                .background(DisabledAwareBackground(enabled: isEnabled, fill: background, outline: outline))
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .contentShape(Rectangle())
                 .tracksHover(_hovering.projectedValue)
@@ -645,6 +645,15 @@ struct PlateauButtonStyle: ButtonStyle {
             case .primary: return hovered ? Theme.strongHover(tint) : Theme.strong(tint)
             case .secondary: return tint.opacity(hovered ? Palette.hoverTint : 0.14)
             case .quiet: return Color.primary.opacity(hovered ? 0.13 : 0.06)
+            }
+        }
+
+        /// Drawn only with Increase Contrast: the pale fill alone doesn't show where the button ends.
+        private var outline: Color {
+            switch kind {
+            case .primary: return .clear
+            case .secondary: return Theme.line(tint, 0)
+            case .quiet: return Theme.primary(0)
             }
         }
     }
@@ -660,9 +669,11 @@ extension View {
 struct DisabledAwareBackground: View {
     let enabled: Bool
     let fill: Color
+    var outline: Color = .clear
     var body: some View {
         if enabled {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(outline, lineWidth: 1))
         } else {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
@@ -768,6 +779,12 @@ struct StatValue: View {
     var detailInfo: String? = nil
 
     var body: some View {
+        // With a button on the detail line it's one group, or VoiceOver reads that button after the
+        // next statistic in the row.
+        if detailInfo != nil { content.accessibilityElement(children: .contain) } else { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Space.xs) {
                 // Icons in a fixed-width column, so titles start in line whatever the symbol's width.
@@ -785,7 +802,7 @@ struct StatValue: View {
             HStack(spacing: Space.xs) {
                 Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(Theme.muted)   // placeholder keeps rows aligned
                     .accessibilityHidden(true)
-                if let detail, let detailInfo { InfoButton(text: detailInfo, about: detail) }
+                if let detail, let detailInfo { InfoButton(text: detailInfo, about: Spoken.words(detail)) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -853,6 +870,9 @@ struct PowerFlowView: View {
                  tint: batteryW > 0.5 ? Theme.meadow : (batteryW < -0.5 ? Theme.ochre : nil))
         }
         .frame(maxWidth: .infinity)
+        // One group, so the note below is heard once and not on every node.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Power flow")
         // macOS refreshes the battery's current about once a minute; the Mac's and the charger's are live.
         .help("The battery's reading can be up to a minute old, and the others are live, so these don't always add up.")
     }
@@ -998,8 +1018,10 @@ struct KeepAwakeMenu: View {
         .tint(Theme.ink(Theme.plateau))
         .fixedSize()
         .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "In the simulation nothing is held")
+        // The name goes on a group around the menu: on a Menu itself macOS drops the label and the value,
+        // and VoiceOver hears only "Off, menu button".
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Keep awake")
-        .accessibilityValue(control.status(now: model.snapshot?.timestamp ?? Date()))
     }
 }
 

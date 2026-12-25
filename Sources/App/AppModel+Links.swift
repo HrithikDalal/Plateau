@@ -67,6 +67,13 @@ extension AppModel {
         alert.messageText = question.title
         alert.informativeText = question.text
         for title in question.buttons { alert.addButton(withTitle: title).keyEquivalent = question.key(for: title) }
+        // Return is Cancel's only key, so Escape, which everyone presses to say no, would do nothing.
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, event.window === alert.window else { return event }
+            alert.buttons[1].performClick(nil)
+            return nil
+        }
+        defer { if let escape { NSEvent.removeMonitor(escape) } }
         return alert.runModal() == .alertFirstButtonReturn
     }
 
