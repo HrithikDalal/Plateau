@@ -82,7 +82,7 @@ The tokens live in `Sources/App/Theme.swift`, the shared pieces in `Sources/App/
 
 ## Known rendering gaps
 
-The screenshots in `docs/screenshots` come from SwiftUI's off-screen renderer, and it doesn't match the live window in three places. None has been checked in the live app yet, because that needs Screen Recording permission or someone looking:
+`docs/screenshots` keeps only the images the documents use; `--render-snapshots <folder>` draws every screen. They come from SwiftUI's off-screen renderer, and it doesn't match the live window in three places. None has been checked in the live app yet, because that needs Screen Recording permission or someone looking:
 
 - Switches show the knob in the right position but without the `plateau` tint.
 - The selected sidebar row comes out as a solid black bar. If the live window does the same, replace the `List` selection with custom rows drawn from these tokens.
