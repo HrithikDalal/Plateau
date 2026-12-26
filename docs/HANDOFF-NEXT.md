@@ -1244,7 +1244,7 @@ does. So `helperSource` covers exactly the helper's code: an edit in AppCore lea
 (checked), and the app no longer asks for a helper update after a wording change. The Makefile's
 `APPCORE` adds it to the app and test builds.
 
-## Review rounds after 0.3.0 (since 2026-12-25; helper-next, not installed, not released)
+## 0.3.1 and the review rounds before it (2026-12-25 and 26)
 
 Fresh reviewers, each with one speciality, look at the app; every finding is checked, gets a failing test first
 where it can, and is fixed. Only faults and savings count, no new features.
@@ -1258,8 +1258,10 @@ where it can, and is fixed. Only faults and savings count, no new features.
 - **What mattered most:** calibration lifts macOS's limit only in its two charge steps (a lid closed in a discharge
   step charged to 100% before); a pretend heat pause ends with the simulator; your limit survives a helper that is
   away at quit, at sleep or on entering the simulator; History opens on a battery above 103% of its design capacity.
-- **The helper changed** (`0da7fcf`, and small fixes on 2026-12-26), so after installing this build Plateau asks for
-  one helper update. The protocol is still 7: until then the 0.3.0 helper goes on working.
+- **The helper changed** (`0da7fcf`, and small fixes on 2026-12-26), so Plateau asks for one helper update after 0.3.0.
+  The protocol is still 7: until then the 0.3.0 helper goes on working. App and helper were installed on this Mac on
+  2026-12-26, checked read-only, with a 75% limit holding.
+- **0.3.1 (build 5)** is these fixes. The owner chose to release first and do the live checks below afterwards.
 - After round 3: 1,279 tests in 176 suites and 66 script cases pass.
 - **To try live, each with the owner's approval:**
   - Top up right after starting a discharge, and a Top up unplugged while the Mac sleeps.
