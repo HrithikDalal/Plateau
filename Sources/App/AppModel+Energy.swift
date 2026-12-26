@@ -60,6 +60,8 @@ enum EnergyReader {
         let box = EnergyOutputBox()
         DispatchQueue.global().async {
             box.set(out.fileHandleForReading.readDataToEndOfFile())
+            // After a timeout Foundation can keep `task`, and with it this pipe, for good.
+            try? out.fileHandleForReading.close()
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
@@ -126,7 +128,7 @@ final class EnergyMonitor {
     /// Reads if the last read is older than `interval` (or `force`), and none is running.
     func refresh(now: Date, force: Bool = false) {
         guard !reading else { return }
-        if !force, let lastRead, now.timeIntervalSince(lastRead) < Self.interval { return }
+        if !force, let lastRead, now >= lastRead, now.timeIntervalSince(lastRead) < Self.interval { return }
         lastRead = now
         if let read {
             absorb(read())

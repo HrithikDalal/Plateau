@@ -28,15 +28,7 @@ struct SchedulePage: View {
         Text(text).font(TypeScale.body).foregroundStyle(Theme.muted).gridColumnAlignment(.leading)
     }
 
-    /// What the form offers on this Mac: an action it can't do as things stand says so
-    /// in its menu item; one that would always be skipped here isn't offered.
-    private var choices: [ScheduleChoice] { model.scheduleChoices }
-    /// The chosen action, or the first offered if the chosen one no longer is.
-    private var kind: ScheduleActionKind {
-        choices.contains { $0.kind == actionKind } ? actionKind : (choices.first?.kind ?? .setLimit)
-    }
-
-    private var builtAction: ScheduleAction { kind.action(percent: value) }
+    private var builtAction: ScheduleAction { actionKind.action(percent: value) }
 
     private var builtRule: RepeatRule {
         switch ruleKind {
@@ -50,16 +42,23 @@ struct SchedulePage: View {
         }
     }
 
+    /// Why the chosen time can't be added: it would never come, or no day is chosen.
+    private var timeProblem: String? {
+        if ruleKind == 3 && weekdays.isEmpty { return "Choose at least one day." }
+        if ruleKind == 0 && start < Date().addingTimeInterval(-60) { return "That time has passed. Choose a later one." }
+        return nil
+    }
+
     var body: some View {
         @Bindable var model = model
-        let scheduler = Scheduler()
+        let scheduler = model.scheduler
         let now = Date()
         let upcoming = model.tasks
-            .compactMap { t in t.enabled ? scheduler.nextOccurrence(of: t, after: now).map { (t, $0) } : nil }
+            .compactMap { t in scheduler.next(t, now: now).map { (t, $0) } }
             .sorted { $0.1 < $1.1 }
         let ordered = model.tasks.sorted { a, b in
-            let na = a.enabled ? scheduler.nextOccurrence(of: a, after: now) : nil
-            let nb = b.enabled ? scheduler.nextOccurrence(of: b, after: now) : nil
+            let na = scheduler.next(a, now: now)
+            let nb = scheduler.next(b, now: now)
             switch (na, nb) {
             case let (x?, y?): return x < y
             case (_?, nil): return true
@@ -93,16 +92,16 @@ struct SchedulePage: View {
                         GridRow {
                             formLabel("Action")
                             HStack(spacing: Space.m) {
-                                Picker("Action", selection: Binding(get: { kind }, set: { actionKind = $0 })) {
-                                    ForEach(choices, id: \.kind) { Text($0.label).tag($0.kind) }
+                                Picker("Action", selection: _actionKind.projectedValue) {
+                                    ForEach(model.scheduleChoices, id: \.kind) { Text($0.label).tag($0.kind) }
                                 }
                                     .labelsHidden().fixedSize()
-                                if kind.takesPercent {
+                                if actionKind.takesPercent {
                                     // Never cut to "…" by a long action name beside it.
                                     Text("\(value)%").font(TypeScale.smallValue).fixedSize()
                                     // A limit task offers only what this Mac's limit takes (50–100% where macOS sets it).
-                                    Stepper(kind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
-                                            in: kind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
+                                    Stepper(actionKind == .discharge ? "Discharge target" : "Charge limit", value: _value.projectedValue,
+                                            in: actionKind == .discharge ? ChargeController.minimumDischargeTarget...100 : model.limitInputRange, step: 5).labelsHidden()
                                 }
                             }
                         }
@@ -125,6 +124,7 @@ struct SchedulePage: View {
                                             if on { weekdays.remove(d) } else { weekdays.insert(d) }
                                         }
                                         .plateauButton(on ? .primary : .quiet)
+                                        .accessibilityLabel(Calendar.current.weekdaySymbols[d - 1])
                                         .accessibilityAddTraits(on ? .isSelected : [])
                                     }
                                 }
@@ -134,12 +134,20 @@ struct SchedulePage: View {
                     if let hint = model.scheduleHint(for: builtAction) {
                         NoticeBox(lines: [hint])
                     }
-                    if kind == .calibrate {
+                    if actionKind == .calibrate {
                         Text("Only schedule calibration if the percentage drifts, for example sudden jumps or shutting down early. Each run adds a full charge cycle of wear, so a regular schedule isn't needed on a healthy battery.")
                             .font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Add task") { model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule)) }
+                    if let problem = timeProblem {
+                        NoticeBox(lines: [problem])
+                    }
+                    Button("Add task") {
+                        model.addTask(ScheduledTask(action: builtAction, start: start, rule: builtRule))
+                        // The new row appears further down the page: VoiceOver hears that it's there.
+                        model.announce("Added \(builtAction.title).")
+                    }
                         .plateauButton(.primary)
+                        .disabled(timeProblem != nil)
                 }
             }
 
@@ -156,7 +164,7 @@ struct SchedulePage: View {
                                 .foregroundStyle(t.enabled ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Theme.muted))
                             // The same few words as the form's menu when this Mac can't carry it out now.
                             let note = model.scheduleNote(for: t.action).map { ". " + $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
-                            Text((t.enabled ? "\(t.rule.title), next \(scheduler.nextOccurrence(of: t, after: Date()).map(formatDateTime) ?? "never")"
+                            Text((t.enabled ? "\(t.rule.title), next \(scheduler.next(t, now: now).map(formatDateTime) ?? "never")"
                                             : "\(t.rule.title), switched off") + note)
                                 .font(TypeScale.caption).foregroundStyle(Theme.muted)
                         }
@@ -166,6 +174,7 @@ struct SchedulePage: View {
                         Button {
                             recentlyDeleted = t
                             model.deleteTask(t.id)
+                            model.announce("Deleted \(t.action.title). Undo is under the tasks.")
                         } label: { Image(systemName: "trash") }
                             .plateauButton(.quiet)
                             .help("Delete task")
@@ -180,6 +189,7 @@ struct SchedulePage: View {
                         Button("Undo") {
                             model.addTask(gone)
                             recentlyDeleted = nil
+                            model.announce("Added \(gone.action.title) again.")
                         }
                         .plateauButton(.secondary)
                         .keyboardShortcut("z", modifiers: .command)
@@ -192,16 +202,19 @@ struct SchedulePage: View {
             PageSection(title: "Task history") {
                 if model.taskLog.isEmpty { Text("Nothing has run yet.").font(TypeScale.body).foregroundStyle(Theme.muted) }
                 ForEach(model.taskLog.prefix(30)) { e in
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Text(formatDateTime(e.ranAt)).font(TypeScale.caption.monospacedDigit()).foregroundStyle(Theme.muted)
                             .frame(width: 160, alignment: .leading)
-                        Text(e.action.title).font(TypeScale.body)
-                        Spacer()
-                        if e.outcome == "Done" {
-                            Chip(text: "Done", color: Theme.meadow)
-                        } else {
-                            Chip(text: e.outcome, color: Theme.slate, dashed: true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.action.title).font(TypeScale.body)
+                            // Any other outcome is a sentence, too long for a chip: it wraps under the action.
+                            if e.outcome != "Done" {
+                                Text(e.outcome).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
+                        Spacer()
+                        if e.outcome == "Done" { Chip(text: "Done", color: Theme.meadow) }
                     }
                 }
             }
@@ -212,23 +225,37 @@ struct SchedulePage: View {
 // MARK: - History
 
 struct HistoryPage: View {
-    @Environment(AppModel.self) private var model
     // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
     private let _range = State<Double>(initialValue: 86_400.0)
-    private var range: Double { get { _range.wrappedValue } nonmutating set { _range.wrappedValue = newValue } }
+
+    // The chosen range stays here, so it outlives a closed window.
+    var body: some View { WhileOpen { HistoryCharts(range: _range.projectedValue) } }
+}
+
+private struct HistoryCharts: View {
+    @Environment(AppModel.self) private var model
+    @Binding var range: Double
 
     var body: some View {
-        let samples = model.history.window(range, endingAt: Date())
+        let now = Date()
+        let samples = model.history.window(range, endingAt: now)
+        let dates = now.addingTimeInterval(-range)...now
         VStack(alignment: .leading, spacing: Space.xl) {
             Segmented(options: [("Hour", 3_600.0), ("Day", 86_400.0), ("Week", 604_800.0)], selection: _range.projectedValue,
                       label: "Time range")
 
-            chart("Charge") { LevelChart(samples: samples, limit: model.limitInForce, enforced: model.isEnforced, span: span) }
+            chart("Charge") { LevelChart(samples: samples, dates: dates, limit: model.chartLimit, enforced: model.isEnforced, span: span) }
             chart("Battery temperature", note: heatNote, empty: samples.filter { $0.temperatureC != nil }.count < 2) {
                 Chart {
-                    ForEach(samples.filter { $0.temperatureC != nil }) { s in
-                        LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
-                            .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                    ForEach(samples.filter { $0.temperatureC != nil }.lines(over: range, of: { $0.temperatureC ?? 0 })) { run in
+                        ForEach(run.samples) { s in
+                            LineMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0), series: .value("Run", run.id))
+                                .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                            if run.isLone {
+                                PointMark(x: .value("Time", s.timestamp), y: .value("°C", s.temperatureC ?? 0))
+                                    .foregroundStyle(ChartStyle.neutral).symbolSize(ChartStyle.dot)
+                            }
+                        }
                     }
                     // Ember means heat, so it marks only the heat threshold, and only where heat protection runs.
                     if heatRuns {
@@ -241,37 +268,58 @@ struct HistoryPage: View {
                             }
                     }
                 }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) °C") } } }
+                // A battery that kept one temperature still needs a scale to read it by.
+                .chartYScale(domain: .automatic(includesZero: false, dataType: Double.self) { d in
+                    if let lo = d.min(), let hi = d.max(), lo == hi { d = [lo - 1, hi + 1] }
+                })
+                .chartXScale(domain: dates)
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) °C").foregroundStyle(Theme.muted) } } }
+                .readableTimeAxis()
                 .accessibilityLabel("Battery temperature chart")
                 .accessibilityValue(Spoken.chart("Battery temperature", span: span, values: samples.compactMap(\.temperatureC).map { ($0 * 10).rounded() / 10 }, unit: "degrees Celsius")
                                     + (heatRuns ? String(format: " Heat threshold %.0f degrees.", model.settings.maxTemperatureC) : ""))
             }
             chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.", empty: samples.count < 2) {
                 Chart {
-                    ForEach(samples) { s in
+                    ForEach(samples.lines(over: range, of: { $0.batteryPowerW }, { $0.systemPowerW ?? 0 })) { run in ForEach(run.samples) { s in
                         // Status colours only where they mean their state: charging (meadow), battery power (ochre).
                         AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", max(0, s.batteryPowerW)),
-                                 series: .value("Series", "Charging"))
+                                 series: .value("Run", "Charging \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Charging"))
                         AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", min(0, s.batteryPowerW)),
-                                 series: .value("Series", "Powering the Mac"))
+                                 series: .value("Run", "Powering \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Powering the Mac"))
-                        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Series", "Battery"))
+                        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Run", "Battery \(run.id)"))
                             .foregroundStyle(by: .value("Series", "Battery"))
                             .lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW))
+                                .foregroundStyle(by: .value("Series", "Battery")).symbolSize(ChartStyle.dot)
+                        }
                         if let sys = s.systemPowerW {
-                            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Series", "Mac"))
+                            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Run", "Mac \(run.id)"))
                                 .foregroundStyle(by: .value("Series", "Mac"))
                                 // Solid: dashed means "not enforced" everywhere else in Plateau.
                                 .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
                         }
-                    }
+                    } }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
                 }
-                .chartForegroundStyleScale(["Battery": ChartStyle.neutral, "Mac": Theme.slate,
-                                            "Charging": Theme.meadow.opacity(0.45), "Powering the Mac": Theme.ochre.opacity(0.45)])
-                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) W") } } }
+                .chartXScale(domain: dates)
+                .chartForegroundStyleScale(domain: Self.powerSeries.map(\.name), range: Self.powerSeries.map(\.color))
+                .chartLegend(position: .bottom, alignment: .leading) {
+                    HStack(spacing: Space.s) {
+                        ForEach(Self.powerSeries, id: \.name) { s in
+                            HStack(spacing: Space.xs) {
+                                Circle().fill(s.color).frame(width: 7, height: 7)
+                                Text(s.name).font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
+                    .accessibilityHidden(true)   // the chart's own words say which way is charging
+                }
+                .chartYAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { Text("\(axisNumber(v)) W").foregroundStyle(Theme.muted) } } }
+                .readableTimeAxis()
                 .accessibilityLabel("Battery power chart")
                 .accessibilityValue(Spoken.chart("Battery power, positive while charging", span: span,
                                                  values: samples.map { ($0.batteryPowerW * 10).rounded() / 10 }, unit: "watts"))
@@ -279,15 +327,27 @@ struct HistoryPage: View {
             chart("Maximum capacity", note: "Changes slowly, over weeks. A flat line over a day is normal.",
                   empty: samples.filter { $0.healthPercent != nil }.count < 2) {
                 let health = samples.compactMap(\.healthPercent)
-                let lo = ((health.min() ?? 90) - 2).rounded(.down), hi = min(100, ((health.max() ?? 95) + 2).rounded(.up))
-                Chart(samples.filter { $0.healthPercent != nil }) { s in
-                    LineMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0))
-                        .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                let axis = CapacityAxis.range(health), lo = axis.lowerBound, hi = axis.upperBound
+                Chart(samples.filter { $0.healthPercent != nil }.lines(over: range, of: { $0.healthPercent ?? 0 })) { run in
+                    ForEach(run.samples) { s in
+                        LineMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0), series: .value("Run", run.id))
+                            .foregroundStyle(ChartStyle.neutral).lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("%", s.healthPercent ?? 0))
+                                .foregroundStyle(ChartStyle.neutral).symbolSize(ChartStyle.dot)
+                        }
+                    }
                 }
-                .chartYScale(domain: lo...hi)
+                .chartYScale(domain: axis)
+                .chartXScale(domain: dates)
+                .readableTimeAxis()
                 .accessibilityLabel("Maximum capacity chart")
                 .accessibilityValue(Spoken.chart("Maximum capacity", span: span, values: health.map { ($0 * 10).rounded() / 10 }, unit: "percent"))
-                .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)) } } }
+                .chartYAxis { AxisMarks(values: [lo, (lo + hi) / 2, hi]) { v in AxisGridLine(); AxisValueLabel { Text(String(format: "%.0f%%", v.as(Double.self) ?? 0)).foregroundStyle(Theme.muted) } } }
+            }
+            if samples.runs.count > 1 {
+                Text("Where a line breaks, nothing was read: the Mac was asleep, or Plateau was closed.")
+                    .font(TypeScale.footnote).foregroundStyle(Theme.muted)
             }
             Text(model.simulation
                  ? "\(model.history.samples.count) pretend samples, kept in memory only: the simulation saves nothing."
@@ -295,6 +355,16 @@ struct HistoryPage: View {
                 .font(TypeScale.footnote).foregroundStyle(Theme.muted)
         }
     }
+
+    /// A mark between whole numbers keeps its decimals: as whole numbers a quiet day's read "30, 30, 31, 31".
+    private func axisNumber(_ v: AxisValue) -> String {
+        signed((v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2))))
+    }
+
+    private static let powerSeries: [(name: String, color: Color)] = [
+        ("Battery", ChartStyle.neutral), ("Mac", Theme.slate),
+        ("Charging", Theme.meadow.opacity(0.45)), ("Powering the Mac", Theme.ochre.opacity(0.45)),
+    ]
 
     private var span: String { range <= 3_600 ? "last hour" : range <= 86_400 ? "last 24 hours" : "last week" }
 
@@ -349,7 +419,7 @@ struct HardwarePage: View {
             PageSection(title: "Helper") {
                 HelperSetupControls(state: helperSetup, running: model.helperActionRunning, result: model.helperActionResult,
                                     blocker: model.helperActionBlocker, startBlocker: model.helperActionBlocker(for: .start),
-                                    perform: { model.performHelperAction($0) })
+                                    perform: { model.performHelperAction($0) }, voiceOverRow: $voiceOverRow)
                 if let guide = model.safetyGuideURL {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                         Text("The Safety Guide says what each check does and how everything is put back.")
@@ -366,7 +436,7 @@ struct HardwarePage: View {
             }
             .id(DashboardNavigation.helperID)
 
-            if !helperUnused { SetupSection() }
+            if !helperUnused { SetupSection(voiceOverRow: $voiceOverRow) }
 
             ForEach(groups) { group in
                 PageSection(title: group.title) {

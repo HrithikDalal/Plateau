@@ -138,7 +138,7 @@ extension AppModel {
     /// run is going or when it can start. `helper` is the Helper section's state as shown, which names
     /// the step: install, start or update.
     func calibrationNotice(helper: HelperSetupState) -> PageNotice? {
-        guard controller.calibration == nil, let why = calibrationBlocker else { return nil }
+        guard controller.calibration == nil, let why = calibrationBlocker?.full else { return nil }
         if !readingLost && !canUse(.calibration) {
             // Named as the setup list names it, the way Settings names the Energy Mode check.
             let check = "the \(SetupRow.title(.adapterControl).lowercased()) check"
@@ -154,6 +154,8 @@ extension AppModel {
                 case .differentCode:
                     return PageNotice(text: "Calibration needs the helper that comes with this version of Plateau.",
                                       action: .showHelper, actionTitle: "Update helper…")
+                case .notAdmin:
+                    return PageNotice(text: "Calibration can't run here. \(HelperClient.adminsOnly)")
                 case .running, .unused:
                     return PageNotice(text: fresh, action: .showHelper, actionTitle: "Show helper")
                 }
@@ -163,7 +165,7 @@ extension AppModel {
                 return PageNotice(text: "Calibration can't run on this Mac: \(why.lowercasedFirst).")
             }
         }
-        // The same order as `calibrationBlockers`: macOS's limit comes before a busy helper.
+        // The same order as `calibrationBlocker`: macOS's limit comes before a busy helper.
         if !readingLost && limitHeldByMacOS && !canSetMacOSLimit {
             return PageNotice(text: "Calibration can't start: \(why.lowercasedFirst).", action: .batterySettings, actionTitle: "Battery Settings…")
         }

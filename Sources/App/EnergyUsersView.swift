@@ -45,11 +45,11 @@ private struct EnergyRow: View {
                 }
             }
             .frame(height: 8)
-            Text(String(format: "%.1f", user.impact)).font(TypeScale.smallValue).monospacedDigit()
+            Text(decimal(user.impact)).font(TypeScale.smallValue).monospacedDigit()
                 .frame(width: 44, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(user.name), energy impact \(String(format: "%.1f", user.impact))\(user.isApp ? "" : ", background process")")
+        .accessibilityLabel("\(user.name), energy impact \(decimal(user.impact))\(user.isApp ? "" : ", background process")")
     }
 
     @ViewBuilder private var icon: some View {

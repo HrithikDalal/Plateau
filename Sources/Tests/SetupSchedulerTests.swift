@@ -26,6 +26,17 @@ struct SetupSchedulerTests {
     }
     func at(_ s: TimeInterval) -> Date { schedT0.addingTimeInterval(s) }
 
+    /// The scheduler asks for a check only when the helper would start it: the same numbers on both sides.
+    @Test func theConditionsAreTheHelpers() {
+        #expect(SetupScheduler.chargerCheckMinimumPercent == AdapterVerification.minimumPercent)
+        #expect(SetupScheduler.raiseBy == MacOSLimitVerification.raiseBy)
+        #expect(SetupScheduler.underLimit == MacOSLimitVerification.underLimit)
+        #expect(SetupScheduler.headroom == MacOSLimitVerification.headroom)
+        #expect(SetupScheduler.noLimitMinimumPercent == MacOSLimitVerification.noLimitMinimumPercent)
+        #expect(SetupScheduler.chargingMA == MacOSLimitVerification.chargingMA)
+        #expect(SetupScheduler.offerGap > SetupCheckRunner.startGap)
+    }
+
     @Test func orderIsMetricsModeAdapterLimitLED() {
         var sched = SetupScheduler()
         var records: [CheckRecord] = []

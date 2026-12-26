@@ -77,7 +77,7 @@ struct BatteryUnreadableTests {
         let (mac, model) = dropAfterADischarge()
         #expect(model.dischargeBlocker?.short == "Battery unreadable")
         #expect(model.topUpBlocker?.short == "Battery unreadable")
-        #expect(model.calibrationBlocker == AppModel.readingLostReason.full)
+        #expect(model.calibrationBlocker?.full == AppModel.readingLostReason.full)
         model.setLowPowerMode(true)
         #expect(mac.pmsetCalls.isEmpty, "no source is guessed")
         #expect(model.lastActionMessage?.contains("can't read the battery") == true)

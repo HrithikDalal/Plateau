@@ -394,6 +394,7 @@ struct CalibrationTests {
     @Test func aStalledRunLetsTheMacSleep() {
         let c = Harness(); var s = ChargeSettings(); s.chargeLimit = 80
         c.startCalibration(now: t0)
+        #expect(c.step(snap(90), settings: s, now: t0).preventSleep)
         #expect(!c.step(snap(90), settings: s, now: t0 + CalibrationRun.stallInterval + 60).preventSleep)
     }
 
@@ -456,7 +457,6 @@ final class Harness {
 
 final class HeatHarness {
     var h = HeatProtection()
-    var pausedUntil: Date? { h.pausedUntil }
     func shouldPause(temperature: Double?, threshold: Double, enabled: Bool, now: Date) -> Bool {
         h.shouldPause(temperature: temperature, threshold: threshold, enabled: enabled, now: now)
     }

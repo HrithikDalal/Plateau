@@ -38,7 +38,7 @@ follows the other app. Hard requirements from the owner:
 
 ## Architecture
 
-- **Core** is pure and testable: the controller is a function of (reading, settings, time) → request.
+- **AppCore** is pure and testable: the controller is a function of (reading, settings, time) → request.
   The simulator models charge tapering, temperature and load, so scenarios like an overnight hold,
   heat under fast charging, a discharge on the charger and a full calibration run in milliseconds.
   Since 2026-12-23 it pretends to be this Mac: the charger switch and macOS's limit, no pause key.
@@ -54,16 +54,20 @@ follows the other app. Hard requirements from the owner:
   Mac nothing can, and the notice says so); where the limit is macOS's own Charge Limit,
   the gauge, stepper and VoiceOver offer 50–100% in steps of 5 (80–100% until 2026-12-23); heat threshold 25–50 °C (default 35); a 5-minute heat hold
   as the other app documents. (The sailing band, 1–20%, went with sailing on 2026-12-23.)
-- Calibration low target 10%; a stall warning after 4 h without finishing a charge phase.
+- Calibration low target 10%; a stall warning after 4 h of charging without the charge rising.
 - Schedule grace window 10 min; catch-up off by default; 200-entry log.
+- A repeating task keeps its time of day when the clocks or the time zone change; one that runs once keeps
+  its moment.
+- One Plateau at a time: a second copy opened from another folder says where the first one is and quits.
 - Heartbeat 30 s, watchdog timeout 90 s.
 - Admin group required to talk to the helper.
-- History: one sample a minute, kept for 7 days.
+- History: one sample a minute, kept for 7 days. Every five minutes only the samples `history.json` lacks are saved,
+  in `history-recent.json`; the whole file is written every six hours and on quitting.
 
 ## Left open
 
-- Not yet run on this Mac: heat protection, pauses, calibration and keep awake, the no-limit form of
-  the macOS Charge Limit check, and protocol 7. SAFETY §6 lists what has run.
+- Not yet run on this Mac: heat protection, calibration, keep awake, and the no-limit form of the macOS
+  Charge Limit check. SAFETY §1a and §6 list what has run.
 - This Mac has no SMC key that pauses charging. Its limit is macOS's own Charge Limit, which Plateau sets
   through the helper within 50–100% once the macOS Charge Limit check passes (SAFETY §1, §1a). `CHIE`
   (the charger switch) is the only SMC key Plateau writes. The MagSafe light (`ACLC`) failed its check on

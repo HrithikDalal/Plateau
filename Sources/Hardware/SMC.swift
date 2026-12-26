@@ -102,8 +102,6 @@ public final class SMC {
         return KeyInfo(size: Int(out.keyInfo.dataSize), type: Self.string(fromFourCC: out.keyInfo.dataType))
     }
 
-    public func exists(_ key: String) -> Bool { (try? keyInfo(key)) != nil }
-
     /// Total number of SMC keys (read-only).
     public func keyCount() -> Int {
         guard let r = try? read("#KEY"), r.bytes.count >= 4 else { return 0 }
@@ -156,7 +154,8 @@ public final class SMC {
         case "flt ":
             guard bytes.count >= 4 else { return nil }
             let raw = UInt32(bytes[0]) | UInt32(bytes[1]) << 8 | UInt32(bytes[2]) << 16 | UInt32(bytes[3]) << 24
-            return Double(Float(bitPattern: raw))
+            let value = Double(Float(bitPattern: raw))
+            return value.isFinite ? value : nil
         case "sp78":
             guard bytes.count >= 2 else { return nil }
             let raw = Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))

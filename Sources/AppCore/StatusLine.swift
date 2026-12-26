@@ -19,18 +19,6 @@ public enum StatusLine {
         }
     }
 
-    /// - Parameters:
-    ///   - requested: Plateau's own reason for what it asked for (`ControlOutput.reason`).
-    ///   - mode: what Plateau asked for.
-    ///   - enforced: whether that is being carried out on this Mac (by Plateau or by macOS's own limit).
-    ///   - limit: the limit in force.
-    /// Plateau's reason is shown only when it's carried out and true right now. Otherwise the line says
-    /// what the battery is really doing next to the limit, and leaves the "why not" to the notice.
-    public static func reason(requested: String, mode: ControlMode, enforced: Bool, limit: Int, physical p: Physical) -> String {
-        if enforced && matches(mode, limit: limit, physical: p) { return requested }
-        return describe(p, limit: limit)
-    }
-
     /// Whether Plateau's mode is what the battery is visibly doing. It can be enforced and still not match:
     /// macOS's limit holds 80% while the battery sits at 85% ("holding at the limit" would be false), or
     /// Plateau allows charging below the limit but macOS hasn't resumed yet ("charging" would be false).
@@ -39,7 +27,8 @@ public enum StatusLine {
         switch mode {
         case .discharging, .calibrating, .full: return true
         case .onBattery: return !p.pluggedIn
-        case .charging, .topUp: return p.pluggedIn && p.charging
+        // macOS can call it charging while the battery gives power (a weak charger): the current decides.
+        case .charging, .topUp: return p.pluggedIn && p.charging && !p.drawingOnBattery
         case .holding: return p.pluggedIn && !p.charging && !p.drawingOnBattery && p.percent <= limit
         case .heatPaused, .pausedByUser: return p.pluggedIn && !p.charging && !p.drawingOnBattery
         }
@@ -78,6 +67,8 @@ public enum LimitInput {
 
     /// A dragged or typed value, rounded to the step and kept inside the range.
     public static func snap(_ value: Double, range: ClosedRange<Int>, step: Int) -> Int {
+        // Into the range first: a link can hold a number too big to convert, which would stop the app.
+        let value = value.clamped(to: Double(range.lowerBound)...Double(range.upperBound))
         let stepped = Int((value / Double(step)).rounded()) * step
         return min(max(stepped, range.lowerBound), range.upperBound)
     }

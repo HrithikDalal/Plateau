@@ -183,7 +183,7 @@ struct MacOSLimitControllerTests {
         #expect(prefs.values.limit == 80 && !restarted.hasOutstandingChanges)
     }
 
-    /// Charge to Full Now sets the limit aside for one charge: "off" isn't what to go back to.
+    /// Charge to Full Now switches the limit off and keeps its number: "off" isn't what to go back to.
     @Test func aLimitSetWhileMacOSChargesToFullKeepsTheOriginal() throws {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let ctl = limitController(prefs)
@@ -1135,7 +1135,7 @@ struct MacOSLimitAppWiringTests {
         #expect(model.macOSLimitAwaitingNextPercent != nil, "still inside the grace")
         mac.run(90, model: model)                     // reads every 15 s: the grace ends by +120 s
         #expect(model.macOSLimitAwaitingNextPercent == nil)
-        #expect(model.lastActionMessage == "macOS hasn't taken the 80% Charge Limit; it still reports 90%. Set it in System Settings → Battery.")
+        #expect(model.lastActionMessage == "macOS hasn't taken the 80% Charge Limit; it still reports 90%. Set it in System Settings → Battery → Charging.")
         #expect(prefs.writes.count == 1)
     }
 
@@ -1164,7 +1164,7 @@ struct MacOSLimitAppWiringTests {
         mac.charging = true
         model.tick()
         model.setLimit(80)
-        mac.run(AppModel.awaitingCap - 100, model: model)
+        mac.run(MacOSLimitTracker.awaitingCap - 100, model: model)
         #expect(model.macOSLimitAwaitingNextPercent != nil, "a weak charger can take most of an hour for a percent")
         mac.run(200, model: model)
         #expect(model.macOSLimitAwaitingNextPercent == nil)
@@ -1368,7 +1368,7 @@ struct MacOSLimitLiftTests {
     @Test func calibrationRunsWithTheLimitLiftedAndPutsItBackWhenStopped() {
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let (mac, model) = start(prefs)
-        #expect(model.calibrationBlockers.isEmpty, "allowed once Plateau can lift macOS's limit")
+        #expect(model.calibrationBlocker == nil, "allowed once Plateau can lift macOS's limit")
         model.startCalibration()
         #expect(model.controller.calibration != nil)
         #expect(prefs.values.limit == 100)

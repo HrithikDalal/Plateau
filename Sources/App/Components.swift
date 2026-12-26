@@ -130,10 +130,11 @@ private struct AdjustableLimit: ViewModifier {
 }
 
 /// The gauge's fill: the state colour, lit from above. While energy flows, a soft highlight drifts
-/// along it.
+/// along it, and rests while nobody can see the window.
 private struct StrataFill: View {
     let color: Color
     let flow: GaugeFlow
+    @Environment(\.plateauOnScreen) private var onScreen
 
     var body: some View {
         GeometryReader { geo in
@@ -147,7 +148,7 @@ private struct StrataFill: View {
                                               startPoint: .top, endPoint: .bottom))
                     .frame(height: h)
                 if flow != .none {
-                    TimelineView(.animation(minimumInterval: 1 / 30)) { t in
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !onScreen)) { t in
                         let period = 2.6
                         let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
                         let p = flow == .into ? phase : 1 - phase
@@ -425,7 +426,7 @@ struct ActionMessageBar: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "info.circle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.slate)
                     .accessibilityHidden(true)
-                Text(message).font(TypeScale.caption).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                Text(message).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.dismissActionMessage() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
@@ -554,7 +555,7 @@ struct FeatureBadge: View {
     @Environment(\.plateauSimulated) private var simulated
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        if simulated, let s = status, s.state == .works || s.state == .approximate {
+        if simulated, let s = status, s.state.canAct {
             Chip(text: "Simulated", color: Theme.dusk, symbol: "flask", dashed: true)
                 .help("Works against the simulated battery only. Says nothing about this Mac.")
         } else if let s = status, s.state != .works {
@@ -562,7 +563,7 @@ struct FeatureBadge: View {
             // that needs the helper leads to the Helper section, where it's installed or started.
             let toHelper = s.state == .needsHelper
             Button {
-                if toHelper { showHelperSection(openWindow) } else { openDashboard(openWindow, page: .hardware, feature: s.name) }
+                openDashboard(openWindow, page: .hardware, feature: toHelper ? nil : s.name, helper: toHelper)
             } label: {
                 // The pill is about 18 pt tall; the click area reaches 4 pt above and below it without
                 // moving anything around it (small hit targets).
@@ -576,14 +577,6 @@ struct FeatureBadge: View {
             .accessibilityHint("\(s.detail) Opens \(toHelper ? "the helper in " : "")Hardware & Safety.")
         }
     }
-}
-
-/// Opens Hardware & Safety at its Helper section, where the helper is installed, started or updated
-/// (and setting up on this Mac follows). The same route as the first-launch offer's Install.
-@MainActor
-func showHelperSection(_ openWindow: OpenWindowAction) {
-    DashboardNavigation.shared.focusHelper = true
-    openDashboard(openWindow, page: .hardware)
 }
 
 // MARK: - Buttons
@@ -633,7 +626,7 @@ struct PlateauButtonStyle: ButtonStyle {
                 .font(TypeScale.button)
                 .padding(.horizontal, Space.m).padding(.vertical, 6)
                 .foregroundStyle(!isEnabled ? AnyShapeStyle(Theme.muted) : kind == .primary ? AnyShapeStyle(Color.white) : (kind == .quiet ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.ink(tint))))
-                .background(DisabledAwareBackground(enabled: isEnabled, fill: background))
+                .background(DisabledAwareBackground(enabled: isEnabled, fill: background, outline: outline))
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .contentShape(Rectangle())
                 .tracksHover(_hovering.projectedValue)
@@ -644,6 +637,15 @@ struct PlateauButtonStyle: ButtonStyle {
             case .primary: return hovered ? Theme.strongHover(tint) : Theme.strong(tint)
             case .secondary: return tint.opacity(hovered ? Palette.hoverTint : 0.14)
             case .quiet: return Color.primary.opacity(hovered ? 0.13 : 0.06)
+            }
+        }
+
+        /// Drawn only with Increase Contrast: the pale fill alone doesn't show where the button ends.
+        private var outline: Color {
+            switch kind {
+            case .primary: return .clear
+            case .secondary: return Theme.line(tint, 0)
+            case .quiet: return Theme.primary(0)
             }
         }
     }
@@ -659,9 +661,11 @@ extension View {
 struct DisabledAwareBackground: View {
     let enabled: Bool
     let fill: Color
+    var outline: Color = .clear
     var body: some View {
         if enabled {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(outline, lineWidth: 1))
         } else {
             RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
@@ -767,6 +771,12 @@ struct StatValue: View {
     var detailInfo: String? = nil
 
     var body: some View {
+        // With a button on the detail line it's one group, or VoiceOver reads that button after the
+        // next statistic in the row.
+        if detailInfo != nil { content.accessibilityElement(children: .contain) } else { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Space.xs) {
                 // Icons in a fixed-width column, so titles start in line whatever the symbol's width.
@@ -784,7 +794,7 @@ struct StatValue: View {
             HStack(spacing: Space.xs) {
                 Text(detail ?? " ").font(TypeScale.footnote).foregroundStyle(Theme.muted)   // placeholder keeps rows aligned
                     .accessibilityHidden(true)
-                if let detail, let detailInfo { InfoButton(text: detailInfo, about: detail) }
+                if let detail, let detailInfo { InfoButton(text: detailInfo, about: Spoken.words(detail)) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -852,6 +862,9 @@ struct PowerFlowView: View {
                  tint: batteryW > 0.5 ? Theme.meadow : (batteryW < -0.5 ? Theme.ochre : nil))
         }
         .frame(maxWidth: .infinity)
+        // One group, so the note below is heard once and not on every node.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Power flow")
         // macOS refreshes the battery's current about once a minute; the Mac's and the charger's are live.
         .help("The battery's reading can be up to a minute old, and the others are live, so these don't always add up.")
     }
@@ -876,6 +889,7 @@ struct PowerFlowView: View {
             Text(value).font(TypeScale.smallValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
         }
         .frame(minWidth: compact ? 58 : 80)
+        .fixedSize(horizontal: true, vertical: false)       // as wide as its words, so they don't spill out
     }
 
     /// Solid line with an arrow = power flowing. Dashed = no flow on this leg.
@@ -921,8 +935,7 @@ struct SettingRow<Control: View>: View {
     @ViewBuilder var control: Control
 
     private var unavailable: Bool {
-        guard disableWhenUnavailable, let s = feature?.state else { return false }
-        return s != .works && s != .approximate
+        disableWhenUnavailable && feature?.state.canAct == false
     }
 
     var body: some View {
@@ -996,7 +1009,78 @@ struct KeepAwakeMenu: View {
         .tint(Theme.ink(Theme.plateau))
         .fixedSize()
         .help(model.sleepControlIsReal ? "Stops the Mac sleeping when idle" : "In the simulation nothing is held")
+        // The name goes on a group around the menu: on a Menu itself macOS drops the label and the value,
+        // and VoiceOver hears only "Off, menu button".
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Keep awake")
-        .accessibilityValue(control.status(now: model.snapshot?.timestamp ?? Date()))
+    }
+}
+
+// MARK: - Work only while seen
+
+/// Whether any of the window can be seen: false while it's closed, minimised, wholly covered or on another
+/// Space, and while the display sleeps.
+private struct OnScreenKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var plateauOnScreen: Bool {
+        get { self[OnScreenKey.self] }
+        set { self[OnScreenKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Tells the views inside whether their window can be seen (`plateauOnScreen`). Put it on a window's root.
+    func reportsOnScreen() -> some View { modifier(ReportsOnScreen()) }
+}
+
+private struct ReportsOnScreen: ViewModifier {
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _onScreen = State<Bool>(initialValue: true)
+
+    func body(content: Content) -> some View {
+        content.environment(\.plateauOnScreen, _onScreen.wrappedValue)
+            .background(OcclusionReader { if $0 != _onScreen.wrappedValue { _onScreen.wrappedValue = $0 } })
+    }
+}
+
+/// An invisible view that follows its window's occlusion state: SwiftUI has no word for it.
+private struct OcclusionReader: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader(onChange) }
+    func updateNSView(_ view: Reader, context: Context) { view.onChange = onChange }
+
+    final class Reader: NSView {
+        var onChange: (Bool) -> Void
+        init(_ onChange: @escaping (Bool) -> Void) { self.onChange = onChange; super.init(frame: .zero) }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func viewWillMove(toWindow new: NSWindow?) {
+            let name = NSWindow.didChangeOcclusionStateNotification
+            if let window { NotificationCenter.default.removeObserver(self, name: name, object: window) }
+            if let new { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: new) }
+        }
+        /// Once SwiftUI is done updating: it's making this view now.
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { [weak self] in self?.changed() } }
+        @objc private func changed() { onChange(window?.occlusionState.contains(.visible) ?? false) }
+    }
+}
+
+/// A page's content, only while its window is open. SwiftUI keeps a closed window's views and goes on
+/// redrawing them at every reading, so a costly page is let go when it closes and made again when it opens.
+/// What the user typed or chose must be kept outside.
+struct WhileOpen<Content: View>: View {
+    @ViewBuilder var content: Content
+    // SwiftUI's @State macro plugin ships only with Xcode; State is stored directly instead.
+    private let _open = State<Bool>(initialValue: true)
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if _open.wrappedValue { content }
+        }
+        .onAppear { _open.wrappedValue = true }
+        .onDisappear { _open.wrappedValue = false }
     }
 }

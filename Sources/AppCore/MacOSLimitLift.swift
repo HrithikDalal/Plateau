@@ -15,8 +15,9 @@ public enum MacOSLimitMove: Equatable, Sendable {
     case finished
     /// The limit is one Plateau never set: somebody chose it meanwhile. It stays, and the record is cleared.
     case changedElsewhere(now: Int?, yours: Int)
-    /// macOS's limit is off, or macOS set it aside to charge to 100%. Nothing is sent: Plateau can't
-    /// switch it off again afterwards. A record stays, and is acted on once the limit is on again.
+    /// macOS's limit is off: Charge to Full Now, or 100% in System Settings. Nothing is sent: Plateau can't
+    /// switch it off again afterwards. macOS leaves it off (SAFETY §1a), so the person sets a limit again; a
+    /// record stays in case the limit does come on with the temporary value.
     case limitOff
 }
 
@@ -34,7 +35,8 @@ extension ChargeController {
         guard let yours = macOSLimitLiftedFrom else {
             guard let wanted else { return .none }
             guard let now = prefs.limitOn else { return .limitOff }
-            guard wanted == 100 ? now < 100 : wanted < now else { return .none }
+            // A pause during a Top up can sit above the limit that is there.
+            guard wanted < now || (wanted > now && (wanted == 100 || topUpActive)) else { return .none }
             return record(yours: now, send: wanted, over: now)
         }
         let known = [macOSLimitLiftedTo ?? 100, macOSLimitLiftedBefore]
@@ -74,6 +76,13 @@ extension ChargeController {
         guard let yours = macOSLimitLiftedFrom else { return nil }
         let sent = macOSLimitLiftedTo ?? 100
         return sent == wanted ?? yours ? macOSLimitLiftedBefore ?? sent : sent
+    }
+
+    /// The last request had no answer, so either of two values may be there, neither of them the person's.
+    /// Asking for another one now would forget one of the two, and it would then pass for the person's choice.
+    public func macOSLimitUnsure(before wanted: Int?) -> Bool {
+        guard let yours = macOSLimitLiftedFrom, let before = macOSLimitLiftedBefore, before != yours else { return false }
+        return (wanted ?? yours) != macOSLimitLiftedTo
     }
 
     /// Another limit is there than the one Plateau set, but the person has since chosen `yours` in Plateau:

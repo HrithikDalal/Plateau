@@ -17,7 +17,7 @@ enum Verification {
             fputs("""
             Refusing to run as root from a location a normal user can change: \(why).
             Copy this build to a new root-owned folder first, and use that copy for --reset too
-            (docs/SAFETY.md §4; the folder name is up to you, docs/HANDOFF-NEXT.md says which to use):
+            (docs/SAFETY.md §4). Replace N with a number you haven't used:
               sudo install -d -o root -g wheel -m 755 /var/tmp/plateau-verify-N
               sudo install -o root -g wheel -m 755 build/com.plateau.helper /var/tmp/plateau-verify-N/
 
@@ -211,6 +211,8 @@ enum Verification {
         case .inconclusive(let why):
             env.log("Result: INCONCLUSIVE (\(why)). Leave macOSChargeLimit off. The original values were restored.")
             env.log("This means the check couldn't confirm it, not that it doesn't work.")
+        case .interrupted(MacOSLimitVerification.changedElsewhereNote):
+            env.log("Stopped early (\(MacOSLimitVerification.changedElsewhereNote)). The newer limit was left as it is.")
         case .interrupted(let why): env.log("Stopped early (\(why)). The original values were restored; check --macos-limit.")
         case .restoreFailed(let why):
             env.log("Result: RESTORE FAILED (\(why)). The preferences weren't put back: run --reset, then check System Settings → Battery.")

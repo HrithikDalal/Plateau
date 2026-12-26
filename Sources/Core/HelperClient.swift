@@ -22,6 +22,8 @@ public enum HelperConnection: Equatable, Sendable {
 
 /// Talks to the root helper over its Unix socket. One request per connection.
 public enum HelperClient {
+    /// The socket is root:admin 0660: the kernel refuses a standard account, however well the helper runs.
+    public static let adminsOnly = "Plateau's helper only answers administrator accounts, and this account isn't one."
     /// How long the app waits for a reply, in seconds.
     public static let defaultTimeout = 2
 
@@ -36,6 +38,7 @@ public enum HelperClient {
         public var description: String {
             switch self {
             case .notInstalled: return "Helper not installed"
+            case .connectFailed(EACCES): return HelperClient.adminsOnly
             case .connectFailed(let e): return "Can't reach helper (\(String(cString: strerror(e))))"
             case .io(let s): return s
             case .badResponse: return "Unreadable helper response"

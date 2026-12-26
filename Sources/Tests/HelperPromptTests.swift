@@ -97,7 +97,7 @@ final class HelperPromptTests {
         #expect(HelperPrompt.what.contains("password once"))
         #expect(HelperPrompt.afterwards.hasPrefix("Then Plateau checks each feature on this Mac by itself"))
         // The checks' longest changes, as docs/SAFETY.md §2a gives them: not "a minute".
-        #expect(HelperPrompt.afterwards.contains("up to 5 minutes") && HelperPrompt.afterwards.contains("up to 15"))
+        #expect(HelperPrompt.afterwards.contains("up to 2.5 minutes") && HelperPrompt.afterwards.contains("up to 15"))
         for words in [HelperPrompt.title, HelperPrompt.what, HelperPrompt.afterwards, HelperPrompt.later] {
             #expect(!words.contains("charge controller") && !words.contains("daemon") && !words.contains("privileged"))
         }

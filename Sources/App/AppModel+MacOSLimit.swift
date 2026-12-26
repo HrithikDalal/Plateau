@@ -18,17 +18,34 @@ extension AppModel {
     /// After the helper refused a change, wait this long before asking again; after no answer, less.
     static let liftRetryDelay: TimeInterval = 30
     static let noAnswerRetryDelay: TimeInterval = 10
+    /// How long a limit chosen in Plateau goes before another that the helper reports next.
+    static let choiceStands: TimeInterval = 600
     /// After a refused heat pause, the next one waits as long as between two heat pauses.
     static let heatRetryDelay: TimeInterval = 300
 
-    /// The preferences say macOS's limit is off (or macOS is charging to 100% with it set aside).
+    /// The preferences say macOS's limit is off: Charge to Full Now, or 100% in System Settings.
     var limitPrefsOff: Bool { link.macOSLimitPrefs.map { $0.limitOn == nil } ?? false }
+
+    /// Plateau can set macOS's limit, and it's off: macOS charges to 100% until one is set again. Not while a
+    /// limit just chosen is on its way.
+    var limitSwitchedOff: Bool {
+        canSetMacOSLimit && limitPrefsOff && limitWork.outstanding == 0 && limitInForce >= 100
+    }
+
+    /// Under "Charge limit" in the popover: whose limit it is. Nil when there's nothing to say.
+    var limitSource: String? {
+        if nothingHoldsALimit || limitSwitchedOff { return "Off in macOS" }
+        return limitHeldByMacOS || canSetMacOSLimit ? "macOS's own limit" : nil
+    }
 
     /// The limit macOS should hold for a while instead of the user's: a pause's level, else 100% for Top up
     /// and calibration (which charge to 100%), else none. The simulator's are pretend: they never want one.
+    /// Only calibration's two charge steps lift it. In the discharge steps it's back: asleep, with the
+    /// charger on, the battery would otherwise charge to 100% again.
     var temporaryLimitWanted: Int? {
         guard !simulation else { return nil }
-        return requested.limitHold ?? (controller.topUpActive || controller.calibration != nil ? 100 : nil)
+        let calibrationCharges = controller.calibration.map { $0.phase == .chargeToFull || $0.phase == .rechargeToFull } ?? false
+        return requested.limitHold ?? (controller.topUpActive || calibrationCharges ? 100 : nil)
     }
 
     /// The limit the person chose, whether or not macOS follows it yet: what a pause is measured against.
@@ -38,17 +55,15 @@ extension AppModel {
             ?? link.macOSLimitPrefs?.limitOn ?? limitInForce
     }
 
-    /// macOS still holds another limit than the one the person set from Plateau, and says so.
+    /// macOS still holds another limit (or none) than the one the person set from Plateau, and says so.
     var limitSetByHandWaits: Bool {
-        guard limitHeldByMacOS, snapshot?.isPluggedIn == true, let chosen = link.macOSLimitPrefs?.limitOn, macOSLimit != chosen else { return false }
+        guard limitHeldByMacOS || macOSLimitOff, snapshot?.isPluggedIn == true, let chosen = link.macOSLimitPrefs?.limitOn, macOSLimit != chosen else { return false }
         return limitWork.neverTaken == chosen
             || (limitWork.setByHand == chosen && macOSLimitAwaitingNextPercent?.value == chosen)
     }
 
     /// The helper has reported the preferences since the last change was asked for, and none is under way.
-    private var limitPrefsAreCurrent: Bool {
-        limitWork.outstanding == 0 && link.macOSLimitPrefsCount > limitWork.prefsNeededPast
-    }
+    private var limitPrefsAreCurrent: Bool { limitWork.outstanding == 0 && limitPrefsHeard }
 
     /// A heat pause goes on as long as its limit is there, as last heard: while the helper can't be reached
     /// for a moment, and where Plateau may no longer set the limit. The charger isn't switched off too.
@@ -68,6 +83,7 @@ extension AppModel {
         guard !simulation else { putBackWhileSimulating(); return }
         guard limitPrefsAreCurrent, let prefs = link.macOSLimitPrefs,
               !setupCheckInProgress(now: currentDate()) else { return }
+        forgetUnseenLimit(unless: prefs.limitOn)        // chosen again in System Settings since
         // Where Plateau can't change the limit it still looks: the helper may have put it back itself (the
         // limit's check was switched off), or somebody chose another.
         let mayChange = canSetMacOSLimit
@@ -102,8 +118,9 @@ extension AppModel {
             lastActionMessage = Self.changedWhileLiftedMessage(now, back: yours, ended: ended)
         case .limitOff:
             guard hold != nil else { return }
-            endHolds(saying: "macOS's Charge Limit was switched off, or macOS is charging to 100%"
-                     + (controller.macOSLimitLiftedFrom.map { ". Your \($0)% limit comes back once it's on again" } ?? ""))
+            // macOS doesn't switch it on again after Charge to Full Now (SAFETY §1a), so don't promise that.
+            endHolds(saying: "macOS's Charge Limit was switched off, so it charges to 100%"
+                     + (controller.macOSLimitLiftedFrom.map { ". Set your \($0)% limit again to get it back" } ?? ""))
         }
     }
 
@@ -111,6 +128,11 @@ extension AppModel {
     /// have told of it: theirs from Plateau is the later choice.
     private func replacesEarlierChoice(_ now: Int?) -> Bool {
         guard let chosen = limitWork.chosenMeanwhile, link.macOSLimitPrefsSince <= chosen.afterReply + 1, let now else { return false }
+        // The helper is asked at once. After a long outage the limit there is more likely the later choice.
+        guard (0..<Self.choiceStands).contains(currentDate().timeIntervalSince(chosen.at)) else {
+            limitWork.chosenMeanwhile = nil
+            return false
+        }
         // Kept until a reply made after the choice: System Settings may have moved again before it.
         if link.macOSLimitPrefsCount > chosen.afterReply { limitWork.chosenMeanwhile = nil }
         controller.replaceLimit(now, with: chosen.value)
@@ -163,6 +185,7 @@ extension AppModel {
         refreshHelper(force: false)     // nothing else asks it here, and a limit that was off may be on again
         var next = controller
         let known = limitPrefsAreCurrent ? link.macOSLimitPrefs : nil
+        if known == nil, controller.macOSLimitUnsure(before: nil) { return }        // that answer tells
         switch next.reconcileMacOSLimit(wanted: nil, prefs: known ?? MCLValues(featureState: 1, limit: likely)) {
         case .none, .limitOff: return
         case .finished: controller = next
@@ -279,7 +302,9 @@ extension AppModel {
         var prefs = MCLValues(featureState: 1, limit: likely)
         if limitPrefsAreCurrent, let known = link.macOSLimitPrefs { prefs = known }
         // A limit last heard of as off may be on again.
-        if prefs.limitOn == nil, let r = helperSendAndWait(HelperRequest(command: .status)) {
+        let unsure = !limitPrefsAreCurrent && controller.macOSLimitUnsure(before: wanted)
+        if unsure || prefs.limitOn == nil {
+            guard let r = helperSendAndWait(HelperRequest(command: .status)) else { return false }
             _ = takeLimitReply(r)
             guard limitPrefsHeard, let now = link.macOSLimitPrefs else { return false }
             prefs = now
@@ -309,7 +334,10 @@ extension AppModel {
                 let outcome = takeLimitReply(r)
                 if outcome == .done { macOSLimitTracker.sent(value, at: currentDate()) }
                 lastSystemLimitRead = .distantPast
-                guard outcome == .done || outcome == .changedElsewhere, limitPrefsHeard, let now = link.macOSLimitPrefs else { return false }
+                guard outcome == .done || outcome == .changedElsewhere, limitPrefsHeard, let now = link.macOSLimitPrefs else {
+                    if case .refused = outcome, !limitPrefsHeard { controller.forgetUnsentLimitChange() }   // no helper to ask
+                    return false
+                }
                 prefs = now
             }
         }
@@ -317,6 +345,9 @@ extension AppModel {
     }
 
     private var limitPrefsHeard: Bool { link.macOSLimitPrefsCount > limitWork.prefsNeededPast }
+
+    /// The helper has named the preferences before, but they may have changed since.
+    var limitPrefsOutdated: Bool { link.macOSLimitPrefs != nil && !limitPrefsHeard }
 
     /// `ended`: what the change stopped ("the pause"), nil when nothing was running any more.
     static func changedWhileLiftedMessage(_ now: Int?, back: Int, ended: String?) -> String {
@@ -345,7 +376,7 @@ extension AppModel {
         /// macOS doesn't seem to hold the pause's limit: judged by the reply after this many.
         var holdDoubtedAfterReply: Int?
         /// A limit the person chose while Plateau had it changed, and the replies heard until then.
-        var chosenMeanwhile: (value: Int, afterReply: Int)?
+        var chosenMeanwhile: (value: Int, afterReply: Int, at: Date)?
         /// macOS didn't hold the limit for heat protection: the charger switch does it until the next unplug.
         var heatHoldFailed = false
         /// The helper refused a heat pause: the limit is tried again after a while.

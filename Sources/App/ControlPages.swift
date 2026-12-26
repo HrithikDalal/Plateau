@@ -13,7 +13,9 @@ struct ChargeControlPage: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Limit") {
                 SettingRow(title: "Charge limit",
-                           detail: model.canSetMacOSLimit
+                           detail: model.limitSwitchedOff
+                               ? "macOS's Charge Limit is off, so the battery charges to 100%. Charge to Full Now switches it off, and so does 100% in System Settings. Choose a limit here to switch it on again."
+                               : model.canSetMacOSLimit
                                ? "Plateau sets macOS's own Charge Limit, from \(LimitInput.macOSRange.lowerBound)% to 100%. macOS keeps it, also when Plateau is closed, and lets the battery rest a little under it. System Settings goes no lower than 80%, so moving its slider replaces a lower limit."
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint
@@ -139,15 +141,10 @@ struct CalibrationPage: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.plateauRenderAsNormalMode) private var asNormal
 
-    /// The Helper section's state as Hardware & Safety shows it (the renderer's preview has none: not installed).
-    private var helperShown: HelperSetupState {
-        asNormal && model.helperSetup == .unused ? .notInstalled : model.helperSetup
-    }
-
     var body: some View {
         let run = model.controller.calibration
         // Why it can't start, said once, with the way on: no badge beside the button then.
-        let notice = model.calibrationNotice(helper: helperShown)
+        let notice = model.calibrationNotice(helper: model.helperSetupShown(asNormal: asNormal))
         VStack(alignment: .leading, spacing: Space.xl) {
             PageSection(title: "Progress", accessory: {
                 HStack(spacing: Space.s) {
@@ -158,7 +155,7 @@ struct CalibrationPage: View {
                         Button("Calibrate…") { model.startCalibrationAfterConfirming() }
                             .plateauButton(.primary, tint: Theme.dusk)
                             .disabled(model.calibrationBlocker != nil)
-                            .help(model.calibrationBlocker ?? "")
+                            .help(model.calibrationBlocker?.full ?? "")
                     }
                 }
             }) {
@@ -178,7 +175,9 @@ struct CalibrationPage: View {
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
                     Text("Calibration started \(formatDateTime(run.startedAt)).")
                         .font(TypeScale.caption).foregroundStyle(Theme.muted)
-                    if run.isStalled(now: Date()) {
+                    if model.calibrationWaitsForCharger {
+                        NoticeBox(lines: ["The Mac is unplugged. This step goes on when you plug in the charger."])
+                    } else if run.isStalled(now: Date()) {
                         NoticeBox(lines: ["No progress for 4 hours. If macOS's Charge Limit, Optimized Charging or another battery app stops charging at 80%, this step can't finish. Turn it off or stop calibration."])
                     }
                 } else if let done = model.controller.lastCalibrationCompleted {
@@ -192,7 +191,7 @@ struct CalibrationPage: View {
                     NoticeBox(lines: [notice.text], action: notice.action.map { action in
                         (title: notice.actionTitle ?? "", run: {
                             switch action {
-                            case .showHelper: showHelperSection(openWindow)
+                            case .showHelper: openDashboard(openWindow, page: .hardware, helper: true)
                             case .batterySettings: model.openBatterySettings()
                             }
                         })
@@ -205,7 +204,7 @@ struct CalibrationPage: View {
                     bullet("Heat protection pauses until it finishes.")
                     bullet("The two discharge steps run from the battery while still plugged in.")
                     bullet("A charge step ends only when the battery reports full and stops taking current, not just when it shows 100%.")
-                    bullet("The low point is \(model.settings.calibrationLowPercent)%. If the Mac sleeps, discharging pauses and continues on wake.")
+                    bullet("The low point is \(model.settings.calibrationLowPercent)%. If the Mac sleeps, the battery charges meanwhile and discharging starts again on wake, so keep the lid open.")
                 }
             }
         }

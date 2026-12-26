@@ -42,6 +42,14 @@ public enum MenuBarStyle: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// The time or power beside the icon, in words; nil when the text is the charge, which is always said.
+    public func spoken(for s: BatterySnapshot?, toFullMeaningful: Bool = true) -> String? {
+        guard let s, let text = text(for: s, toFullMeaningful: toFullMeaningful), !text.hasSuffix("%") else { return nil }
+        guard self == .iconAndTime else { return Spoken.powerNode("battery", display: "resting", batteryWatts: s.batteryPowerW) }
+        let m = (s.isPluggedIn ? s.minutesToFull : s.minutesToEmpty) ?? 0
+        return Spoken.words(formatDuration(m)) + (s.isPluggedIn ? " until full" : " left")
+    }
+
     /// Settings saved before this option existed only had "show the percentage".
     public static func migrated(showPercent: Bool) -> MenuBarStyle { showPercent ? .iconAndPercent : .iconOnly }
 }

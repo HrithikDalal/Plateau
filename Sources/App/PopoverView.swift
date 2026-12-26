@@ -17,10 +17,7 @@ struct MenuBarLabel: View {
             if let text { Text(text).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.readingLost && !model.isPureSimulation ? "Plateau, battery unreadable"
-                            : Spoken.menuBar(percent: model.snapshot?.percent,
-                                             state: model.snapshot == nil ? nil : (model.isEnforced ? model.statusTitle : "not enforced"),
-                                             simulated: model.isPureSimulation))
+        .accessibilityLabel(model.menuBarSpoken)
         // The right-click menu (AppKit) opens the dashboard through this.
         .onAppear { DashboardOpener.open = { page in openDashboard(openWindow, page: page) } }
         // The first-launch helper offer is a sheet on the dashboard; this label is the one view that
@@ -84,8 +81,8 @@ struct ModeBannerView: View {
     var linksToHardware = true
 
     /// Whether a banner shows at all: pretend data, or nothing Plateau can change.
-    @MainActor static func isShown(_ model: AppModel, asNormal: Bool = false) -> Bool {
-        model.isPureSimulation || (model.previewProbe != nil && !asNormal)
+    @MainActor static func isShown(_ model: AppModel) -> Bool {
+        model.isPureSimulation || model.previewProbe != nil
             || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
@@ -112,13 +109,15 @@ struct ModeBannerView: View {
             helperBanner(held + "Plateau's helper is stopped, so Plateau changes nothing.",
                          action: "Start helper…", .start, note: "Start it below, under Helper.")
         case .differentCode:
-            helperBanner(held + "Plateau's helper is from another version of Plateau, so Plateau changes nothing until it's updated.",
+            helperBanner(held + model.otherVersionWords,
                          action: "Update helper…", .update, note: "Update it below, under Helper.")
         case .running:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: held + model.chargingWaitWords,
                        link: linksToHardware ? ("See the checks in Hardware & Safety", { openDashboard(openWindow, page: .hardware, helper: true) }) : nil,
                        note: linksToHardware ? nil : "The checks are below, under Setting up on this Mac.")
+        case .notAdmin:
+            ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate, message: held + HelperClient.adminsOnly)
         case .unused:
             ModeBanner(symbol: "eye", title: "Monitoring only", color: Theme.slate,
                        message: held + "Plateau reads the battery and changes nothing.",
@@ -324,7 +323,8 @@ struct PopoverView: View {
             Surface(padding: Space.m) {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Last 24 hours").font(TypeScale.heading)
-                    LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
+                    let now = Date()
+                    LevelChart(samples: model.history.window(86_400, endingAt: now), dates: now.addingTimeInterval(-86_400)...now, limit: model.chartLimit, enforced: model.isEnforced)
                         .frame(height: 80)
                 }
             }
@@ -369,18 +369,19 @@ struct PopoverView: View {
     }
 
     private func readout(_ s: BatterySnapshot) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
+        // The status sits beside the percentage only, so the lines under it have the whole width.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top) {
                 percentText(s.percent, size: 46, tint: model.gaugeColor)
-                Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true,
-                                          macOSLoweringTo: model.macOSLoweringTo)).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
-                    Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
-                }
+                Spacer()
+                model.statusChip
+                    .padding(.top, Space.s)
             }
-            Spacer()
-            model.statusChip
-                .padding(.top, Space.s)
+            Text(s.physicalDescription(chargerHeldOff: model.chargerShownOff, returnAsked: model.chargerReturnAsked, compact: true,
+                                      macOSLoweringTo: model.macOSLoweringTo)).font(TypeScale.caption).foregroundStyle(Theme.muted)
+            if let t = s.timeDescription(toFullMeaningful: model.timeToFullMeaningful, chargerHeldOff: model.chargerShownOff) {
+                Text(t).font(TypeScale.caption).foregroundStyle(Theme.muted)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.spokenReadout(s, compact: true))
@@ -417,10 +418,8 @@ struct PopoverView: View {
         HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Charge limit").font(TypeScale.heading)
-                if model.limitHeldByMacOS || model.canSetMacOSLimit {
-                    Text("macOS's own limit").font(TypeScale.footnote).foregroundStyle(Theme.muted)
-                } else if model.nothingHoldsALimit {
-                    Text("Off in macOS").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                if let source = model.limitSource {
+                    Text(source).font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
@@ -435,7 +434,7 @@ struct PopoverView: View {
                 Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                     .fixedSize()
-                    .help("Opens System Settings → Battery, where macOS's Charge Limit is set (80% to 100%)")
+                    .help(AppModel.batterySettingsHelp)
             } else if !model.limitControlEditable {
                 // Nothing Plateau may change holds a limit (macOS's not read yet): the value, no control.
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)
@@ -452,9 +451,7 @@ struct PopoverView: View {
         let c = model.controller
         let dischargeWhy = model.dischargeBlocker
         let topUpWhy = model.topUpBlocker
-        let calibrateWhy: (full: String, short: String)? = model.calibrationBlocker.map { full in
-            (full, !model.canUse(.calibration) ? model.unavailableReason(.calibration).short : "macOS's limit is on")
-        }
+        let calibrateWhy = model.calibrationBlocker
         return HStack(spacing: Space.s) {
             // A running automatic discharge can be stopped here too; stopping it switches the setting off, and says so.
             if c.manualDischargeTarget != nil || model.automaticDischargeRunning {
@@ -488,15 +485,15 @@ struct PopoverView: View {
     private func stats(_ s: BatterySnapshot) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: Space.m, verticalSpacing: Space.m) {
             GridRow {
-                StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                          detail: s.filteredHealthPercent.map { String(format: "Filtered %.1f%%", $0) }, symbol: "heart",
+                StatValue(title: "Maximum capacity", value: s.healthPercent.map { decimal($0) + "%" } ?? "–",
+                          detail: s.filteredHealthPercent.map { "Filtered " + decimal($0) + "%" }, symbol: "heart",
                           info: s.rawCapacityExplanation(), detailInfo: s.filteredCapacityExplanation())
                 StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
             }
             GridRow {
-                StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
+                StatValue(title: "Temperature", value: s.temperatureC.map { decimal($0) + " °C" } ?? "–", symbol: "thermometer.medium")
                 StatValue(title: "Battery power", value: formatWatts(s.batteryPowerW),
-                          detail: "\(formatMilliamps(s.amperageMA)) at \(String(format: "%.2f V", Double(s.voltageMV) / 1000))", symbol: "bolt.horizontal")
+                          detail: "\(formatMilliamps(s.amperageMA)) at \(decimal(Double(s.voltageMV) / 1000, 2)) V", symbol: "bolt.horizontal")
             }
         }
     }
@@ -534,7 +531,7 @@ struct PopoverView: View {
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
-                .help("\(footerHelper.label) Click for Hardware & Safety.")
+                .help("\(footerHelper.label.withoutFullStop). Click for Hardware & Safety.")
                 .accessibilityLabel(footerHelper.label)
                 .accessibilityHint("Opens Hardware & Safety at Helper")
             }
@@ -553,7 +550,6 @@ struct PopoverView: View {
     }
 }
 
-/// Reports a view's height (used to size the popover's scrolling middle).
 /// Each block of the popover's middle reports where it ends, so the visible part can stop between them.
 private struct BlockBottomsKey: PreferenceKey {
     static let defaultValue: [CGFloat] = []
@@ -568,6 +564,7 @@ private extension View {
     }
 }
 
+/// Reports a view's height (used to size the popover's scrolling middle).
 struct HeightReader: View {
     let onChange: (CGFloat) -> Void
     var body: some View {

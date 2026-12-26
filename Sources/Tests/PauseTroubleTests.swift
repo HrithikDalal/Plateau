@@ -73,7 +73,7 @@ struct PauseTroubleTests {
         #expect(m.model.simulation && m.prefs.values.limit == 80)
     }
 
-    /// Charge to Full Now had switched the limit off when the simulator was opened; it comes on again later.
+    /// Charge to Full Now had switched the limit off when the simulator was opened; should it come on again by itself, yours is put back.
     @Test(arguments: [false, true]) func aLimitSwitchedOnAgainIsPutBackFromTheSimulatorToo(quits: Bool) {
         let m = paused()
         m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.run(60)
@@ -270,6 +270,45 @@ struct PauseTroubleTests {
                 == "The charge limit was set back to 95% outside Plateau, so Plateau left it there.")
         #expect(AppModel.changedWhileLiftedMessage(nil, back: 95, ended: "the calibration")
                 == "The charge limit was switched off outside Plateau, so the calibration ended and your earlier 95% wasn't put back.")
+    }
+
+    /// Charge to Full Now, as seen on a Mac (macOS 27.3): macOS switches its limit off and doesn't switch it
+    /// on again after the charge. Every screen says so, and setting a limit is the way back.
+    @Test func chargeToFullNowSaysTheLimitIsOffAndHowToGetItBack() {
+        let m = PausingMac(limit: 90)
+        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
+        m.model.startPause(); m.reach(61); m.run(60)
+        m.prefs.values = MCLValues(featureState: 2, limit: 61); m.prefs.reported = nil; m.mac.charging = true; m.mac.amperageMA = 3000
+        m.run(60)
+        #expect(m.model.controller.pausedAt == nil && m.prefs.values.limit == 61, "nothing is sent")
+        #expect(m.model.lastActionMessage == "Charging isn't paused any more: macOS's Charge Limit was switched off, so it charges to 100%. Set your 90% limit again to get it back.",
+                "short enough for the popover, which shows four lines")
+        for percent in [70, 100] {
+            m.mac.level.percent = percent; m.mac.charging = percent < 100; m.run(60)
+            #expect(m.model.limitInForce == 100 && m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS")
+            #expect(m.model.reasonLine == "macOS's Charge Limit is off, so the battery charges to 100%")
+        }
+        // macOS's own report goes quiet on battery, and a relaunch starts without one: still off.
+        m.mac.cablePluggedIn = false; m.mac.level.percent = 97; m.run(60)
+        #expect(m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS" && m.model.limitInForce == 100)
+        m.relaunch(); m.run(10)
+        #expect(m.model.limitSwitchedOff && m.model.limitSource == "Off in macOS" && m.model.limitInForce == 100)
+        m.mac.cablePluggedIn = true; m.run(60)
+        #expect(m.model.limitSwitchedOff && m.model.controller.macOSLimitLiftedFrom == 90)
+        m.model.setLimit(90); m.run(60)
+        #expect(m.prefs.values == MCLValues(featureState: 1, limit: 90))
+        #expect(!m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit" && m.model.limitInForce == 90)
+    }
+
+    /// 100% chosen in Plateau is a limit that's on: not called off, and a Top up keeps its own words.
+    @Test func aLimitOf100IsntCalledOff() {
+        let m = PausingMac()
+        m.model.setLimit(100); m.run(60)
+        m.reach(61); m.run(60)      // macOS takes it at the next percent
+        #expect(m.model.limitInForce == 100 && !m.model.limitSwitchedOff && m.model.limitSource == "macOS's own limit")
+        m.prefs.values = MCLValues(featureState: 2, limit: 80); m.prefs.reported = nil; m.run(60)
+        m.model.startTopUp(); m.run(10)
+        #expect(m.model.controller.topUpActive && m.model.reasonLine == "Charging to 100% once, until you unplug")
     }
 
     /// Charge to Full Now chosen while the helper is away: the battery shows the pause is over.

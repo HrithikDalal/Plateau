@@ -1,8 +1,6 @@
 import Foundation
 
-// Colours added app-side. The original tokens live in Core's `Palette`, which is part of the helper's
-// build ID; a colour the helper never uses doesn't belong there. ContrastTests compiles this file and
-// checks these the same way as the rest.
+// More of the app's colours, beside AppCore's `Palette`. ContrastTests checks these the same way as the rest.
 
 extension Palette {
     /// Time: History and Schedule, the pages about when things happened or will.

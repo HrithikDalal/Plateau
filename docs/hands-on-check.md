@@ -6,12 +6,14 @@ state or real interaction. This checklist covers those by hand. It never touches
 `--simulation-only` doesn't open IOKit, the SMC or the helper, and keeps its settings apart from
 normal mode.
 
+Quit Plateau first if it's running, then in the project folder:
+
 ```sh
-cd ~/Documents/Skydive/Plateau && make app
-open build/Plateau.app --args --simulation-only      # menu-bar app: no Dock icon
+make app
+open build/Plateau.app --args --simulation-only
 ```
 
-Quit it from the popover's Quit button when done. Note anything that fails next to its number.
+It's a menu-bar app, so no Dock icon appears. Quit it from the popover's Quit button when done. Note anything that fails next to its number.
 
 ## Menu bar and popover
 

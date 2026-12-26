@@ -60,7 +60,7 @@ extension AppModel {
         case .at: return nil
         case .tooLow:
             let lowest = SystemChargeLimit.settableRange.lowerBound
-            return ("macOS takes no limit under \(lowest)%, so charging can't be paused yet", "Under \(lowest)%")
+            return ("Plateau sets no limit under \(lowest)%, so charging can't be paused yet", "Under \(lowest)%")
         case .limitStopsIt:
             return (batteryCharging && p < limit ? "Charging stops at the \(limit)% limit in a moment"
                     : "Charging is already stopped by the \(limit)% limit", p > limit ? "Above the limit" : "At the limit")
@@ -142,7 +142,7 @@ extension AppModel {
         } else {
             how = "Stop charging when the battery is warmer than this, by switching the charger off for 5 minutes at a time, never to \(floor)% or below: the Mac then runs from the battery. The charger stays on for at least 5 minutes before the next pause."
         }
-        return how + (snapshot?.temperatureC.map { String(format: " The battery is %.1f °C now.", $0) } ?? "")
+        return how + (snapshot?.temperatureC.map { " The battery is \(decimal($0)) °C now." } ?? "")
     }
 
     /// The button: pauses or resumes; a refusal is said where the result shows.

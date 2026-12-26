@@ -23,7 +23,7 @@ struct SpokenTests {
         #expect(Spoken.readout(percent: 80, state: "Holding at limit", physical: "Plugged in, not charging", time: nil)
                 == "80 percent. Holding at limit. Plugged in, not charging.")
         #expect(Spoken.readout(percent: 52, state: "Charging", physical: "Plugged in and charging", time: "1 h 10 min until full")
-                == "52 percent. Charging. Plugged in and charging. 1 h 10 min until full.")
+                == "52 percent. Charging. Plugged in and charging. 1 hour 10 minutes until full.")
     }
 
     @Test func powerFlowAndStats() {

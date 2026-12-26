@@ -67,13 +67,49 @@ extension AppModel {
         alert.messageText = question.title
         alert.informativeText = question.text
         for title in question.buttons { alert.addButton(withTitle: title).keyEquivalent = question.key(for: title) }
+        // Return is Cancel's only key, so Escape, which everyone presses to say no, would do nothing.
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, event.window === alert.window else { return event }
+            alert.buttons[1].performClick(nil)
+            return nil
+        }
+        defer { if let escape { NSEvent.removeMonitor(escape) } }
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// The link that opened Plateau comes before the helper's first answer, and would be refused as if there
+    /// were no helper. It waits for the first answers, `linkWait` at most.
+    func openLink(_ url: URL) {
+        waitingLinks.append(url)
+        followWaitingLinks()
+    }
+    static let linkWait: TimeInterval = 5
+
+    func followWaitingLinks() {
+        // Not before `start`: a second copy never gets there.
+        guard let deadline = linksWaitUntil, !waitingLinks.isEmpty else { return }
+        let ready = snapshot != nil && (simulation || (link.known && systemLimit != nil))
+        guard ready || currentDate() >= deadline else {
+            guard hooks == nil else { return }      // tests ask again themselves
+            // A timer, not the main queue: a link's question would hold that up, and the helper's answers with it.
+            let again = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.followWaitingLinks() } }
+            RunLoop.main.add(again, forMode: .common)
+            return
+        }
+        let links = waitingLinks
+        waitingLinks = []
+        for link in links { handle(url: link) }
     }
 
     func handle(url: URL) {
         guard url.scheme == "plateau" else { return }
         let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
         let value = parts.count > 1 ? Int(parts[1]) : nil
+        // Said at once: without its number a link did nothing, with no word, and `lowpower/on` asked to turn it off.
+        if ["limit", "discharge"].contains(parts[0]), value == nil {
+            say("\(parts[0] == "limit" ? "Limit" : "Discharge") links end in a whole number, as in plateau://\(parts[0])/80: \(Self.shortLink(url))"); return
+        }
+        if parts[0] == "lowpower", value != 0, value != 1 { say("Low Power Mode links take 1 (on) or 0 (off): \(Self.shortLink(url))"); return }
         // A limit that can't be changed here is said at once, not after asking.
         if parts[0] == "limit", let why = limitChangeBlocked { say(why); return }
         if parts[0] == "pause" {

@@ -41,6 +41,7 @@ public struct SleepControl: Equatable, Sendable {
 
     public private(set) var isOn = false
     public private(set) var endsAt: Date?
+    private var length: TimeInterval?
     /// Keep the display on as well, not just the system.
     public var keepDisplayOn = false
 
@@ -48,6 +49,7 @@ public struct SleepControl: Equatable, Sendable {
 
     public mutating func start(_ duration: Duration, now: Date) {
         isOn = true
+        length = duration.seconds
         endsAt = duration.seconds.map { now.addingTimeInterval($0) }
     }
 
@@ -59,7 +61,10 @@ public struct SleepControl: Equatable, Sendable {
     /// Ends the hold if its time is up. Returns true if it ended just now.
     @discardableResult
     public mutating func expire(now: Date) -> Bool {
-        guard isOn, let end = endsAt, now >= end else { return false }
+        guard isOn, let end = endsAt else { return false }
+        // A clock set back doesn't stretch it.
+        if let length, end.timeIntervalSince(now) > length { endsAt = now.addingTimeInterval(length) }
+        guard now >= end else { return false }
         stop()
         return true
     }
@@ -75,9 +80,6 @@ public struct SleepControl: Equatable, Sendable {
     public func status(now: Date) -> String {
         guard isOn else { return "Off" }
         guard let left = remaining(now: now) else { return "Awake until turned off" }
-        let minutes = max(1, Int((left / 60).rounded(.up)))
-        let h = minutes / 60, m = minutes % 60
-        let text = h == 0 ? "\(m) min" : (m == 0 ? "\(h) h" : "\(h) h \(m) min")
-        return "Awake, \(text) left"
+        return "Awake, \(formatDuration(max(1, Int((left / 60).rounded(.up))))) left"
     }
 }

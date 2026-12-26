@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let renderDirectory: String?
     private var menuBarMenu: MenuBarMenu?
     private var termSource: DispatchSourceSignal?
+    private var isSecondCopy = false
 
     override init() {
         let args = CommandLine.arguments
@@ -57,9 +58,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    /// A Plateau opened before this one, from another folder (macOS itself keeps to one per folder). Two would
+    /// overwrite each other's settings, run every task twice and switch the charger back and forth.
+    private static func copyAlreadyOpen() -> NSRunningApplication? {
+        let me = NSRunningApplication.current
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+            $0.processIdentifier != me.processIdentifier && !$0.isTerminated
+                && ($0.launchDate ?? .distantPast, $0.processIdentifier) < (me.launchDate ?? .now, me.processIdentifier)
+        }
+    }
+
+    /// Waits for a copy that's quitting. False if it's still open after three seconds: then it isn't quitting.
+    private static func hasQuit(_ other: NSRunningApplication) -> Bool {
+        for _ in 0..<30 {
+            if kill(other.processIdentifier, 0) != 0 { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
+    }
+
+    /// Before launching ends, or macOS drops the link that opened Plateau.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    /// Opened again while it runs: shows the dashboard. With the menu bar full, its item can be out of reach.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !isSecondCopy { DashboardOpener.open?(nil) }
+        return false
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if model.launchMode == .normal, let other = Self.copyAlreadyOpen(), Self.hasQuit(other) {
+            model.load()    // again: it saved its last changes after this one had read them
+        } else if model.launchMode == .normal, let other = Self.copyAlreadyOpen() {
+            isSecondCopy = true     // nothing is saved or sent to the helper on the way out
+            let alert = NSAlert()
+            alert.messageText = "Plateau is already open"
+            alert.informativeText = "It's running from \(other.bundleURL?.path ?? "another folder"). To use this copy instead, quit that one, then open this one again."
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         if let dir = renderDirectory {
             SnapshotRenderer.renderAll(model: model, to: dir)
             NSApp.terminate(nil)
@@ -79,11 +122,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if renderDirectory == nil { model.shutdown() }
+        if renderDirectory == nil && !isSecondCopy { model.shutdown() }
     }
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: s) else { return }
-        model.handle(url: url)
+        model.openLink(url)
     }
 }

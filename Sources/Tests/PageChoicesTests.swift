@@ -184,7 +184,7 @@ struct CalibrationNoticeTests {
         defer { withExtendedLifetime(mac) {} }
         #expect(model.limitHeldByMacOS && !model.canSetMacOSLimit)
         let notice = model.calibrationNotice(helper: .running)
-        #expect(notice?.text == "Calibration can't start: \(model.calibrationBlocker?.lowercasedFirst ?? "")." )
+        #expect(notice?.text == "Calibration can't start: \(model.calibrationBlocker?.full.lowercasedFirst ?? "")." )
         #expect(notice?.action == .batterySettings)
         #expect(notice?.actionTitle == "Battery Settings…")
     }

@@ -15,8 +15,6 @@ public struct SimulatedBattery: Codable, Equatable, Sendable {
     public var cycles: Int = 191
     public var healthPercent: Double = 92
     public var lowPowerMode = false
-    /// Like Mac16,7 (seen 2026-12-17): while the charger is switched off, macOS reports it as unplugged.
-    public var reportsUnpluggedWhileChargerOff = true
 
     private(set) public var lastOutput: ControlOutput = .passthrough
 
@@ -30,8 +28,9 @@ public struct SimulatedBattery: Codable, Equatable, Sendable {
     public var drawingFromBattery: Bool { !pluggedIn || !lastOutput.adapterEnabled }
     /// The charger is connected but switched off by the last output.
     public var chargerHeldOff: Bool { !lastOutput.adapterEnabled }
-    /// What macOS would report as "plugged in".
-    public var reportedPluggedIn: Bool { pluggedIn && !(reportsUnpluggedWhileChargerOff && chargerHeldOff) }
+    /// What macOS would report as "plugged in": like Mac16,7 (seen 2026-12-17), unplugged while the
+    /// charger is switched off.
+    public var reportedPluggedIn: Bool { pluggedIn && !chargerHeldOff }
 
     public mutating func apply(_ output: ControlOutput) { lastOutput = output }
 
@@ -48,9 +47,6 @@ public struct SimulatedBattery: Codable, Equatable, Sendable {
         }
         return spare < 0 ? spare : held
     }
-
-    /// The charger is rated below what the Mac draws, so the battery is losing charge on it.
-    public var chargerTooWeak: Bool { pluggedIn && !drawingFromBattery && adapterW < systemLoadW }
 
     /// Advances time.
     public mutating func advance(seconds: TimeInterval) {

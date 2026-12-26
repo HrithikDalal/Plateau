@@ -2,13 +2,36 @@ import Foundation
 
 /// Scheduled tasks: running them, logging what came of them, and what the form says beforehand.
 extension AppModel {
+    var scheduler: Scheduler {
+        var calendar = Calendar.current
+        calendar.timeZone = currentTimeZone
+        return Scheduler(calendar: calendar)
+    }
+    private var currentTimeZone: TimeZone { hooks?.timeZone?() ?? .current }
+
+    /// The Mac's time zone changed since the tasks' times were last looked at: they keep their time of day.
+    func followTimeZone() {
+        // The app keeps the zone it first read until this (measured: under 0.1 ms).
+        if hooks == nil { NSTimeZone.resetSystemTimeZone() }
+        let zone = currentTimeZone
+        guard scheduleZone != zone.identifier else { return }
+        if let old = scheduleZone.flatMap(TimeZone.init(identifier:)) { tasks = tasks.map { $0.moved(from: old, to: zone) } }
+        scheduleZone = zone.identifier
+        save()
+    }
+
     func runSchedule(now: Date) {
-        let scheduler = Scheduler()
+        let scheduler = scheduler
         var changed = false
-        for i in tasks.indices {
+        // In the order they were due, not the order they were added: of two limits caught up together, the
+        // later one is the one that stands.
+        let due = tasks.indices.compactMap { i in
             let (updated, disposition) = scheduler.evaluate(tasks[i], now: now, catchUpMissed: catchUpMissed)
-            guard let disposition else { continue }
-            tasks[i] = updated
+            return disposition.map { (index: i, task: updated, disposition: $0) }
+        }.sorted { ($0.disposition.occurrence, $0.index) < ($1.disposition.occurrence, $1.index) }
+        // All marked as handled first: an action can run a tick, and with it this, before the next one's turn.
+        for d in due { tasks[d.index] = d.task }
+        for (_, updated, disposition) in due {
             changed = true
             switch disposition {
             case .run(let occ):
@@ -24,7 +47,7 @@ extension AppModel {
                 }
                 entryID = log(updated, occurrence: occ, outcome: settled ?? outcome)
             case .skip(let occ):
-                log(updated, occurrence: occ, outcome: "Missed (Mac asleep or app not running)")
+                log(updated, occurrence: occ, outcome: "Missed (Mac asleep, app not running or time zone changed)")
             }
         }
         if changed { save() }
@@ -39,6 +62,8 @@ extension AppModel {
     }
 
     static let sentToHelperOutcome = "Sent to the helper; waiting for its answer"
+    /// What a log entry still waiting becomes when Plateau opens again: no answer comes any more.
+    static let quitBeforeAnswerOutcome = "Plateau quit before the helper answered"
 
     /// Runs a scheduled action and returns its outcome. Where the helper decides (macOS's Charge Limit),
     /// that first outcome says so and `settle` later gets the final one.
@@ -71,13 +96,11 @@ extension AppModel {
         } else if limitHeldByMacOS {
             switch action {
             case .setChargeLimit:
-                return "Skipped: macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac. Change it in System Settings → Battery."
+                return "Skipped: macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac. Change it in System Settings → Battery → Charging."
             default: break
             }
         }
-        if case .startCalibration = action, !calibrationBlockers.isEmpty {
-            return "Skipped: \(calibrationBlockers.joined(separator: "; "))"
-        }
+        if case .startCalibration = action, let why = calibrationBlocker?.full { return "Skipped: \(why)" }
         switch action {
         case .setChargeLimit(let v): settings.chargeLimit = v
         case .startCalibration: startCalibration()
@@ -96,7 +119,7 @@ extension AppModel {
             setLowPowerMode(on)
         }
         let needs = ScheduleActionKind(action).feature
-        if !isUsable(needs) { return "Ran, but not enforced on this Mac (\(feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"))" }
+        if !canUse(needs) { return "Ran, but not enforced on this Mac (\(unavailableReason(needs).short.lowercasedFirst))" }
         return "Done"
     }
 
@@ -113,11 +136,11 @@ extension AppModel {
         } else if limitHeldByMacOS {
             switch action {
             case .setChargeLimit:
-                return "macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac, so this task would be skipped. Change it in System Settings → Battery."
+                return "macOS's Charge Limit (\(limitInForce)%) sets the limit on this Mac, so this task would be skipped. Change it in System Settings → Battery → Charging."
             default: break
             }
         }
-        if case .startCalibration = action, let why = calibrationBlocker {
+        if case .startCalibration = action, let why = calibrationBlocker?.full {
             return "As things stand this would be skipped: \(why.lowercasedFirst)."
         }
         // Top up and discharge pass the same check as their buttons: where the feature can't be used
@@ -133,18 +156,34 @@ extension AppModel {
         default: break
         }
         let needs = ScheduleActionKind(action).feature
-        if !isUsable(needs) {
-            let state = feature(needs).map { $0.state.displayTitle.lowercased() } ?? "unavailable"
-            return "This Mac can't carry this out as things stand (\(state)): it would be logged as run but not enforced."
+        if !canUse(needs) {
+            // The same few words as the form's menu.
+            return "This Mac can't carry this out as things stand (\(unavailableReason(needs).short.lowercasedFirst)): it would be logged as run but not enforced."
         }
         return nil
     }
 
-    func addTask(_ t: ScheduledTask) { tasks.append(t); save() }
+    func addTask(_ t: ScheduledTask) {
+        followTimeZone()    // first, or a time chosen in the new zone would be moved as well
+        tasks.append(countingFromNow(t))
+        save()
+    }
     func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id }; save() }
     func setTask(_ id: UUID, enabled: Bool) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[i].enabled = enabled
+        if enabled { tasks[i] = countingFromNow(tasks[i]) }
         save()
+    }
+
+    /// A task counts from when it's added or switched on: times gone by before that weren't missed, so
+    /// they're neither logged as missed nor caught up on. One still on time (`Scheduler.grace`) runs.
+    private func countingFromNow(_ task: ScheduledTask) -> ScheduledTask {
+        let scheduler = scheduler
+        guard let past = scheduler.latestOccurrence(of: task, after: task.lastHandledOccurrence,
+                                                    upTo: currentDate().addingTimeInterval(-scheduler.grace)) else { return task }
+        var t = task
+        t.lastHandledOccurrence = past
+        return t
     }
 }

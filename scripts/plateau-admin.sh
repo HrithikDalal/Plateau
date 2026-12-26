@@ -9,7 +9,8 @@
 #   plateau-admin.sh [--dry-run] remove [--accept-leftovers] [--forget]
 #                                                            remove the helper (uninstall-helper.sh);
 #                                                            --forget also removes the checks' results
-#   plateau-admin.sh [--dry-run] start                       start an installed helper that's stopped
+#   plateau-admin.sh [--dry-run] start                       start an installed helper that's stopped, or
+#                                                            restart one launchd has but that doesn't answer
 #
 # Nothing else is accepted: the app passes only a fixed action, the 64-hex checksum it was built
 # with, and the fixed flags --accept-leftovers and --forget. --dry-run prints what would run and needs no root.
@@ -70,9 +71,10 @@ fi
 
 if [[ $ACTION == start ]]; then
   [[ -e $PLIST ]] || { print -r -- "The helper isn't installed: there's nothing to start."; finish 1; }
-  if ! launchctl print system/$LABEL >/dev/null 2>&1; then
-    "${CMD[@]}" || { print -r -- "launchd didn't start the helper. Look at /var/log/com.plateau.helper.log."; finish 1; }
-  fi
+  rm -f "$SOCK"   # a helper that was killed leaves its socket behind, which would pass for a running one
+  # A helper that crashed or hangs is still loaded (KeepAlive), so starting it means restarting it.
+  launchctl print system/$LABEL >/dev/null 2>&1 && CMD=(launchctl kickstart -k system/$LABEL)
+  "${CMD[@]}" || { print -r -- "launchd didn't start the helper. Look at /var/log/com.plateau.helper.log."; finish 1; }
   for _ in {1..20}; do [[ -S $SOCK ]] && break; sleep 0.5; done
   [[ -S $SOCK ]] || { print -r -- "The helper didn't start. Look at /var/log/com.plateau.helper.log."; finish 1; }
   print -r -- "The helper is running."

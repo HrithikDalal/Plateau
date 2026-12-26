@@ -55,6 +55,11 @@ struct MacOSFullChargeWatchTests {
         }
     }
 
+    /// Charge to Full Now switches the limit off (seen on a Mac), so it's never what charges past one that's on.
+    @Test func theNoticeDoesntBlameChargeToFullNow() {
+        for charging in [true, false] { #expect(!MacOSFullChargeWatch.notice(limit: 80, charging: charging).contains("Full Now")) }
+    }
+
     @Test func chargingUpToTheLimitIsntIt() {
         // macOS tops up while the percent already reads the limit; minutes of that aren't "past it".
         var w = MacOSFullChargeWatch()

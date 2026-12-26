@@ -1211,15 +1211,15 @@ After 75% and 77% held on this Mac, the limit became the pause (SAFETY §1, "Pau
   check while Plateau holds a limit, still knows whose limit is whose. A reviewer's model tried every order of
   changes, failures and crashes it covers (`review-0.3.0-helper-record.md` in the review outputs).
 - **Known and left:** `--reset` or uninstalling while macOS charges to full during a pause (Charge to Full Now)
-  forgets your limit, so the pause's level could stay if macOS goes back to it: see what macOS does first, in the
-  live checks. A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
+  forgets your limit, so the pause's level could stay if macOS goes back to it. macOS didn't within 80 minutes of
+  a full charge (SAFETY §1a). A write that reads back wrong and can't be undone either isn't put right by `--reset`. A limit chosen in System Settings and then another in Plateau within about 5 s, with
   Plateau crashing before the helper's next reply: the one from System Settings stays. The helper dying just
   before it writes a lasting limit over a newer System Settings choice: `--reset` goes back to the older one.
 - Results for 0.3.0: 1,161 tests in 153 suites pass, 12,000 random sequences, admin script 32 cases, no warnings.
 
 **To try live, each with your approval:** pause while charging (one point above the charge), resume with less
 than 5 points to the limit, a pause through a lid-closed sleep, quit during a pause, force quit and reopen,
-Charge to Full Now during a pause (read both preferences during it and after the charge ends), another limit in System Settings during a pause,
+another limit in System Settings during a pause,
 and heat protection with its threshold set just under the battery's temperature.
 
 ### What's installed on this Mac now (read 2026-12-24)
@@ -1229,7 +1229,8 @@ and heat protection with its threshold set just under the battery's temperature.
 **Live checks done:** the limit set to 70% from Plateau: macOS ran the battery down from 80% and held 70%
 (SAFETY §1a). Pause while charging, Resume 2 points under the limit, Quit during a pause, and
 force quit then reopen, another limit in System Settings during a pause, and about 12 minutes of sleep during a pause
-(Apple menu, not the lid): all worked (SAFETY §1a). The other
+(Apple menu, not the lid): all worked (SAFETY §1a). Charge to Full Now during a pause: the pause ended, and macOS left its
+limit off afterwards; the app's words say so (`limitSwitchedOff`). The other
 checks listed above are still to do.
 
 ## Core and AppCore (2026-12-23)
@@ -1242,3 +1243,32 @@ text and the rest) moved to `Sources/AppCore`, which the app and tests compile a
 does. So `helperSource` covers exactly the helper's code: an edit in AppCore leaves it unchanged
 (checked), and the app no longer asks for a helper update after a wording change. The Makefile's
 `APPCORE` adds it to the app and test builds.
+
+## Review rounds after 0.3.0 (since 2026-12-25; helper-next, not installed, not released)
+
+Fresh reviewers, each with one speciality, look at the app; every finding is checked, gets a failing test first
+where it can, and is fixed. Only faults and savings count, no new features.
+
+- **Round 1:** interface, charging logic, helper security, a first-time user, performance, schedule and saved data.
+- **Round 2:** changes since 0.3.0, fit with macOS, accessibility, simpler code, long random runs of the whole app, and
+  the documents against the code.
+- **Round 3:** battery numbers and charts, run-time faults (hangs, leaks, threads), building and installing, the power
+  features over long days, and a last reader for everything changed since 0.3.0, who found three wrong sentences and
+  no charging fault.
+- **What mattered most:** calibration lifts macOS's limit only in its two charge steps (a lid closed in a discharge
+  step charged to 100% before); a pretend heat pause ends with the simulator; your limit survives a helper that is
+  away at quit, at sleep or on entering the simulator; History opens on a battery above 103% of its design capacity.
+- **The helper changed** (`0da7fcf`, and small fixes on 2026-12-26), so after installing this build Plateau asks for
+  one helper update. The protocol is still 7: until then the 0.3.0 helper goes on working.
+- After round 3: 1,279 tests in 176 suites and 66 script cases pass.
+- **To try live, each with the owner's approval:**
+  - Top up right after starting a discharge, and a Top up unplugged while the Mac sleeps.
+  - Pausing again within half a minute of Resume: macOS may not have taken the new limit yet, and the pause could end.
+  - Whether the Mac goes to sleep by itself during a discharge started by hand, and a discharge with the lid closed.
+  - Opening a second copy; `plateau://topup` with Plateau closed; opening Plateau again with its menu bar item hidden.
+  - Quit with the first-launch window open; the helper switched off in Login Items and started again.
+  - Processor use with the dashboard covered, closed and opened again.
+  - One pass with VoiceOver, and one with Increase Contrast.
+  - The first real calibration, watched: macOS's limit changes four times.
+  - Open at login on and off on an account that never had it; Start helper with one that doesn't answer.
+  - Whether "Off on the charger" for Low Power undoes a High Power chosen by hand on plugging in.

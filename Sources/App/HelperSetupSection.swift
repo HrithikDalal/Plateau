@@ -13,6 +13,8 @@ struct HelperSetupControls: View {
     /// Why starting can't (a running task doesn't block it).
     let startBlocker: String?
     let perform: (HelperAction) -> Void
+    /// Moves VoiceOver to the helper's state when a badge or notice leads here.
+    var voiceOverRow: AccessibilityFocusState<String?>.Binding? = nil
 
     static let issueURL = URL(string: "https://github.com/HrithikDalal/Plateau/issues/new")!
 
@@ -26,6 +28,7 @@ struct HelperSetupControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(statusLine, systemImage: "lock.shield").font(TypeScale.body)
+                .voiceOverLands(voiceOverRow, on: DashboardNavigation.helperID)
             // While an action runs, its own words say what happens next.
             if running == nil, let explainer {
                 Text(explainer).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
@@ -40,7 +43,8 @@ struct HelperSetupControls: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let result, running == nil { resultView(result) }
+                // "Installed and running, now testing" isn't so for an account the helper doesn't answer.
+                if let result, running == nil, state != .notAdmin || result.isProblem { resultView(result) }
             }
         }
         .alert(confirmingAnyway ? "Remove Plateau's helper anyway?" : "Remove Plateau's helper?",
@@ -58,8 +62,9 @@ struct HelperSetupControls: View {
             Button("Cancel", role: .cancel) { confirmRemove = nil }
         } message: {
             Text((confirmingAnyway
-                 ? "Plateau undoes every hardware change it can, then removes the helper. macOS's Charge Limit stays as it is now. "
-                 : "Plateau undoes every hardware change first, then removes the helper. ")
+                 ? "First the charger comes back on if Plateau switched it off. Then the helper is removed, and macOS's Charge Limit stays as it is now. "
+                 : "First the charger comes back on if Plateau switched it off, and macOS's Charge Limit goes back to what it was before Plateau changed it. Then the helper is removed. ")
+                 + "Low Power Mode and Energy Mode stay as they are. "
                  + "Your Plateau settings and history stay, and so do your checks' results, so installing again switches the same features back on. Remove and forget the checks to start over.")
         }
     }
@@ -73,6 +78,7 @@ struct HelperSetupControls: View {
         case .notInstalled: return "Not installed"
         case .running: return "Installed and running"
         case .differentCode: return "Installed, from a different version of Plateau"
+        case .notAdmin: return "Installed, but not for this account"
         case .stopped: return "Installed, but stopped"
         }
     }
@@ -82,7 +88,8 @@ struct HelperSetupControls: View {
         switch state {
         case .notInstalled: return Self.whatItDoes
         case .stopped: return "While it's stopped, Plateau only reads the battery. Start it to switch its features back on."
-        case .differentCode: return "Update it so it matches this copy of Plateau. Its features stay off until it does."
+        case .notAdmin: return HelperClient.adminsOnly + " Plateau only reads the battery here. Use it from an administrator account."
+        case .differentCode: return "Update it so it matches this copy of Plateau. Until then, some or all of its features may be off."
         case .running, .unused: return nil
         }
     }
@@ -100,7 +107,7 @@ struct HelperSetupControls: View {
             case .stopped:
                 Button("Start helper…") { perform(.start) }.plateauButton(.primary).disabled(startBlocker != nil)
                 removeButton
-            case .running:
+            case .running, .notAdmin:
                 removeButton
             case .unused:
                 EmptyView()
@@ -115,7 +122,7 @@ struct HelperSetupControls: View {
 
     private func working(_ action: HelperAction) -> some View {
         HStack(alignment: .top, spacing: Space.s) {
-            ProgressView().controlSize(.small)
+            ProgressView().controlSize(.small).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(AppModel.adminRequest(for: action).prompt).font(TypeScale.body)
                 Text("macOS asks for your password next. Its dialog warns that Apple couldn't check the script: that's expected for an app shared without an Apple Developer ID. This can take up to a minute.")

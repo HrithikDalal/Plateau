@@ -9,35 +9,47 @@ public enum Spoken {
     public static func watts(_ w: Double) -> String {
         let a = abs(w)
         let n = (a * 10).rounded() / 10
-        let s = n == n.rounded() ? String(Int(n)) : String(format: "%.1f", n)
+        let s = n == n.rounded() ? String(Int(n)) : decimal(n)
         return s + (n == 1 ? " watt" : " watts")
     }
 
-    /// Replaces "%" and " W" in a display string with words: "92.0%" → "92.0 percent".
+    private static let units = ["mA": "milliamp", "V": "volt", "h": "hour", "min": "minute"]
+
+    /// Replaces the units in a display string with words: "92.0%" → "92.0 percent", "1 h 10 min" →
+    /// "1 hour 10 minutes".
     public static func words(_ display: String) -> String {
-        var s = display.replacingOccurrences(of: "%", with: " percent")
+        var s = display.replacingOccurrences(of: "%", with: " percent").replacingOccurrences(of: " °C", with: " degrees Celsius")
         // A signed figure keeps its sign: "−4.2 W" is "minus 4.2 watts" (battery power going out).
-        if let r = s.range(of: #"[-\u{2212}]?[0-9.]+ W\b"#, options: .regularExpression) {
+        if let r = s.range(of: #"[-\u{2212}]?[0-9.,]+ W\b"#, options: .regularExpression) {
             var number = String(s[r].dropLast(2))
             let negative = number.hasPrefix("-") || number.hasPrefix("\u{2212}")
             if negative { number.removeFirst() }
-            if let v = Double(number) { s.replaceSubrange(r, with: (negative && v != 0 ? "minus " : "") + watts(v)) }
+            if let v = Double(number.replacingOccurrences(of: ",", with: ".")) { s.replaceSubrange(r, with: (negative && v != 0 ? "minus " : "") + watts(v)) }
+        }
+        while let r = s.range(of: #"[-\u{2212}]?[0-9.,]+ (mA|V|h|min)\b"#, options: .regularExpression) {
+            let parts = s[r].split(separator: " ")
+            var number = String(parts[0]), sign = ""
+            if number.hasPrefix("-") || number.hasPrefix("\u{2212}") { number.removeFirst(); sign = "minus " }
+            let unit = units[String(parts[1])] ?? ""
+            s.replaceSubrange(r, with: "\(sign)\(number) \(unit)\(number == "1" ? "" : "s")")
         }
         return s.replacingOccurrences(of: "  ", with: " ")
     }
 
     /// The menu-bar item: "Plateau, 80 percent, Holding at limit", plus "simulated" for pretend data.
-    public static func menuBar(percent: Int?, state: String?, simulated: Bool) -> String {
+    /// `shown`: what stands beside the icon when that isn't the charge ("1 hour 10 minutes left").
+    public static func menuBar(percent: Int?, state: String?, shown: String? = nil, simulated: Bool) -> String {
         var parts = ["Plateau"]
         if let percent { parts.append(Self.percent(percent)) }
         if let state { parts.append(state) }
+        if let shown { parts.append(shown) }
         if simulated { parts.append("simulated") }
         return parts.joined(separator: ", ")
     }
 
     /// The big readout and its chip, as one sentence.
     public static func readout(percent: Int, state: String, physical: String, time: String?) -> String {
-        ([Self.percent(percent), state, physical] + (time.map { [$0] } ?? [])).joined(separator: ". ") + "."
+        ([Self.percent(percent), state, words(physical)] + (time.map { [words($0)] } ?? [])).joined(separator: ". ") + "."
     }
 
     /// A power-flow node: "Charger, 9 watts", "Battery, giving 4 watts", "Battery, resting".
@@ -58,7 +70,7 @@ public enum Spoken {
         guard let first = values.first, let last = values.last, let lo = values.min(), let hi = values.max() else {
             return "\(name), \(span): no readings yet."
         }
-        func n(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }
+        func n(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : decimal(v) }
         return "\(name), \(span): from \(n(first)) to \(n(last)) \(unit), lowest \(n(lo)), highest \(n(hi))."
     }
 

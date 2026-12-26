@@ -21,6 +21,14 @@ public struct CalibrationRun: Codable, Equatable, Sendable {
     public let startedAt: Date
     public var phaseStartedAt: Date
     public let lowTarget: Int
+    /// The highest charge of this charge phase and since when, while plugged in. Nil: not charging it now
+    /// (unplugged, a discharge phase), or a run saved before this existed.
+    public private(set) var progress: Progress?
+
+    public struct Progress: Codable, Equatable, Sendable {
+        public var percent: Int
+        public var at: Date
+    }
 
     public init(startedAt: Date, lowTarget: Int = 10) {
         self.startedAt = startedAt
@@ -35,12 +43,19 @@ public struct CalibrationRun: Codable, Equatable, Sendable {
     public static let stallInterval: TimeInterval = 4 * 3600
 
     public func isStalled(now: Date) -> Bool {
-        (phase == .chargeToFull || phase == .rechargeToFull) && now.timeIntervalSince(phaseStartedAt) > Self.stallInterval
+        (phase == .chargeToFull || phase == .rechargeToFull) && now.timeIntervalSince(progress?.at ?? phaseStartedAt) > Self.stallInterval
+    }
+
+    /// The hours asleep or not running (perhaps unplugged) aren't hours without progress: the clock starts
+    /// again, unless the run was stalled before them.
+    public mutating func resume(after pausedAt: Date? = nil) {
+        if let pausedAt, isStalled(now: pausedAt) { return }
+        progress = nil
     }
 
     /// Advances the phase if its goal is met and returns the hardware request for the current phase.
     public mutating func step(_ s: BatterySnapshot, limit: Int, now: Date) -> ControlOutput {
-        func advance(to p: Phase) { phase = p; phaseStartedAt = now }
+        func advance(to p: Phase) { phase = p; phaseStartedAt = now; progress = nil }
 
         // Evaluate completion repeatedly so one reading can cross several phases (e.g. already full).
         var guardCount = 0
@@ -54,6 +69,9 @@ public struct CalibrationRun: Codable, Equatable, Sendable {
             default: guardCount = 99
             }
         }
+
+        if !s.isPluggedIn || (phase != .chargeToFull && phase != .rechargeToFull) { progress = nil }
+        else if s.percent > progress?.percent ?? -1 { progress = Progress(percent: s.percent, at: now) }
 
         let label = "Calibration step \(phase.rawValue + 1) of 4, \(phase.title.prefix(1).lowercased() + phase.title.dropFirst())"
         // Awake only while it can make progress: plugged in (a discharge step counts as plugged in while

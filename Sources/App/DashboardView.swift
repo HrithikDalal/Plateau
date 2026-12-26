@@ -80,23 +80,19 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 struct PageShell: View {
     @Environment(AppModel.self) private var model
     let page: DashboardPage
-    /// Off in the window, which pins the banner above the scrolling page instead (scrolled out of view,
-    /// pretend readings looked real).
-    var showsModeBanner = true
-    /// Off in the window too: the answer to a button press is pinned under the banner, so it shows
-    /// however far down the button was.
-    var showsActionMessage = true
+    /// The window pins the banner, the unreadable warning and the answer to a button press above the
+    /// scrolling page: scrolled out of view, pretend readings looked real, and an answer went unseen.
+    var pinsMessages = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             PageHeader(title: page.rawValue, summary: page.summary, symbol: page.symbol, tint: page.tint)
-            if showsModeBanner { ModeBannerView(linksToHardware: page != .hardware) }
-            // In the window the unreadable warning is pinned above the page instead.
-            WarningBox(lines: showsActionMessage ? model.warnings : model.warnings.filter { $0 != AppModel.batteryUnreadableNotice })
+            if !pinsMessages { ModeBannerView(linksToHardware: page != .hardware) }
+            WarningBox(lines: pinsMessages ? model.warnings.filter { $0 != AppModel.batteryUnreadableNotice } : model.warnings)
             NoticeBox(lines: model.notices)
-            if showsActionMessage { ActionMessageBar() }
+            if !pinsMessages { ActionMessageBar() }
             switch page {
-            case .overview: OverviewPage()
+            case .overview: WhileOpen { OverviewPage() }
             case .history: HistoryPage()
             case .control: ChargeControlPage()
             case .calibration: CalibrationPage()
@@ -124,7 +120,7 @@ final class DashboardNavigation {
     var page: DashboardPage = .overview
     /// A Hardware & Safety row to scroll to once the page shows; cleared after use.
     var focusFeature: String?
-    /// The row just scrolled to, tinted so the eye finds it, until another row is asked for or the page
+    /// The row just scrolled to, tinted so the eye finds it (the Helper section isn't), until another row is asked for or the page
     /// is left (two seconds was easy to miss).
     var highlightedFeature: String?
     /// Scroll Hardware & Safety to its Helper section once the page shows; cleared after use.
@@ -142,6 +138,7 @@ final class DashboardNavigation {
 
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var nav: DashboardNavigation { DashboardNavigation.shared }
     private var page: DashboardPage { get { nav.page } nonmutating set { nav.page = newValue } }
 
@@ -179,7 +176,7 @@ struct DashboardView: View {
                             .frame(maxWidth: .infinity)   // centred, as the scroll view centres the page
                             Hairline()
                         }
-                        ScrollView { PageShell(page: page, showsModeBanner: false, showsActionMessage: false) }
+                        ScrollView { PageShell(page: page, pinsMessages: true) }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }
@@ -194,6 +191,7 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 880, minHeight: 600)
+        .reportsOnScreen()
         .tint(Theme.plateau)
         // First launch on a Mac without the helper: offer it once. Escape counts as "Not now".
         .sheet(isPresented: Binding(get: { model.helperPromptShowing },
@@ -216,19 +214,22 @@ extension DashboardView {
     func scrollToFocus(_ proxy: ScrollViewProxy) {
         if page == .hardware, nav.focusHelper {
             nav.focusHelper = false
+            nav.highlightedFeature = nil      // first, so asking for the same place again counts as a change
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(DashboardNavigation.helperID, anchor: .top) }
+                nav.highlightedFeature = DashboardNavigation.helperID
+                withAnimation(scrollAnimation) { proxy.scrollTo(DashboardNavigation.helperID, anchor: .top) }
             }
             return
         }
         guard page == .hardware, let feature = nav.focusFeature else { return }
         nav.focusFeature = nil
+        nav.highlightedFeature = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             let target: String
             switch model.hardwareTarget(for: feature) {
             case .helper:
                 target = DashboardNavigation.helperID
-                nav.highlightedFeature = nil
+                nav.highlightedFeature = target
             case .setup(let check):
                 target = DashboardNavigation.setupID(check)
                 nav.highlightedFeature = target
@@ -238,15 +239,19 @@ extension DashboardView {
                 target = group.map { DashboardNavigation.groupID($0.id) } ?? DashboardNavigation.rowID(name)
                 nav.highlightedFeature = name
             }
-            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .top) }
+            withAnimation(scrollAnimation) { proxy.scrollTo(target, anchor: .top) }
         }
     }
+
+    /// With Reduce Motion on the page jumps to the row.
+    private var scrollAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.25) }
 }
 
 // MARK: - Overview
 
 struct OverviewPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.plateauOnScreen) private var onScreen
 
     var body: some View {
         if let s = model.snapshot {
@@ -271,7 +276,8 @@ struct OverviewPage: View {
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(model.spokenReadout(s, compact: false)
-                                            + " " + (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce)).")
+                                            + " " + (model.nothingHoldsALimit ? "macOS's Charge Limit is off."
+                                                     : (model.limitHeldByMacOS ? "macOS limit" : "Limit") + " \(Spoken.percent(model.limitInForce))."))
                         PlateauGauge(percent: s.percent, limit: model.limitInForce,
                                      color: model.gaugeColor, enforced: model.limitMarkHolds, editable: model.limitControlEditable, showsLimit: model.gaugeShowsLimit,
                                      range: model.limitInputRange, step: model.limitInputStep, flow: model.gaugeFlow) { model.setLimit($0) }
@@ -288,7 +294,7 @@ struct OverviewPage: View {
                                 Spacer(minLength: 0)
                                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
                                     .fixedSize()
-                                    .help("Opens System Settings → Battery, where macOS's Charge Limit is turned on")
+                                    .help(AppModel.batterySettingsHelp)
                             }
                         }
                     }
@@ -304,20 +310,21 @@ struct OverviewPage: View {
                     Text(model.powerFlowFootnote)
                         .font(TypeScale.footnote).foregroundStyle(Theme.muted)
                 }
-                // Ask the helper for power by component only while this page shows (rate-limited there).
-                .onAppear { model.powerBreakdown.wanted = true }
+                // Ask the helper for power by component only while this page can be seen (rate-limited there).
+                .onAppear { model.powerBreakdown.wanted = onScreen }
+                .onChange(of: onScreen) { model.powerBreakdown.wanted = onScreen }
                 .onDisappear { model.powerBreakdown.wanted = false }
 
                 PageSection(title: "Battery") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l), count: 4), alignment: .leading, spacing: Space.l) {
-                        StatValue(title: "Maximum capacity", value: s.healthPercent.map { String(format: "%.1f%%", $0) } ?? "–",
-                                  detail: s.filteredHealthPercent.map { String(format: "Filtered %.1f%%", $0) }, symbol: "heart",
+                        StatValue(title: "Maximum capacity", value: s.healthPercent.map { decimal($0) + "%" } ?? "–",
+                                  detail: s.filteredHealthPercent.map { "Filtered " + decimal($0) + "%" }, symbol: "heart",
                                   info: s.rawCapacityExplanation(), detailInfo: s.filteredCapacityExplanation())
                         StatValue(title: "Cycle count", value: s.cycleCount.map(String.init) ?? "–", symbol: "arrow.triangle.2.circlepath")
-                        StatValue(title: "Temperature", value: s.temperatureC.map { String(format: "%.1f °C", $0) } ?? "–", symbol: "thermometer.medium")
-                        StatValue(title: "Gauge reading", value: s.hardwarePercent.map { String(format: "%.1f%%", $0) } ?? "–",
+                        StatValue(title: "Temperature", value: s.temperatureC.map { decimal($0) + " °C" } ?? "–", symbol: "thermometer.medium")
+                        StatValue(title: "Gauge reading", value: s.hardwarePercent.map { decimal($0) + "%" } ?? "–",
                                   detail: "macOS shows \(s.percent)%", symbol: "gauge.with.needle")
-                        StatValue(title: "Voltage", value: String(format: "%.2f V", Double(s.voltageMV) / 1000), symbol: "bolt")
+                        StatValue(title: "Voltage", value: decimal(Double(s.voltageMV) / 1000, 2) + " V", symbol: "bolt")
                         StatValue(title: "Current", value: formatMilliamps(s.amperageMA), symbol: "waveform.path")
                         StatValue(title: "Charger", value: model.chargerShownOff ? (model.chargerReturnAsked ? "Asked back on" : "Switched off") : (s.adapterRatedWatts.map { "\(Int($0)) W" } ?? "–"),
                                   detail: model.chargerShownOff ? (model.chargerReturnAsked ? "not confirmed" : "by Plateau") : (s.adapterRatedWatts == nil ? nil : "rated"), symbol: "powerplug")
@@ -329,9 +336,9 @@ struct OverviewPage: View {
                 PageSection(title: "Using significant energy") {
                     EnergyUsersView(monitor: model.energy)
                 }
-                // Read while the page shows, every 30 s; `top` itself takes about two seconds.
-                .task {
-                    while !Task.isCancelled {
+                // Read while the page can be seen, every 30 s; `top` itself takes about two seconds of CPU.
+                .task(id: onScreen) {
+                    while onScreen && !Task.isCancelled {
                         model.energy.refresh(now: Date())
                         try? await Task.sleep(for: .seconds(EnergyMonitor.interval))
                     }
@@ -339,7 +346,8 @@ struct OverviewPage: View {
 
                 PageSection(title: "Last 24 hours") {
                     Surface {
-                        LevelChart(samples: model.history.window(86_400, endingAt: Date()), limit: model.limitInForce, enforced: model.isEnforced)
+                        let now = Date()
+                        LevelChart(samples: model.history.window(86_400, endingAt: now), dates: now.addingTimeInterval(-86_400)...now, limit: model.chartLimit, enforced: model.isEnforced)
                             .frame(height: 150)
                     }
                 }
@@ -354,13 +362,31 @@ struct OverviewPage: View {
 /// Shared chart styling: one line weight, semantic colour, quiet axes.
 enum ChartStyle {
     static let line = StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+    /// The size of a lone reading's dot (`SampleRun.isLone`).
+    static let dot: CGFloat = 6
     /// A measurement with no state of its own (temperature, power, capacity): ink, not a status colour.
     static let neutral = Color.primary.opacity(0.75)
 }
 
+extension View {
+    /// The time axis as Charts draws it, with its labels in Plateau's secondary ink: the system grey they
+    /// take by themselves is about 4:1 on a light surface, under the 4.5:1 all other text keeps.
+    func readableTimeAxis() -> some View {
+        chartXAxis { AxisMarks { _ in AxisGridLine(); AxisTick(); AxisValueLabel().foregroundStyle(Theme.muted) } }
+    }
+
+    /// VoiceOver moves here when `row` becomes `id`: where a tile's or badge's click leads.
+    @ViewBuilder func voiceOverLands(_ row: AccessibilityFocusState<String?>.Binding?, on id: String) -> some View {
+        if let row { accessibilityFocused(row, equals: id) } else { self }
+    }
+}
+
 struct LevelChart: View {
     let samples: [HistorySample]
-    let limit: Int
+    /// The time the chart covers, all of it, whatever part has samples.
+    let dates: ClosedRange<Date>
+    /// nil while nothing holds a limit: no rule is drawn.
+    let limit: Int?
     /// Plateau or macOS holds the limit: the rule is solid. Otherwise dashed, like every "not enforced".
     var enforced = true
     /// For VoiceOver's summary: "last 24 hours", "last hour", "last week".
@@ -373,25 +399,35 @@ struct LevelChart: View {
         } else {
             Chart {
                 // First, so the charge line draws over it where they meet at the limit.
-                RuleMark(y: .value("Limit", limit))
-                    .foregroundStyle(Color.primary.opacity(0.55))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: enforced ? [] : [4, 3]))
-                    .annotation(position: .top, alignment: .leading) {
-                        Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                if let limit {
+                    RuleMark(y: .value("Limit", limit))
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: enforced ? [] : [4, 3]))
+                        .annotation(position: .top, alignment: .leading) {
+                            Text(enforced ? "Limit \(limit)%" : "Limit \(limit)%, not enforced").font(TypeScale.footnote).foregroundStyle(Theme.muted)
+                        }
+                }
+                ForEach(samples.lines(over: dates.upperBound.timeIntervalSince(dates.lowerBound), of: { Double($0.percent) })) { run in
+                    ForEach(run.samples) { s in
+                        AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent), series: .value("Run", run.id), stacking: .unstacked)
+                            .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        LineMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent), series: .value("Run", run.id))
+                            .foregroundStyle(Theme.plateau)
+                            .lineStyle(ChartStyle.line)
+                        if run.isLone {
+                            PointMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
+                                .foregroundStyle(Theme.plateau).symbolSize(ChartStyle.dot)
+                        }
                     }
-                ForEach(samples) { s in
-                    AreaMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
-                        .foregroundStyle(LinearGradient(colors: [Theme.plateau.opacity(0.3), Theme.plateau.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("Time", s.timestamp), y: .value("Charge", s.percent))
-                        .foregroundStyle(Theme.plateau)
-                        .lineStyle(ChartStyle.line)
                 }
             }
+            .chartXScale(domain: dates)
             .chartYScale(domain: 0...100)
-            .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%") } } }
+            .chartYAxis { AxisMarks(values: [0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0)%").foregroundStyle(Theme.muted) } } }
+            .readableTimeAxis()
             .accessibilityLabel("Battery level chart")
             .accessibilityValue(Spoken.chart("Charge", span: span, values: samples.map { Double($0.percent) }, unit: "percent")
-                                + " Limit \(Spoken.percent(limit))\(enforced ? "" : ", not enforced").")
+                                + (limit.map { " Limit \(Spoken.percent($0))\(enforced ? "" : ", not enforced")." } ?? ""))
         }
     }
 }

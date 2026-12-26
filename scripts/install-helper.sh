@@ -175,6 +175,7 @@ if [[ $(shasum -a 256 "$DEST" | awk '{print $1}') != "$SUM" ]] || ! cmp -s "$STA
   exit 1
 fi
 
+rm -f "$SOCK"   # one left by a helper that was killed would pass for the new one's, below
 if ! launchctl bootstrap system "$PLIST"; then
   echo "launchd didn't start the helper. Its files are installed; nothing was written to the hardware."
   echo "Look at: sudo launchctl print system/$LABEL"

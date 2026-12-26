@@ -6,7 +6,7 @@ import Foundation
 enum HelperPrompt {
     static let title = "Set up Plateau's helper"
     static let what = "Plateau reads your battery on its own. Its helper lets it change things too: macOS's Charge Limit, Top up, Pause charging, Discharge, Calibration, Heat protection and Energy Mode. It runs as administrator, so macOS asks for your password once."
-    static let afterwards = "Then Plateau checks each feature on this Mac by itself and switches on the ones that pass. A check puts back what it changed (the charger off for up to 5 minutes, or macOS's limit raised for up to 15 minutes), and you can stop it."
+    static let afterwards = "Then Plateau checks each feature on this Mac by itself and switches on the ones that pass. A check puts back what it changed (the charger off for up to 2.5 minutes, or macOS's limit raised for up to 15 minutes), and you can stop it."
     /// "No helper" is the menu-bar window footer's link, kept on one line.
     static let later = "Not now? Install it later with Install helper… in the Monitoring only banner, or from \"No\u{00A0}helper\" at the bottom of the menu-bar window."
     static let install = "Install helper…"
@@ -21,7 +21,7 @@ extension AppModel {
         switch helperSetup {
         case .unused: return
         case .notInstalled: helperPromptShowing = true
-        case .running, .stopped, .differentCode:
+        case .running, .notAdmin, .stopped, .differentCode:
             helperPromptAnswered = true
             save()
         }

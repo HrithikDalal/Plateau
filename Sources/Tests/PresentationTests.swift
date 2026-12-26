@@ -39,6 +39,16 @@ struct PresentationTests {
         return mac.launch(limit: prefs)
     }
 
+    @Test func whatIsntEnforcedIsNeverClaimed() {
+        let mac = FakeMac(policy: .disabled)
+        mac.level.percent = 85
+        mac.charging = true
+        let model = mac.launch()
+        mac.run(10, model: model)
+        #expect(!model.isEnforced)
+        #expect(model.reasonLine == "Charging past the 80% limit", "not Plateau's own \"At the 80% limit\"")
+    }
+
     @Test func notChargingBelowTheLimitIsNotCalledPaused() {
         let mac = FakeMac(policy: .disabled)
         mac.level.percent = 78

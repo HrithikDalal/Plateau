@@ -38,6 +38,8 @@ public enum PmsetReport {
         let output = OutputBox()
         DispatchQueue.global().async {
             output.set(out.fileHandleForReading.readDataToEndOfFile())
+            // After a timeout Foundation can keep `task`, and with it this pipe, for good.
+            try? out.fileHandleForReading.close()
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {

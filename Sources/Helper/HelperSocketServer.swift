@@ -14,7 +14,8 @@ enum PeerAuth {
     static func isAuthorized(uid: uid_t) -> Bool {
         if uid == 0 { return true }
         guard let pw = getpwuid(uid) else { return false }
-        var count: Int32 = 64
+        // Past this many, getgrouplist fails: an account managed by a company directory can be in hundreds.
+        var count: Int32 = 4096
         var groups = [Int32](repeating: 0, count: Int(count))
         guard getgrouplist(pw.pointee.pw_name, Int32(bitPattern: pw.pointee.pw_gid), &groups, &count) != -1 else { return false }
         return groups.prefix(Int(count)).contains(80)

@@ -74,13 +74,28 @@ protocol AdminRunner: AnyObject {
 final class OsascriptAdminRunner: AdminRunner {
     static let requiredFiles = ["com.plateau.helper", "com.plateau.helper.plist", "install-helper.sh",
                                 "uninstall-helper.sh", "plateau-admin.sh"]
-    let unavailableReason: String?
+    /// Asked each time: Plateau may be moved, to Applications say, while it's open.
+    var unavailableReason: String? {
+        if let unavailableAtLaunch { return unavailableAtLaunch }
+        return FileManager.default.fileExists(atPath: scriptPath) ? nil : Self.moved
+    }
+    private static let moved = "Plateau was moved or replaced while it was open. Quit it and open it again."
+    /// Before asking for the password: another version put in this one's place has a script too, but not
+    /// the helper this one was built with. Reads the whole helper, so not for each redraw.
+    var reasonNotToAsk: String? {
+        unavailableReason ?? (Self.check(helperFolder, compiledSHA256) == nil ? nil : Self.moved)
+    }
+    private let unavailableAtLaunch: String?
+    private let helperFolder: URL?
+    private let compiledSHA256: String
     private let scriptPath: String
     private var pending: (@MainActor (AdminOutcome) -> Void)?
 
     init(helperFolder: URL?, compiledSHA256: String) {
+        self.helperFolder = helperFolder
+        self.compiledSHA256 = compiledSHA256
         scriptPath = helperFolder?.appendingPathComponent("plateau-admin.sh").path ?? ""
-        unavailableReason = Self.check(helperFolder, compiledSHA256)
+        unavailableAtLaunch = Self.check(helperFolder, compiledSHA256)
     }
 
     private static func check(_ folder: URL?, _ expected: String) -> String? {
@@ -94,7 +109,7 @@ final class OsascriptAdminRunner: AdminRunner {
     }
 
     func run(_ request: AdminRequest, completion: @escaping @MainActor (AdminOutcome) -> Void) {
-        if let why = unavailableReason { completion(.couldNotRun(why)); return }
+        if let why = reasonNotToAsk { completion(.couldNotRun(why)); return }
         guard pending == nil else { completion(.couldNotRun("Another helper action is running.")); return }
         pending = completion
         let source = AdminScript.source(scriptPath: scriptPath, request: request)

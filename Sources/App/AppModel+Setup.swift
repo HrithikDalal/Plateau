@@ -10,7 +10,7 @@ extension AppModel {
     /// While a check runs the helper is polled this often: for its progress, and as the sign the app
     /// is still there (the helper stops a check after 90 s without one).
     static let setupPollWhileChecking: TimeInterval = 5
-    /// No check runs longer than this (the limit check's longest is about 20 minutes); past it a
+    /// No check runs longer than this (the limit check's longest is about 28 minutes); past it a
     /// "running" status the app can no longer refresh isn't taken as a reason to stay quiet.
     static let longestCheck: TimeInterval = 30 * 60
 
@@ -83,9 +83,8 @@ extension AppModel {
     /// one shown is the person's.
     private func noteMacOSLimitCheck(from old: SetupStatus?, to new: SetupStatus) {
         let f = SetupFeature.macOSChargeLimit
-        let running = new.running?.feature == f
-        guard running || old?.running?.feature == f || (old != nil && old?.state(f) != new.state(f)) else { return }
-        if !running { lastSystemLimitRead = .distantPast }
+        guard let old, new.running?.feature != f, old.running?.feature == f || old.state(f) != new.state(f) else { return }
+        lastSystemLimitRead = .distantPast
     }
 
     private func sendSetup(_ request: HelperRequest, reportRefusal: Bool = true) {

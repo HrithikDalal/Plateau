@@ -67,13 +67,13 @@ final class HelperSetupTests {
 
     @Test func requestsAreFixed() {
         #expect(AppModel.adminRequest(for: .install) == AdminRequest(arguments: ["install", sha],
-            prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass."))
+            prompt: "Plateau wants to install its helper. It will check each feature on this Mac and switch on the ones that pass."))
         #expect(AppModel.adminRequest(for: .update) == AdminRequest(arguments: ["install", sha],
-            prompt: "Plateau wants to update its helper to the version this app carries. It will test each charging feature on this Mac and switch on the ones that pass."))
+            prompt: "Plateau wants to update its helper to the version this app carries. It will check each feature on this Mac and switch on the ones that pass."))
         #expect(AppModel.adminRequest(for: .start) == AdminRequest(arguments: ["start"],
             prompt: "Plateau wants to start its helper again."))
         #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: false)) == AdminRequest(arguments: ["remove"],
-            prompt: "Plateau wants to remove its helper. It undoes every hardware change first."))
+            prompt: "Plateau wants to remove its helper. It first undoes its changes to the charger and macOS's Charge Limit."))
         #expect(AppModel.adminRequest(for: .remove(acceptLeftovers: true)) == AdminRequest(arguments: ["remove", "--accept-leftovers"],
             prompt: "Plateau wants to remove its helper and leave macOS's Charge Limit as it is now."))
     }
@@ -88,7 +88,7 @@ final class HelperSetupTests {
         runner.answer(.finished(status: 0, output: "Installed and running."))
         #expect(model.helperActionRunning == nil)
         #expect(model.helperActionResult == HelperActionResult(
-            text: "Helper installed and running. Plateau now tests each feature on this Mac and switches on the ones that pass.",
+            text: "Helper installed and running. Plateau now checks each feature on this Mac and switches on the ones that pass.",
             isProblem: false, offers: [], offersIssueLink: false, details: nil))
         #expect(mac.sent.count > sentBefore, "the helper's status was asked for again")
     }
@@ -97,7 +97,7 @@ final class HelperSetupTests {
         let cases: [(HelperAction, String)] = [
             (.update, "Helper updated and running."),
             (.start, "Helper running again."),
-            (.remove(acceptLeftovers: false), "Helper removed. Every hardware change was undone first."),
+            (.remove(acceptLeftovers: false), "Helper removed. Plateau's changes to the charger and macOS's Charge Limit were undone first."),
         ]
         for (action, text) in cases {
             let runner = FakeAdminRunner()
@@ -122,7 +122,7 @@ final class HelperSetupTests {
     }
 
     @Test func installPromptSaysItChecks() {
-        #expect(AppModel.adminRequest(for: .install).prompt == "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
+        #expect(AppModel.adminRequest(for: .install).prompt == "Plateau wants to install its helper. It will check each feature on this Mac and switch on the ones that pass.")
     }
 
     @Test func removeAndForgetPassesTheFlag() {
@@ -223,7 +223,8 @@ final class HelperSetupTests {
         #expect(why == "Plateau's helper is being changed; wait for that to finish")
         #expect(model.controller.manualDischargeTarget == nil)
         #expect(model.dischargeBlocker?.short == "Helper busy")
-        #expect(model.calibrationBlocker == "Plateau's helper is being changed; wait for that to finish")
+        #expect(model.calibrationBlocker?.full == "Plateau's helper is being changed; wait for that to finish")
+        #expect(model.calibrationBlocker?.short == "Helper busy", "the tile's caption: not \"macOS's limit is on\"")
         runner.answer(.cancelled)
         #expect(model.dischargeBlocker?.short != "Helper busy")
     }

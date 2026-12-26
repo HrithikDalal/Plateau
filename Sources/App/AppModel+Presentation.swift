@@ -129,6 +129,16 @@ extension AppModel {
     /// The status chip's words when it's enforced (otherwise the chip says "Not enforced").
     var statusTitle: String { observed?.title ?? displayMode.displayTitle }
 
+    /// The menu-bar item for VoiceOver. Its icon shows what the battery does even while nothing is enforced,
+    /// and its text may be a time or a power, so both are said.
+    var menuBarSpoken: String {
+        if readingLost && !isPureSimulation { return "Plateau, battery unreadable" }
+        return Spoken.menuBar(percent: snapshot?.percent,
+                              state: snapshot == nil ? nil : (isEnforced ? statusTitle : "\(statusTitle), not enforced"),
+                              shown: menuBarStyle.spoken(for: snapshot, toFullMeaningful: timeToFullMeaningful),
+                              simulated: isPureSimulation)
+    }
+
     /// macOS's time to 100% means something only when the battery is headed there: no lower limit,
     /// Top up, calibration's charge, or a limit nothing holds (the battery charges past it).
     var timeToFullMeaningful: Bool {
@@ -151,6 +161,14 @@ extension AppModel {
     var reasonLine: String {
         guard let p = physical else { return requested.reason }
         if pauseOnItsWay, let hold = limitHold { return "Charging pauses at \(hold)%" }
+        if limitSwitchedOff, !controller.topUpActive, [.charging, .full].contains(requested.mode) {
+            return "macOS's Charge Limit is off, so the battery charges to 100%"
+        }
+        // Nothing holds a limit here: the right-click menu names none either.
+        if nothingHoldsALimit, [.charging, .holding, .full].contains(requested.mode) {
+            if p.charging { return "Charging to 100%" }
+            if p.pluggedIn && !p.drawingOnBattery { return "Plugged in, not charging" }
+        }
         return requestedIsTrue ? requested.reason : StatusLine.describe(p, limit: limitInForce)
     }
 
@@ -158,15 +176,29 @@ extension AppModel {
     /// helping a weak charger: the readout already says so, and the limit has nothing to add).
     /// Plateau's own "On battery" mode counts too: it's true on battery, so `observed` is nil there.
     var reasonLineUnderGauge: String? {
+        if calibrationWaitsForCharger { return requested.reason }
         if physical?.pluggedIn == false || readoutSaysDrawingOnBattery { return nil }
         // No limit to measure against: charging heads for 100%, and "not charging" is in the readout.
         if nothingHoldsALimit { return physical?.charging == true ? "Charging to 100%" : nil }
         return reasonLine
     }
 
+    /// A calibration's charge step on battery: nothing happens until the Mac is plugged in.
+    var calibrationWaitsForCharger: Bool {
+        requested.mode == .calibrating && requested.adapterEnabled && !controller.sleepPending && !effectivelyPluggedIn
+    }
+
+    /// Only calibration asks the Mac to stay awake, while it's carried out and can make progress.
+    var mayKeepAwake: Bool {
+        launchMode == .normal && !simulation && requested.preventSleep && isEnforced && canUse(.calibration)
+    }
+
     /// Whether the gauge marks a limit. Not while nothing holds one (macOS's limit off, and Plateau
     /// can't set it): a "Limit 80%" mark would sit beside "Charge limit: Off".
     var gaugeShowsLimit: Bool { !nothingHoldsALimit }
+
+    /// The limit the charts draw, by the same rule as the gauge; nil draws none.
+    var chartLimit: Int? { gaugeShowsLimit ? limitInForce : nil }
 
     /// The limits the gauge, stepper and VoiceOver may offer right now.
     var limitInputRange: ClosedRange<Int> { LimitInput.range(macOSLimit: canSetMacOSLimit) }
@@ -185,7 +217,7 @@ extension AppModel {
     /// calibration, a heat pause); resting states (holding, on battery, paused) keep the tint.
     /// Never solid when Plateau's intent isn't enforced: that chip is dashed.
     var statusIsActive: Bool {
-        guard isEnforced else { return false }
+        guard isEnforced, !calibrationWaitsForCharger else { return false }
         switch observed {
         case .charging?: return true
         case nil: return [.charging, .topUp, .discharging, .heatPaused, .calibrating].contains(displayMode)
@@ -197,7 +229,7 @@ extension AppModel {
     /// use on battery doesn't move, so the gauge is still most of the time.
     var gaugeFlow: GaugeFlow {
         guard let s = snapshot else { return .none }
-        if s.isCharging { return .into }
+        if s.chargingNow && physical?.drawingOnBattery != true { return .into }
         if isEnforced, observed == nil, displayMode == .discharging { return .outOf }
         return .none
     }

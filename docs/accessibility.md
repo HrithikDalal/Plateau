@@ -9,13 +9,16 @@ for this code, not copied).
 - **Contrast** (`Sources/AppCore/Palette.swift`, `ContrastTests`): every token's text version is 4.5:1
   or better on the instrument surface, the bare window and its own tint, in light and dark; white on
   every filled button 5.9:1 or better; every fill 3:1 or better. Secondary text uses `Theme.muted`
-  (6.6:1 on a surface) instead of the system grey (about 3.9:1). Ochre moved from #C98A2B (2.9:1 as a
+  (6.6:1 on a surface) instead of the system grey (about 3.9:1), the charts' axis labels and legend too. Ochre moved from #C98A2B (2.9:1 as a
   fill) to #C0831F (3.2:1).
 - **Increase Contrast**: muted text darkens (10:1), and hairlines, the gauge track, surface outlines
-  and every dashed or solid outline in a token colour are drawn at full strength. Handled in the
+  and every dashed or solid outline in a token colour are drawn at full strength. Tinted and neutral
+  buttons, which have no outline otherwise, get one. Handled in the
   dynamic colours (macOS gives Increase Contrast its own appearance names), so every view follows it.
 - **VoiceOver wording** (`Sources/AppCore/Spoken.swift`, `SpokenTests`): units are spoken as words.
   - The menu-bar item reads "Plateau, 80 percent, Holding at limit" (", simulated" for pretend data).
+    While nothing is enforced it says what the battery does too ("Charging, not enforced"), and a time or
+    power shown beside the icon is read in words ("3 hours 10 minutes left").
   - The readout and its chip read as one sentence, in the popover and on Overview.
   - Each power-flow node reads as one element ("Battery, giving 4 watts"); the connecting legs are hidden.
   - Each statistic reads title, value and detail as one; its ⓘ buttons stay separate ("About Maximum capacity").
@@ -31,9 +34,10 @@ for this code, not copied).
 - **Gauge**: VoiceOver's increment and decrement move the limit within what can be set now. Its hint
   says so, and is empty when the limit can't be changed. With the keyboard, Tab reaches it when it
   can be changed, and the left and right arrows move it one step.
-- **Warnings** (weak charger, another battery app running): solid, read as "Warning: …".
+- **Warnings** (a weak charger): solid, read as "Warning: …".
 - **Added 2026-12-20, after the UX review:**
-  - The keep-awake menu is named "Keep awake", with its state as the value ("Off", "Awake, 25 min left").
+  - The keep-awake menu sits in a group named "Keep awake" and reads its state ("Off", "Awake, 25 min
+    left"). A label or value on the menu itself is dropped by macOS.
   - Segmented controls inside settings rows are named for the row ("Low Power Mode on battery",
     "Simulator speed", "Popover layout"), so the options aren't read without context.
   - Calibration steps read as one element each: "Step 2 of 4, Discharge to low level, in progress".
@@ -44,6 +48,16 @@ for this code, not copied).
     "Dismiss message" button; they no longer appear only on Charge Control.
   - Reorder arrows at the end of the list are hidden from VoiceOver as well as from view.
 
+- **Added 2026-12-26:**
+  - The result of installing, updating, starting or removing the helper is announced, and so are a
+    scheduled task added, deleted or put back.
+  - A badge or tile that leads to the Helper section or to a check's row asks VoiceOver to move there,
+    as for a feature's row.
+  - Buttons that repeat on every check's row name the feature ("Switch off Energy Mode").
+  - Escape answers Cancel when a link asks before it changes something; Return does as well.
+- **Reduce Motion**: the gauge's highlight stays still, and Hardware & Safety jumps to a row instead of
+  scrolling to it. Anything else that moves later must check it.
+
 ## Still to check by hand (VoiceOver: ⌘F5; Full Keyboard Access: System Settings → Keyboard)
 
 1. The popover and dashboard read in the order and wording above; nothing is read twice.
@@ -51,8 +65,8 @@ for this code, not copied).
    arrow keys move the limit. (Not seen: SwiftUI builds no accessibility tree in a headless render.)
 3. Charts: whether VoiceOver's Audio Graph still works on a chart that has its own label and value.
 4. Increase Contrast on (System Settings → Accessibility → Display): outlines and grey text get firmer.
+5. From a "Needs helper" badge, VoiceOver lands on the Helper section's status line.
 
 ## Not done
 
 - A data table for the History charts (asked for in that audit).
-- Reduce Motion: nothing in Plateau animates today; anything that moves later must check it.

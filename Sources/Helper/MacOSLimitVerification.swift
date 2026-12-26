@@ -206,8 +206,10 @@ struct MacOSLimitVerification {
         }
         env.log("setting macOS's Charge Limit to \(target)% …")
         var outcome: Outcome
+        var written = false
         do {
             try ctl.setMacOSLimit(target, verifying: true)
+            written = true
             env.log("preferences read back: state 1, limit \(target)")
             switch form == .noLimit ? watchLowered(to: target) : watch(until: target) {
             case .seen(let after):
@@ -239,6 +241,16 @@ struct MacOSLimitVerification {
             env.onRestored()
             return report(outcome)
         }
+        // Neither the check's limit nor the original: a limit chosen elsewhere meanwhile. It wins over the
+        // put-back, as it does at start-up and for --reset. An empty reading isn't a choice: that is put back.
+        let now = prefs.read()
+        if written, now.featureState != nil, ![original, MCLValues(featureState: 1, limit: target)].contains(now) {
+            env.log("\(Self.changedElsewhereNote): left as it is")
+            _ = ctl.restoreMacOSLimit()   // writes nothing over a newer choice; clears the record
+            try? ctl.setCheckRestore(nil)
+            env.onRestored()
+            return report(Self.cutShort(outcome))
+        }
         env.log("restoring the original values …")
         let restored = hold.map { ctl.putBackMacOSLimit(original, keeping: $0) } ?? ctl.restoreMacOSLimit(force: true)
         guard restored == .restored else {
@@ -246,6 +258,10 @@ struct MacOSLimitVerification {
             return report(.restoreFailed("preferences not restored"))
         }
         env.log("preferences restored and read back")
+        /// From here on another value there is a newer choice, which says nothing about the check.
+        func ended(_ o: Outcome) -> Report {
+            report(o == .pass || prefs.read() == original ? o : Self.cutShort(o))
+        }
         // The marker's job (start-up puts back what the check found) ends once the preferences hold it:
         // left open, it would re-write this limit at every later start, over any limit set since.
         try? ctl.setCheckRestore(nil)
@@ -259,11 +275,11 @@ struct MacOSLimitVerification {
         case .notApplied(let last, let trigger):
             env.log("The preferences are back as recorded, but macOS still reports \(shown(last)), not the original \(shown(beforeLimit)), \(Int(grace)) s after \(trigger).")
             env.log("Set it in System Settings → Battery. --reset won't help: the preferences already hold the original and the record is cleared.")
-            return report(.restoreNotApplied("macOS still reports \(shown(last)) after \(trigger)"))
+            return ended(.restoreNotApplied("macOS still reports \(shown(last)) after \(trigger)"))
         case .unconfirmed(let last, let why):
             env.log("The preferences are back as recorded (\(shown(beforeLimit))); macOS still reported \(shown(last)) when the watch ended (\(why)).")
             env.log("macOS should take it at the battery's next percent change. Check with --macos-limit; if it still shows \(shown(last)) after that, set it in System Settings → Battery.")
-            return report(.restoreUnconfirmed("\(why); macOS still reported \(shown(last))"))
+            return ended(.restoreUnconfirmed("\(why); macOS still reported \(shown(last))"))
         case .stopped(let why, let last):
             env.log("Stopped while waiting: the preferences hold \(shown(beforeLimit)) again; macOS last reported \(shown(last)). It should take \(shown(beforeLimit)) at the battery's next percent change; check with --macos-limit.")
             return report(.interrupted(why))
@@ -279,7 +295,7 @@ struct MacOSLimitVerification {
             case .stopped(let why): outcome = .interrupted(why)
             }
         }
-        return report(outcome)
+        return ended(outcome)
     }
 
     /// `unplugged`: a reading in the phase had the charger disconnected. A drain then reads as "not
@@ -291,6 +307,15 @@ struct MacOSLimitVerification {
     /// them once it's plugged in again.
     static let unpluggedWhileRestoring = "the charger was unplugged"
     static let unpluggedNote = "the charger was unplugged during the check, so the battery's current says nothing about macOS's limit"
+
+    static let changedElsewhereNote = "macOS's Charge Limit was changed elsewhere during the check"
+
+    /// A check whose limit was changed under it. One already stopped keeps its reason: the person's Stop
+    /// isn't started again by itself.
+    private static func cutShort(_ o: Outcome) -> Outcome {
+        if case .interrupted = o { return o }
+        return .interrupted(changedElsewhereNote)
+    }
 
     static func describeLast(_ ma: Int?) -> String { ma.map { "last fresh reading \($0) mA" } ?? "no fresh gauge reading" }
 

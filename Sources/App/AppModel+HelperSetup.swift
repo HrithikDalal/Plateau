@@ -8,6 +8,8 @@ enum HelperSetupState: Equatable {
     /// Its launchd file is installed but it isn't answering (stopped by a refused removal, for example).
     case stopped
     case running
+    /// Running, but this account isn't an administrator, so the helper doesn't answer it.
+    case notAdmin
     /// Built from different helper code than this app carries (or speaking another protocol version).
     case differentCode
 
@@ -20,6 +22,8 @@ enum HelperSetupState: Equatable {
             return .running
         case .incompatible:
             return .differentCode
+        case .error(HelperClient.adminsOnly):
+            return .notAdmin
         case .notInstalled, .error:
             return filesInstalled ? .stopped : .notInstalled
         }
@@ -80,10 +84,10 @@ extension AppModel {
         switch action {
         case .install:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to install its helper. It will test each charging feature on this Mac and switch on the ones that pass.")
+                                prompt: "Plateau wants to install its helper. It will check each feature on this Mac and switch on the ones that pass.")
         case .update:
             return AdminRequest(arguments: ["install", BuildInfo.helperSHA256],
-                                prompt: "Plateau wants to update its helper to the version this app carries. It will test each charging feature on this Mac and switch on the ones that pass.")
+                                prompt: "Plateau wants to update its helper to the version this app carries. It will check each feature on this Mac and switch on the ones that pass.")
         case .start:
             return AdminRequest(arguments: ["start"], prompt: "Plateau wants to start its helper again.")
         case .remove(let leftovers, let forget):
@@ -93,7 +97,7 @@ extension AppModel {
             let what = forget ? "remove its helper and forget which features passed their checks" : "remove its helper"
             return AdminRequest(arguments: arguments,
                                 prompt: leftovers ? "Plateau wants to \(what) and leave macOS's Charge Limit as it is now."
-                                                  : "Plateau wants to \(what). It undoes every hardware change first.")
+                                                  : "Plateau wants to \(what). It first undoes its changes to the charger and macOS's Charge Limit.")
         }
     }
 
@@ -109,12 +113,9 @@ extension AppModel {
 
     private func finishHelperAction(_ action: HelperAction, _ outcome: AdminOutcome) {
         helperActionRunning = nil
-        if outcome == .cancelled {
-            helperActionResult = HelperActionResult(text: "Cancelled: nothing was changed.", isProblem: false,
-                                                    offers: [], offersIssueLink: false)
-            return
-        }
-        refreshHelper(force: true)
+        // Up to a minute after the password: VoiceOver is told, whatever it's on by then.
+        defer { if let result = helperActionResult { announce(result.text) } }
+        if outcome != .cancelled { refreshHelper(force: true) }
         // A helper removed on purpose isn't "lost contact" a minute later.
         if action.isRemove, isSuccess(outcome) { forgetHelperContact() }
         helperActionResult = Self.result(of: action, outcome, stoppedNow: helperSetup == .stopped)
@@ -134,18 +135,19 @@ extension AppModel {
     }
 
     static func result(of action: HelperAction, _ outcome: AdminOutcome, stoppedNow: Bool) -> HelperActionResult {
-        let detail: String
         switch outcome {
         case .cancelled:
             return HelperActionResult(text: "Cancelled: nothing was changed.", isProblem: false, offers: [], offersIssueLink: false)
         case .finished(status: 0, _):
             let text: String
             switch action {
-            case .install: text = "Helper installed and running. Plateau now tests each feature on this Mac and switches on the ones that pass."
+            case .install: text = "Helper installed and running. Plateau now checks each feature on this Mac and switches on the ones that pass."
             case .update: text = "Helper updated and running."
             case .start: text = "Helper running again."
-            case .remove(_, forget: false): text = "Helper removed. Every hardware change was undone first."
-            case .remove(_, forget: true): text = "Helper removed and its checks forgotten. Every hardware change was undone first."
+            case .remove(let leftovers, let forget):
+                text = (forget ? "Helper removed and its checks forgotten. " : "Helper removed. ")
+                    + (leftovers ? "macOS's Charge Limit may still be as Plateau set it: check it in System Settings → Battery → Charging."
+                                 : "Plateau's changes to the charger and macOS's Charge Limit were undone first.")
             }
             return HelperActionResult(text: text, isProblem: false, offers: [], offersIssueLink: false)
         case .finished(status: 3, let output) where action == .remove(acceptLeftovers: false, forget: action.forgets):
@@ -164,6 +166,7 @@ extension AppModel {
             // The scripts print their cause, then advice; the whole output goes under "Details".
             let text: String
             switch action {
+            case .install where stoppedNow: text = "The helper is installed but didn't start. The details below say why."
             case .install: text = "The helper wasn't installed. The details below say why."
             case .update: text = "The helper wasn't updated. The details below say why."
             case .start: text = "The helper didn't start. The details below say why."
@@ -172,10 +175,9 @@ extension AppModel {
             return HelperActionResult(text: text, isProblem: true, offers: stoppedNow ? [.start] : [],
                                       offersIssueLink: false, details: output)
         case .couldNotRun(let why):
-            detail = why
+            return HelperActionResult(text: "The helper action didn't finish: \(why)", isProblem: true,
+                                      offers: stoppedNow ? [.start] : [], offersIssueLink: false)
         }
-        return HelperActionResult(text: "The helper action didn't finish: \(detail)", isProblem: true,
-                                  offers: stoppedNow ? [.start] : [], offersIssueLink: false)
     }
 }
 
