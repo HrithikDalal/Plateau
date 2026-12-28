@@ -166,7 +166,7 @@ struct AppNotificationTests {
 
     @Test func settingsAndTheRateLimitSurviveARelaunch() {
         let store = MemoryStateStore()
-        let storage = AppModel.Storage(defaults: store, historyDirectory: FileManager.default.temporaryDirectory
+        let storage = AppModel.Storage(defaults: store, historyDirectory: testTempFolder
             .appendingPathComponent("plateau-notify-\(UUID().uuidString)", isDirectory: true))
         let mac = FakeMac(); let port = FakeNotificationPort()
         let first = launch(mac, port: port, storage: storage)

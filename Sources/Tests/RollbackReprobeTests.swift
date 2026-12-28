@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 private func batchStore() -> HelperStateStore {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-batch-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-batch-\(UUID().uuidString)").path
     var s = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
     s.lockTimeout = 0.5
     return s

@@ -17,7 +17,7 @@ struct InstallAndRemoveTests {
 
     /// Another version put in this one's place, at the same path: say so before the password, not after.
     @Test func anAppReplacedWhileOpenIsNoticedBeforeThePassword() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-replaced-\(UUID().uuidString)")
+        let folder = testTempFolder.appendingPathComponent("plateau-replaced-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         for f in OsascriptAdminRunner.requiredFiles { try Data(f.utf8).write(to: folder.appendingPathComponent(f)) }

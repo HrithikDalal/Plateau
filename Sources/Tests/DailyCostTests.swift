@@ -17,7 +17,7 @@ struct DailyCostTests {
 
     /// A day's history writes stay small, and nothing recorded is lost if Plateau is killed.
     @Test func aDayOfHistoryIsntRewrittenEveryFiveMinutes() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: dir)
         let mac = FakeMac()
@@ -53,7 +53,7 @@ struct DailyCostTests {
 
     /// Quit and opened again at once: the new copy reads the old one's last save when that has quit.
     @Test func loadingAgainTakesTheLastSave() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: dir)
         let mac = FakeMac()
@@ -76,7 +76,7 @@ struct DailyCostTests {
         final class Counting: StateStore { var sets = 0; var v: [String: Any] = [:]
             func data(forKey key: String) -> Data? { v[key] as? Data }
             func set(_ value: Any?, forKey key: String) { v[key] = value; sets += 1 } }
-        let store = Counting(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
+        let store = Counting(), dir = testTempFolder.appendingPathComponent("plateau-perf-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: FakeMacOSLimit())
         mac.level.percent = percent; mac.cablePluggedIn = plugged; mac.charging = charging; mac.amperageMA = amps; mac.temperatureC = 30

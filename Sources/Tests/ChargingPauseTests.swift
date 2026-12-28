@@ -212,7 +212,7 @@ final class PausingMac {
     let hooks: AppHooks
     /// Between the app and the helper: loses, delays or refuses what a test asks it to.
     let gate = Gate()
-    let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+    let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: testTempFolder
         .appendingPathComponent("plateau-pause-\(UUID().uuidString)", isDirectory: true))
     var model: AppModel
 

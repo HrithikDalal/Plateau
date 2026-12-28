@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct ModelRobustnessTests {
     func storage() -> AppModel.Storage {
-        AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+        AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: testTempFolder
             .appendingPathComponent("plateau-robust-\(UUID().uuidString)", isDirectory: true))
     }
 

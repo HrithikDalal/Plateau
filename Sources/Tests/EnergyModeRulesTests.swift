@@ -120,7 +120,7 @@ struct EnergyModeRulesTests {
 @MainActor
 struct EnergyModeServiceTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-energy-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-energy-\(UUID().uuidString)").path
     final class Calls { var all: [EnergyModeChange] = []; var status: Int32 = 0 }
 
     func make(_ policy: WritePolicy, calls: Calls) -> HelperService {
@@ -165,7 +165,7 @@ struct EnergyModeServiceTests {
     @Test func theDaemonsRouteRunsPmsetOffItsQueue() {
         let ctl = SMCController(smc: FakeSMC.thisMac(), probe: HardwareProber.probe(smc: FakeSMC.thisMac()),
                                 policy: WritePolicy(powerMode: true), policyNote: "test",
-                                store: HelperStateStore(path: NSTemporaryDirectory() + "plateau-route-\(UUID().uuidString).json", requireRootOwner: false),
+                                store: HelperStateStore(path: (testTempFolder.path + "/") + "plateau-route-\(UUID().uuidString).json", requireRootOwner: false),
                                 batteryPercent: { 80 })
         var onQueue = false, trace: [String] = []
         let s = HelperService(controller: ctl, now: t0, setEnergyMode: { m, _ in trace.append("pmset \(m.title) \(onQueue ? "on" : "off") the queue"); return 0 })
@@ -328,7 +328,7 @@ struct EnergyModeModelTests {
 
     @Test func savedOnlyWhenChangedAndOldStateStillLoads() throws {
         let store = MemoryStateStore()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-energy-state-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-energy-state-\(UUID().uuidString)")
         let storage = AppModel.Storage(defaults: store, historyDirectory: dir)
         // State saved before the rules existed (the frozen saved-state golden) loads, with the defaults.
         store.set(Data(try #require(EncodingGoldenTests.savedStateGolden).utf8), forKey: "plateau.state")

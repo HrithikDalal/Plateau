@@ -106,7 +106,7 @@ struct EncodingGoldenTests {
     /// The whole saved blob, through the model's real save.
     @Test func theSavedStateEncodesExactlyAsFrozen() throws {
         let store = MemoryStateStore()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("golden-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("golden-\(UUID().uuidString)")
         let mac = FakeMac()
         let model = AppModel(launchMode: .normal, persist: true, hooks: mac.hooks,
                              storage: AppModel.Storage(defaults: store, historyDirectory: dir))

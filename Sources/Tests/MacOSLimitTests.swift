@@ -4,7 +4,7 @@ import Testing
 private let mclT0 = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func limitDir() -> String {
-    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-mcl-\(UUID().uuidString)").path
+    let d = testTempFolder.appendingPathComponent("plateau-mcl-\(UUID().uuidString)").path
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
     return d
 }
@@ -976,7 +976,7 @@ struct MacOSLimitAppWiringTests {
     /// Quitting and reopening Plateau inside the charging window after a heat pause. As in the app, the
     /// helper's first reply arrives after the first reading; the window still runs its 5 minutes.
     @Test func aRelaunchKeepsTheChargingWindowAfterAHeatPause() {
-        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: testTempFolder
             .appendingPathComponent("plateau-heat-\(UUID().uuidString)", isDirectory: true))
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true), macOSLimit: prefs)
@@ -1410,7 +1410,7 @@ struct MacOSLimitLiftTests {
     /// The put-back at a quit from the simulator gets no reply, and Plateau opens in the simulator again:
     /// the lift is still on record there, and is put back.
     @Test func aPutBackThatFailsAtAQuitFromTheSimulatorIsDoneAtTheNextOpening() {
-        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+        let storage = AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: testTempFolder
             .appendingPathComponent("plateau-lift-\(UUID().uuidString)", isDirectory: true))
         let prefs = FakeMacOSLimit(state: 1, limit: 80)
         let mac = FakeMac(policy: WritePolicy(adapterControl: true, macOSChargeLimit: true), macOSLimit: prefs)

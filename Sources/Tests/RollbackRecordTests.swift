@@ -3,7 +3,7 @@ import Testing
 import Darwin
 
 private func tempStore(lockTimeout: TimeInterval = 2) -> HelperStateStore {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-record-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-record-\(UUID().uuidString)").path
     var s = HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false)
     s.lockTimeout = lockTimeout
     return s
@@ -172,7 +172,7 @@ struct RollbackRecordSharingTests {
 @Suite("Rollback record and service lock: beside an older helper")
 struct OlderHelperLockTests {
     private func folder() -> String {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-older-\(UUID().uuidString)").path
+        let d = testTempFolder.appendingPathComponent("plateau-older-\(UUID().uuidString)").path
         try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
         return d
     }

@@ -74,7 +74,7 @@ struct EnergyModeRecoveryTests {
 
     @Test func aRelaunchWhileWarmPutsHighBack() async throws {
         let store = MemoryStateStore()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-energy-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-energy-\(UUID().uuidString)")
         let storage = AppModel.Storage(defaults: store, historyDirectory: dir)
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
         let first = start(mac, storage: storage)
@@ -226,7 +226,7 @@ struct EnergyModeRecoveryTests {
     /// with the battery warm reads it and leaves it.
     @Test func aModeChosenInSystemSettingsIsLeftAfterARelaunch() async throws {
         let storage = AppModel.Storage(defaults: MemoryStateStore(),
-                                       historyDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("plateau-energy-\(UUID().uuidString)"))
+                                       historyDirectory: testTempFolder.appendingPathComponent("plateau-energy-\(UUID().uuidString)"))
         let mac = FakeMac(policy: WritePolicy(powerMode: true))
         mac.energyMode[.charger] = .automatic
         let first = start(mac, storage: storage, reads: true)

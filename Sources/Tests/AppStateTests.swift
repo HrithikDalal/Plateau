@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 private func tempHistoryDir() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent("plateau-app-\(UUID().uuidString)", isDirectory: true)
+    testTempFolder.appendingPathComponent("plateau-app-\(UUID().uuidString)", isDirectory: true)
 }
 
 @MainActor

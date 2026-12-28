@@ -7,7 +7,7 @@ struct SinceReleaseTests {
     /// The second copy never starts, but its init loads the saved state.
     @Test func aCopyThatNeverStartsHasNoTimer() {
         let store = MemoryStateStore()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-since-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-since-\(UUID().uuidString)")
         let first = PausingMac()
         first.model.persist()
         store.values = (first.storage.defaults as! MemoryStateStore).values

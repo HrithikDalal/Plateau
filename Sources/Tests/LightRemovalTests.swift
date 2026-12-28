@@ -9,7 +9,7 @@ struct LightRemovalTests {
     let folder: String
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-light-\(UUID().uuidString)").path
+        folder = testTempFolder.appendingPathComponent("plateau-light-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
 

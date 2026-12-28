@@ -22,7 +22,7 @@ final class SetupRig {
 
     init(consent: [SetupFeature]?, identity: MachineIdentity? = nil) {
         self.identity = identity ?? setupIdentity
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-setup-run-\(UUID().uuidString)").path
+        folder = testTempFolder.appendingPathComponent("plateau-setup-run-\(UUID().uuidString)").path
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         store = SetupStore(folder: folder, requireRoot: false)
         if let consent {

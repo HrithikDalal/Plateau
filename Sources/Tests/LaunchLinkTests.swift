@@ -71,7 +71,7 @@ struct LaunchLinkTests {
 struct MovedAppTests {
     /// Dragged from Downloads to Applications while it runs. Never calls `run`, which asks for a real password.
     @Test func theHelperButtonsSayWhyTheyWait() throws {
-        let place = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-moved-\(UUID().uuidString)")
+        let place = testTempFolder.appendingPathComponent("plateau-moved-\(UUID().uuidString)")
         let folder = place.appendingPathComponent("Downloads/Helper")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: place) }
