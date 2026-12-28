@@ -292,6 +292,25 @@ enum SnapshotRenderer {
                                                  state(.macOSChargeLimit, nil)])
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed-dark", to: url, dark: true, asNormal: true)
+            // After a macOS update, with the limit's check still to pass on the new build: the person's step
+            // (macOS's limit is off), then one Plateau waits for.
+            let older = (stamp.components(separatedBy: " macOS ").first ?? "Mac") + " macOS before"
+            var updated = state(.macOSChargeLimit, .passed)
+            updated.record?.stamp = older
+            model.setup = SetupStatus(features: [state(.powerMetrics, .passed), state(.powerMode, .passed), state(.adapterControl, .passed), updated])
+            model.previewMacOSLimit = nil
+            model.sim = SimulatedBattery(charge: 96, pluggedIn: true, temperatureC: 29)
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-step", to: url, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-step-dark", to: url, dark: true, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-macos-updated-step", to: url, asNormal: true)
+            model.previewMacOSLimit = 90
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-waiting", to: url, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-waiting-dark", to: url, dark: true, asNormal: true)
+            model.sim = SimulatedBattery(charge: 88, pluggedIn: false, temperatureC: 27)
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-unplugged", to: url, asNormal: true)
             model.setup = nil
         }
 

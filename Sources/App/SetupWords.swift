@@ -97,13 +97,18 @@ extension AppModel {
     func setupWaiting(for f: SetupFeature) -> String? {
         // Nothing to raise and put back: the person's step comes first, whatever the battery is doing.
         if f == .macOSChargeLimit, macOSLimitOff, !SetupFeature.noLimitFormApproved { return SetupRow.chargeLimitOffWaiting }
+        return setupWait(for: f)?.words
+    }
+
+    /// The same as a value, for the notice after a macOS update.
+    func setupWait(for f: SetupFeature) -> SetupScheduler.Wait? {
         var battery = snapshot
         battery?.isPluggedIn = effectivelyPluggedIn
         // The renderer's preview pretends macOS's limit; nothing real is read there.
         let limit = previewProbe == nil ? systemLimit
             : previewMacOSLimit.map { SystemChargeLimit(.limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false)])) }
                 ?? SystemChargeLimit(.none)
-        return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: limit)
+        return SetupScheduler.wait(for: f, battery: battery, macOSLimit: limit)
     }
 }
 

@@ -1274,3 +1274,18 @@ where it can, and is fixed. Only faults and savings count, no new features.
   - The first real calibration, watched: macOS's limit changes four times.
   - Open at login on and off on an account that never had it; Start helper with one that doesn't answer.
   - Whether "Off on the charger" for Low Power undoes a High Power chosen by hand on plugging in.
+
+## After 0.3.1: macOS 27.3.1 and the update notice (2026-12-28)
+
+- **What happened.** This Mac was updated to macOS 27.3.1 (26C91). Plateau's switches went off until checked again,
+  as designed; power readings, Energy Mode and the charger switch passed the same morning. The limit check couldn't
+  run: macOS's limit went off at 10:40:26 (the log doesn't say what did it), and the no-limit form isn't approved.
+  The battery charged to 99%, and the popover never mentioned an update.
+- **The notice (app only, no helper change; not released).** `AppModel+MacOSUpdate.swift`: while a check that passed
+  on another build of the same Mac hasn't passed on this one, "macOS was updated" is pinned at the top of the
+  popover and the dashboard. It asks for the Charge Limit step when macOS's limit is off, and otherwise says what
+  the check waits for.
+- **`make test` leaves nothing behind.** The tests' files go in one folder, deleted however the run ends
+  (`Sources/Tests/TestTemp.swift`). Setting `TMPDIR` alone doesn't do it: Foundation ignores it.
+- **Left to do:** a supervised run of the no-limit form (`SetupFeature.noLimitFormApproved`). Until it passes, a
+  macOS update with the limit off needs that step in System Settings.

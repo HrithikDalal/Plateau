@@ -261,7 +261,9 @@ anywhere in the app, opens this page at the helper or at that check.
 - A feature that **didn't pass** is switched off, even if it was on before, and stays off. **Check again**
   runs its check once more.
 - After a macOS update, Plateau runs the check again for every feature that had passed, since the update may
-  have changed how the Mac charges. A feature that didn't pass waits for **Check again**.
+  have changed how the Mac charges. A feature that didn't pass waits for **Check again**. Until the checks have
+  passed, **macOS was updated** at the top of the popover and the dashboard says what's off, and what to do if
+  Plateau needs you to turn on macOS's Charge Limit first.
 - Plateau posts a notification when a check passes or doesn't (the dashboard's **Notifications**
   page, **Feature checks**).
 
