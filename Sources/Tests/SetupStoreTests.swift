@@ -7,7 +7,7 @@ struct SetupStoreTests {
     let folder: String
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-setup-\(UUID().uuidString)").path
+        folder = testTempFolder.appendingPathComponent("plateau-setup-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
 

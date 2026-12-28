@@ -13,7 +13,8 @@
 #
 # Installing the helper does NOT enable any hardware write: until a policy file exists it refuses every
 # write. A feature is switched on only by a pass of its check on this Mac, which the helper runs at the
-# app's request and only with --consent (docs/SAFETY.md).
+# app's request and only with --consent. With --consent the helper also switches macOS's Charge Limit on
+# as it starts, before its check, and confirms it in use (docs/SAFETY.md §2b).
 #
 # Changes made (all reverted by uninstall-helper.sh):
 #   /Library/PrivilegedHelperTools/com.plateau.helper   (root:wheel 755)
@@ -124,7 +125,7 @@ fi
 plutil -lint -s "$STAGE/plist" || { echo "The launchd file isn't a valid property list. Nothing was installed."; exit 1; }
 
 if (( CONSENT )); then
-  echo "This installs a root launchd daemon. Hardware writes stay off until a feature passes its check on this Mac (docs/SAFETY.md §2a)."
+  echo "This installs a root launchd daemon. Hardware writes stay off until a feature passes its check on this Mac; macOS's Charge Limit works at once (docs/SAFETY.md §2a, §2b)."
 else
   echo "This installs a root launchd daemon. Hardware writes stay off until a feature passes its check on this Mac; without --consent no check runs."
 fi

@@ -5,7 +5,7 @@ import Testing
 /// started (or that only a rollback's fresh probe found) doesn't refuse every later write until a restart.
 @Suite("Helper probe: refreshed when a write needs a key it couldn't read")
 struct ProbeRefreshTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-probe-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-probe-\(UUID().uuidString)").path
     var store: HelperStateStore { HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false) }
 
     final class Lines { var all: [String] = [] }

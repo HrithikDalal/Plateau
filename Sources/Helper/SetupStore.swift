@@ -66,6 +66,19 @@ final class SetupStore {
             p.evidence[f.rawValue] = evidence
             p.verifiedOn[f.rawValue] = stamp
             p.checkVersions[f.rawValue] = f.checkVersion
+            p.trial[f.rawValue] = nil
+            try writePolicy(p)
+        }
+    }
+
+    /// Switches one feature on before its check has passed here (`WritePolicy.Trial`). What it passed on
+    /// before stays in `verifiedOn`, so this never reads as a pass.
+    func beginTrial(_ f: SetupFeature, _ trial: WritePolicy.Trial) throws {
+        try Self.policyLock.withLock {
+            var p = existingPolicy() ?? WritePolicy()
+            p.setEnabled(f.rawValue, true)
+            p.checkVersions[f.rawValue] = f.checkVersion
+            p.trial[f.rawValue] = trial
             try writePolicy(p)
         }
     }
@@ -75,6 +88,7 @@ final class SetupStore {
         try Self.policyLock.withLock {
             var p = existingPolicy() ?? WritePolicy()
             p.setEnabled(f.rawValue, false)
+            p.trial[f.rawValue] = nil
             try writePolicy(p)
         }
     }
@@ -87,6 +101,9 @@ final class SetupStore {
         if requireRoot, uid != 0 || mode & 0o022 != 0 || !folderTrusted { return nil }
         return try? JSONDecoder().decode(WritePolicy.self, from: data)
     }
+
+    /// The policy on disk as written, before any build or version is held against it.
+    func policyAsWritten() -> WritePolicy? { existingPolicy() }
 
     private func existingPolicy() -> WritePolicy? {
         Self.trustedExisting(FileTrust.read(policyPath), folderTrusted: FileTrust.folderIsTrusted(policyPath), requireRoot: requireRoot)

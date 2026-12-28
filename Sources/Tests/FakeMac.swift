@@ -6,7 +6,7 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 final class BatteryLevel { var percent: Int? = 80 }
 
 func tempDir() -> String {
-    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-it-\(UUID().uuidString)").path
+    let d = testTempFolder.appendingPathComponent("plateau-it-\(UUID().uuidString)").path
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
     return d
 }

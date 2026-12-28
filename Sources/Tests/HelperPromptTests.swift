@@ -16,7 +16,7 @@ final class HelperPromptTests {
         hooks.adminRunner = given ?? FakeAdminRunner()
         hooks.helperFilesInstalled = { helper }
         let storage = store.map {
-            AppModel.Storage(defaults: $0, historyDirectory: FileManager.default.temporaryDirectory
+            AppModel.Storage(defaults: $0, historyDirectory: testTempFolder
                 .appendingPathComponent("plateau-prompt-\(UUID().uuidString)", isDirectory: true))
         }
         let model = AppModel(launchMode: mode, persist: storage != nil, hooks: hooks, storage: storage)

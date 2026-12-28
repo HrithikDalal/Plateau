@@ -9,7 +9,7 @@ import Testing
 /// switches on.
 @Suite("Older files: from before the pause key went")
 struct PauseKeyRemovalTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-a1-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-a1-\(UUID().uuidString)").path
 
     /// `ChargeSettings` as saved before, with every removed switch on.
     static let oldSettings = #"{"automaticDischarge":true,"calibrationLowPercent":15,"chargeLimit":75,"heatProtectionEnabled":true,"keepLimitWhenAppClosed":true,"maxTemperatureC":38,"preventSleepUntilLimit":true,"sailingEnabled":true,"sailingRange":7,"stopChargingWhenSleeping":true}"#

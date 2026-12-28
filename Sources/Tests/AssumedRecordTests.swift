@@ -6,7 +6,7 @@ import Testing
 /// retries, since the key may read again and the guess may be true. A real entry always stays.
 @Suite("Rollback record: a guess from an unreadable record doesn't stay forever")
 struct AssumedRecordTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-assumed-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-assumed-\(UUID().uuidString)").path
     var path: String { dir + "/helper-state.json" }
     func store(root: Bool = false) -> HelperStateStore { HelperStateStore(path: path, requireRootOwner: root) }
 

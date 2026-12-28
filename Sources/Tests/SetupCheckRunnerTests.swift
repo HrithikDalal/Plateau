@@ -22,7 +22,7 @@ final class SetupRig {
 
     init(consent: [SetupFeature]?, identity: MachineIdentity? = nil) {
         self.identity = identity ?? setupIdentity
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-setup-run-\(UUID().uuidString)").path
+        folder = testTempFolder.appendingPathComponent("plateau-setup-run-\(UUID().uuidString)").path
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         store = SetupStore(folder: folder, requireRoot: false)
         if let consent {
@@ -57,7 +57,8 @@ final class SetupRig {
     var limitReports: [Int?] = []
     var limitReads = 0
 
-    func service(prefs: FakeMacOSLimit? = nil) -> HelperService {
+    func service(prefs: FakeMacOSLimit? = nil, readLimit: (() -> SystemChargeLimit)? = nil, readBattery: @escaping () -> BatterySnapshot? = { nil },
+                 inputPower: @escaping () -> Double? = { nil }) -> HelperService {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: .disabled, policyNote: "test",
                                 store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
                                 batteryPercent: { 80 }, macOSLimit: prefs)
@@ -70,11 +71,11 @@ final class SetupRig {
         return HelperService(controller: ctl, now: setupT0, log: { [unowned self] in serviceLog.append($0) },
                              pause: { [unowned self] _ in if !pending.isEmpty { pending.removeFirst()() } },
                              setup: runner,
-                             readLimit: { [unowned self] in
+                             readLimit: readLimit ?? { [unowned self] in
                                  limitReads += 1
                                  let l = limitReports.isEmpty ? nil : limitReports.removeFirst()
                                  return SystemChargeLimit(l.map { .limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false, drain: true)]) } ?? .none)
-                             })
+                             }, readBattery: readBattery, inputPower: inputPower)
     }
 
     /// A charger check that has switched the charger off (recorded, CHIE off) and, once stopped,
@@ -541,6 +542,23 @@ struct SetupCheckSafetyTests {
         #expect(ctlLog.contains { $0.hasPrefix("rollback (check restore): adapter re-enabled") })
         #expect(!ctlLog.contains { $0.hasPrefix("rollback (SIGTERM)") }, "nothing left for the shutdown rollback")
         #expect(rig.store.record(.adapterControl)?.result == .stopped)
+    }
+
+    /// A watch that ran out while the percentage stood still showed no fault: once macOS has the limit
+    /// back it counts as cut short, which the app runs again by itself.
+    @Test func aRestoreThatOnlyRanOutOfTimeRunsAgainLater() throws {
+        let rig = SetupRig(consent: [.macOSChargeLimit])
+        let why = "600 s \(MacOSLimitVerification.noPercentChange); macOS still reported 90%"
+        rig.checks[.macOSChargeLimit] = { _, _ in SetupCheckOutcome(.init(outcome: .restoreUnconfirmed(why), target: 90, form: .limitOn)) }
+        let svc = rig.service(prefs: FakeMacOSLimit(state: 1, limit: 80))
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
+        #expect(rig.store.record(.macOSChargeLimit)?.result == .restoring)
+        rig.limitReports = [80]
+        rig.now = setupT0.addingTimeInterval(60)
+        svc.watchdogTick(now: Date(timeIntervalSinceReferenceDate: 5_060))
+        let record = rig.store.record(.macOSChargeLimit)
+        #expect(record?.result == .stopped && record?.detail == "macOS took the limit back late")
+        #expect(SetupScheduler.needsCheck(record, stamp: record?.stamp ?? ""))
     }
 
     @Test func restoringIsFollowed() throws {

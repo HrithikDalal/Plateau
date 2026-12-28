@@ -12,7 +12,7 @@ import Testing
 /// Everything a reader sees (key names, value types, mechanism names, what's left out) is frozen.
 @Suite("Encodings frozen: the rollback record on disk")
 struct RollbackRecordGoldenTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-golden-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-golden-\(UUID().uuidString)").path
 
     /// What `HelperStateStore.save` wrote, in canonical form.
     func bytes(_ s: HelperState) throws -> String {

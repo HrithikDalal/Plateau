@@ -111,8 +111,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
   its rerun: 90% taken at once, 80% back at the next percent. (The first run, on 2026-12-18, reported
   RESTORE FAILED: macOS took the put-back only at the next percent, after the check's 30 s watch.) The
   owner then switched `macOSChargeLimit` on, set 85% and then 80% again from Plateau, and ran a Top up,
-  which wrote 100% (§6). The switch is off by default (§2): on another Mac, Plateau only reads macOS's
-  limit until the check passes there.
+  which wrote 100% (§6). The switch is off by default (§2). Since
+  2026-12-28 the helper switches it on, on trial, once the person agrees at install (§2b).
 
 - **A limit under 80%, checked on this Mac (2026-12-23, macOS 27.3).** Typed by hand by the owner, with
   macOS's limit off and the battery charging at 99%: state 1, `mclLimitValue` 75 and the notification.
@@ -199,7 +199,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    switches the helper checks itself (§2a), its `checkVersions` entry is the current version of that
    check (a missing entry counts as 1). Any other switch loads as off, and the policy note says why.
    So after a macOS update, or once a check has changed, the feature is off until its check passes
-   again. A policy written before a mechanism existed still loads,
+   again. **One exception, macOS's Charge Limit:** it also counts while its `trial` entry names this Mac's
+   stamp (§2b). A `trial` entry for any other switch is ignored. A policy written before a mechanism existed still loads,
    with that mechanism off; one that still names `magsafeLED` (the removed MagSafe light),
    `lowPowerMode` (before protocol 6) or `chargeInhibit` (the removed pause key) loads with that key
    ignored (`LightRemovalTests`, `OlderVersionsTests`, `PauseKeyRemovalTests`). This is unit-tested
@@ -228,7 +229,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
 
 Until protocol 4, switching a hardware write on needed root: only a hand-written, root-owned policy
 file did it. From protocol 4 the helper writes that file itself, and a feature comes on when both of
-these hold:
+these hold (macOS's Charge Limit needs only the first, and is confirmed in use: §2b):
 
 1. **Consent, recorded by root at install.** `install-helper.sh --consent` (which `plateau-admin.sh` passes
    when the app installs or updates the helper, behind the one password) writes
@@ -309,6 +310,40 @@ helper refuses it in a check it runs itself (`SetupFeature.noLimitFormApproved` 
 doesn't ask for it, and the app says it can't check this yet on a Mac with no limit set. The
 `--verify-macos-limit` command run by hand can still use it; that is how it gets its supervised run.
 
+### 2b. macOS's Charge Limit works before its check has passed (on trial)
+
+Decided by the owner on 2026-12-28. After an install or a macOS update the limit used to stay off until its check
+passed, which could take hours: the check needs the battery at rest near the limit. Now the limit works at
+once, and the helper confirms it from ordinary use.
+
+**Why only this switch.** It sets a preference of macOS's own, within 50–100%, that System Settings also sets. If
+macOS ignores it, the battery charges further than wanted, and nothing is harmed. The charger switch writes to the
+hardware, so it stays off until its check passes. Power readings and Energy Mode are checked within seconds.
+
+**When a trial starts.** As the helper starts, with the person's consent on record, and only if the limit
+(a) has never been judged on this Mac, or (b) was on, by a pass on an earlier macOS build of this Mac. Never over a
+failed check, a limit macOS didn't keep, or the person's own **Switch off** or **Stop**. The helper writes
+the entry itself (`trial`: stamp, start, whether it passed before); no request can start one, extend one or
+end it as a pass. `verifiedOn` keeps naming the build of the last real pass until the trial ends.
+
+**What confirms it** (`LimitTrialWatch`). Once a minute, with the charger connected, the helper compares the
+preferences with `battlimit` and the battery. It changes nothing to find out. A pass needs the limit listed and the
+battery at rest at it, or running down to it with the charger's input near 0 W, for 5 minutes. After an install,
+macOS must also have taken a limit that Plateau changed. After an update the earlier pass stands for that, so
+a macOS update that broke only the *live* taking of a new limit would be confirmed, and would then show as Plateau's
+"macOS hasn't taken the …% Charge Limit" message at the next change.
+
+**What ends it.** macOS lists another limit, or none, 15 minutes after the battery's percent changed or charging
+stopped; or it charges 3 points or more past the limit it lists, for 10 minutes, on two occasions. Once isn't counted:
+macOS does that by itself every few weeks. The count is in memory, so a helper restart clears it. The switch then goes
+off, the limit in System Settings is left as it is, the app says the limit didn't hold, and the full check (§4b) runs by itself.
+A full check that runs meanwhile decides as always.
+
+**After 15 days** without an answer the limit stays on, and the app asks for the full check by itself once its
+conditions hold. **Check now** on the dashboard and on Hardware & Safety runs it at any time.
+
+Tested with fakes only (`LimitTrialTests`). **Not yet seen live**: it takes a new install or the next macOS update.
+
 ## 3. Fail-safe behaviour
 
 | Event | What happens |
@@ -344,7 +379,7 @@ doesn't ask for it, and the app says it can't check this yet on a Mac with no li
 | `pmset` hangs | Energy Mode's `pmset -b|-c powermode` call, which Low Power Mode uses too, runs off the daemon's queue, with a 1.5 s limit (under the app's 2 s socket timeout), then is stopped. The watchdog, battery floor, sleep handling and SIGTERM rollback never wait for it. The daemon and the tests take one request route (`HelperService.handle`): it decides the request on the queue, runs `pmset` off it and builds the reply back on it. The tests run that route with a stand-in for `pmset`. On this Mac the daemon's own `pmset` calls have run in its Energy Mode check (§6). |
 | `powermetrics` hangs or floods (protocol 3) | It runs off the daemon's queue with a 5 s limit and a 512 KB output cap, then is stopped. Its result is handed back to the daemon's queue. At most one run every 10 s: other requests get the cached sample and its age. A failed run clears the cached sample. A plist that doesn't parse, or values outside 0–10 kW, give "not available", never a guess. The parser is tested on plausible samples and read one real sample on this Mac: `--power-sample`, run by hand on 2026-12-21, gave CPU, GPU and ANE power. The raw output wasn't kept. The daemon's own run passed its check on 2026-12-22 and 23 (§6). |
 | App and helper from different builds | Both send their protocol version and check the other's before reading anything else. A mismatch shows in the app as **Installed, from a different version of Plateau**, with an **Update helper…** button, and every write is disabled. The helper handles nothing from a mismatched app except a reset, which only moves back to the Mac's defaults: the app sends one as soon as it sees the mismatch, so a charger held off for an older app comes back on at once, not after the helper's 90 s watchdog. A helper installed before this change refuses even that, and its watchdog puts the charger back. `--version` prints the helper-code ID it was built from (`Sources/Core`, `Hardware`, `Helper`); the app's Hardware & Safety page compares it with its own copy of that code. |
-| macOS update, or a changed check, after a check passed | Each mechanism in the policy file names the Mac model and macOS build it was checked on (`verifiedOn`), and each the helper checks itself also the version of the check that passed (`checkVersions`; a missing entry counts as 1). One checked on another model or build, with no stamp, or by an older version of its check, loads as disabled, and the policy note names it, until its check passes again. While Plateau runs, it asks for that check again by itself (§2a). |
+| macOS update, or a changed check, after a check passed | Each mechanism in the policy file names the Mac model and macOS build it was checked on (`verifiedOn`), and each the helper checks itself also the version of the check that passed (`checkVersions`; a missing entry counts as 1). One checked on another model or build, with no stamp, or by an older version of its check, loads as disabled, and the policy note names it, until its check passes again. While Plateau runs, it asks for that check again by itself (§2a). macOS's Charge Limit stays on, on trial (§2b). |
 | Rollback record from another helper version, or damaged | Read field by field, so an older or newer record still loads. Values to write back (macOS's limit) come only from a trusted record of a schema this helper knows. An unreadable record is copied to `helper-state.json.corrupt` before it is replaced, and `--reset` says so: it restores the charger defaults, and you check macOS's Charge Limit in System Settings. `--record` shows the record without root. |
 | Rollback record from a helper that had the MagSafe light | The light's entry (`led`) and its saved byte (`ledOriginal`) are dropped as the record loads: they aren't outstanding, they don't block `--reset` or uninstalling, and the light is never written. Every other entry loads and restores as before (`LightRemovalTests`). |
 | Files from before the pause key went (2026-12-23) | Saved settings and state that still hold Sailing, Stop charging when sleeping, Keep the limit after quitting or Stay awake until the limit load with those switches ignored, and the next save drops them. A policy that names `chargeInhibit` loads with that key ignored. A rollback record that lists the pause key (`inhibit`) loads without it: it isn't outstanding, doesn't block `--reset` or uninstalling, and no pause key is written; a charger entry beside it is still restored. An unreadable record is taken to list only the charger (`PauseKeyRemovalTests`). |
@@ -636,7 +671,8 @@ Then:
    limit again. While the battery charges, macOS takes a lower limit only at the battery's next percent
    change or once charging stops (seen on this Mac on 2026-12-18: about 4 minutes; `batt` describes the
    same). So the watch lasts until one of those happens plus 60 s, capped at 10 minutes, and logs only
-   when something changes.
+   when something changes. A battery that only helps a busy Mac (current out of it while the charger
+   delivers) isn't "charging stopped", and neither is a pause after which it charges again.
 4. It waits up to 4 minutes for the charging to stop, plus 3 minutes for each point the battery started
    under the limit: from there it rightly charges on up to the limit first (about 85 s a point on this
    Mac).
@@ -644,6 +680,20 @@ Then:
 Usually about 6–8 minutes (a few more from under the limit), at most about 28. The charger stays on
 throughout; the battery gains a point or two, or up to the limit from under it. Idle sleep is blocked while it runs; a forced sleep (lid) stops the check, which restores the values
 first.
+
+**A busy Mac (2026-12-28, macOS 27.3.1, 26C91).** The first run on this build raised 80% to 90% and saw
+879 mA of charging. While 80% was going back, the Mac used more than the charger gave (-357 mA, then
+-1131 mA, at 84%); the check took that for the end of charging and gave up 60 s later. The preferences
+already held 80%, and `battlimit` listed it again by 13:50, within 9 minutes. The check now tells the two
+apart by the charger's input: near 0 W when macOS runs the Mac on its battery, well above it when the battery
+helps. If a wait ends with the battery only helping, or the 10 minutes pass with the percentage standing
+still, the check counts as cut short and runs again later, not as failed.
+
+**Passed on 26C91 (2026-12-28, 19:43, after the helper update).** From 80% and not charging, the limit went up
+to 90% and the battery charged at 4810 mA. With 80% put back, macOS listed it again 60 s later, at the
+change from 81% to 82%, and the charging stopped (-878 mA, still plugged in). The limit switch is on again.
+The battery charged at every reading until 80% was back, so the busy-Mac handling is still only tested
+with fakes.
 
 **What a PASS proves.** That writing these preferences as root changes macOS's own limit on this Mac,
 that macOS then charges by it, and that putting them back restores both. A limit macOS reports without

@@ -5,7 +5,7 @@ import Testing
 /// Nothing here touches hardware; `wait` advances a virtual clock, so minutes of phases run in microseconds.
 @Suite("Charger-off verification (fake SMC)")
 struct AdapterVerificationTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-verify-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-verify-\(UUID().uuidString)").path
     var store: HelperStateStore { HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false) }
 
     /// One run's world: fake SMC, controller, a battery that reacts to CHIE, and an event trace.

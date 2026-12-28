@@ -141,6 +141,8 @@ final class AppModel {
     var previewMacOSLimit: Int?
     /// Renderer-only: pretend the policy lets Plateau set macOS's limit and a change is on record.
     var previewMacOSLimitWritable = false
+    /// The renderer's pretend trial of the limit.
+    var previewLimitTrial: WritePolicy.Trial?
     /// The percentage macOS is holding, when it holds one. Never the real Mac's in the simulator.
     var macOSLimit: Int? {
         if previewProbe != nil { return previewMacOSLimit }

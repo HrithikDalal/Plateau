@@ -111,8 +111,12 @@ $(BUILD)/PlateauTests: FORCE testing-framework $(BUILDINFO) $(APPBUILDINFO) $(CO
 	  -Xlinker -rpath -Xlinker $(TESTING_FW) -Xlinker -rpath -Xlinker $(TESTING_LIB) \
 	  $(BUILDINFO) $(APPBUILDINFO) $(CORE) $(APPCORE) $(HARDWARE) $(HELPER_TESTABLE) $(APP_TESTABLE) $(TESTS) -o $@
 
+# The tests' files go in one folder, deleted however the run ends (Sources/Tests/TestTemp.swift). Its name
+# is short: the tests open Unix sockets in it, and a socket's path can't be over 103 characters.
 test: $(BUILD)/PlateauTests
-	$(BUILD)/PlateauTests
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plateau-t.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP; \
+	echo $(BUILD)/PlateauTests; PLATEAU_TEST_TMP="$$tmp" $(BUILD)/PlateauTests
 	zsh -f scripts/test-admin.sh
 
 $(BUILD)/Plateau: FORCE $(BUILDINFO) $(APPBUILDINFO) $(HELPERDIGEST) $(CORE) $(APPCORE) $(HARDWARE) $(APP) $(BRIDGE) | $(BUILD)

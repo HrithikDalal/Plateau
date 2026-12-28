@@ -94,7 +94,7 @@ struct HelperSetupControls: View {
         }
     }
 
-    static let whatItDoes = "Plateau's helper lets Plateau change things on this Mac: macOS's Charge Limit, Top up, Pause charging, Discharge, Calibration, Heat protection and Energy Mode. Installing it asks for your password once. Then Plateau checks each feature on this Mac by itself and switches on the ones that pass."
+    static let whatItDoes = "Plateau's helper lets Plateau change things on this Mac: macOS's Charge Limit, Top up, Pause charging, Discharge, Calibration, Heat protection and Energy Mode. Installing it asks for your password once. Then Plateau checks each feature on this Mac by itself and switches on the ones that pass. Your charge limit works right away."
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: Space.s) {

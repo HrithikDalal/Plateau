@@ -309,7 +309,7 @@ struct HelperServiceTests {
 
 @Suite("Helper socket: a real Unix socket in a temp directory")
 struct HelperSocketTests {
-    let path = FileManager.default.temporaryDirectory.appendingPathComponent("p\(UUID().uuidString.prefix(8)).sock").path
+    let path = testTempFolder.appendingPathComponent("p\(UUID().uuidString.prefix(8)).sock").path
 
     func startServer(authorize: @escaping (uid_t?) -> Bool = { _ in true },
                      handle: @escaping (HelperRequest, uid_t?) -> HelperResponse) throws -> HelperSocketServer {

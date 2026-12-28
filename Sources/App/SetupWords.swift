@@ -36,18 +36,35 @@ enum SetupRow {
 
     /// A row's words before the helper is there: the checks are the helper's.
     static let beforeHelper = "Runs once the helper is installed"
+    static let checkNowHelp = "Runs the full check now. It usually takes \(usualTime(.macOSChargeLimit)), and your limit goes up by \(SetupScheduler.raiseBy) points until it ends."
+    static let limitBeforeHelper = "Works once the helper is installed"
 
     /// The limit check's row while macOS's Charge Limit is off: the check needs a limit to raise, and the
     /// form that sets one where there's none isn't approved (`SetupFeature.noLimitFormApproved`).
     static let chargeLimitOffWaiting = "Waiting: Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower"
 
-    /// How long a check usually takes at most, in minutes; nil for checks that take seconds.
-    static func expectedMinutes(_ f: SetupFeature) -> Int? {
+    /// How long a check usually takes (README, "What each check does").
+    static func usualTime(_ f: SetupFeature) -> String {
         switch f {
-        case .powerMetrics, .powerMode: return nil
-        case .adapterControl: return 5
-        case .macOSChargeLimit: return 15
+        case .powerMetrics, .powerMode: return "a few seconds"
+        case .adapterControl: return "up to 5 minutes"
+        case .macOSChargeLimit: return "6 to 8 minutes"
         }
+    }
+
+    /// How far a running check is, for its row and the banner: the usual time, and the minutes so far.
+    static func progress(_ f: SetupFeature, startedAt: Date, now: Date) -> String {
+        let usualMost: Int
+        switch f {
+        case .powerMetrics, .powerMode: return "Usually takes \(usualTime(f))"
+        case .adapterControl: usualMost = 5
+        case .macOSChargeLimit: usualMost = 8
+        }
+        let done = max(0, Int(now.timeIntervalSince(startedAt) / 60))
+        if done > usualMost {
+            return "Taking longer than usual: \(done) minutes so far" + (f == .macOSChargeLimit ? ", at most about 30" : "")
+        }
+        return "Usually takes \(usualTime(f))" + (done > 0 ? ", \(done) so far" : "")
     }
 
     /// "22 Dec", in this Mac's time zone.
@@ -59,16 +76,21 @@ enum SetupRow {
     }
 
     /// The row's state in words. `waiting` is the scheduler's (`SetupScheduler.waiting`), shown for a
-    /// check that hasn't run, or will run again; `on` is whether the helper's policy has the feature on.
+    /// check that hasn't run, or will run again; `on` is whether the helper's policy has the feature on;
+    /// `trial` is the limit's while it's on before its check has passed, and `checkNow` when its button can run.
     static func words(_ s: SetupFeatureState, running: RunningCheck?, waiting: String?, now: Date,
-                      stamp: String = MachineIdentity.current.stamp, on: Bool = true) -> String {
+                      stamp: String = MachineIdentity.current.stamp, on: Bool = true,
+                      trial: WritePolicy.Trial? = nil, overdue: Bool = false, checkNow: String? = nil) -> String {
         let f = s.feature
         if let running, running.feature == f {
-            guard let total = expectedMinutes(f) else { return "Checking…" }
-            let done = min(total, max(0, Int(now.timeIntervalSince(running.startedAt) / 60)))
-            return "Checking… \(done) of \(total) minute\(total == 1 ? "" : "s")"
+            return "Checking… " + progress(f, startedAt: running.startedAt, now: now)
         }
         guard s.consented else { return "Off: update the helper above to check this" }
+        if let trial, s.record?.result != .restoring {
+            let state = overdue ? "On. Plateau will run its check by itself"
+                : trial.passedBefore ? "On. macOS was updated, so Plateau confirms it in the background" : "On. Plateau confirms it in the background as you use it"
+            return state + (checkNow.map { ". " + $0 } ?? "")
+        }
         guard let r = s.record else { return waiting ?? "Not checked yet" }
         if r.switchedOffByYou { return "Off: you switched it off" }
         switch r.result {
@@ -97,17 +119,28 @@ extension AppModel {
     func setupWaiting(for f: SetupFeature) -> String? {
         // Nothing to raise and put back: the person's step comes first, whatever the battery is doing.
         if f == .macOSChargeLimit, macOSLimitOff, !SetupFeature.noLimitFormApproved { return SetupRow.chargeLimitOffWaiting }
+        return setupWait(for: f)?.words
+    }
+
+    /// The same as a value, for the notice after a macOS update.
+    func setupWait(for f: SetupFeature) -> SetupScheduler.Wait? {
+        let (battery, limit) = setupCheckInputs
+        return SetupScheduler.wait(for: f, battery: battery, macOSLimit: limit)
+    }
+
+    /// The battery and macOS's limit as the checks' conditions read them.
+    var setupCheckInputs: (battery: BatterySnapshot?, limit: SystemChargeLimit?) {
         var battery = snapshot
         battery?.isPluggedIn = effectivelyPluggedIn
         // The renderer's preview pretends macOS's limit; nothing real is read there.
         let limit = previewProbe == nil ? systemLimit
             : previewMacOSLimit.map { SystemChargeLimit(.limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false)])) }
                 ?? SystemChargeLimit(.none)
-        return SetupScheduler.waiting(for: f, battery: battery, macOSLimit: limit)
+        return (battery, limit)
     }
 }
 
-/// The popover's one line while a check runs.
+/// The banner's first line while a check runs.
 enum SetupBanner {
     static func text(_ f: SetupFeature) -> String {
         let t = SetupRow.title(f)
@@ -122,6 +155,8 @@ enum SetupNotices {
     static func passed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) passed its check on this Mac. On now: \(SetupRow.unlocks(f))." }
     static func failed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) didn't pass its check on this Mac: see Hardware & Safety" }
 
+    static let limitNotKept = "macOS didn't keep the limit Plateau set. Set Charge Limit in System Settings → Battery for now; open Plateau to see what it does next."
+
     /// A pass or a failure that wasn't in `old`. The first status (nil `old`) only sets the baseline.
     static func news(from old: SetupStatus?, to new: SetupStatus) -> [PlateauNotification] {
         guard let old else { return [] }
@@ -131,8 +166,10 @@ enum SetupNotices {
             guard before?.finishedAt != r.finishedAt || before?.result != r.result else { return nil }
             let body: String
             switch r.result {
-            case .passed: body = passed(s.feature)
+            // Confirmed in use, it was on already: nothing changed for the person.
+            case .passed: if r.detail == CheckRecord.confirmedInUse { return nil }; body = passed(s.feature)
             case .failed: body = failed(s.feature)
+            case .refused where r.detail == CheckRecord.limitNotKept: body = limitNotKept
             default: return nil
             }
             return PlateauNotification(kind: .featureChecks, title: "Plateau", body: body)

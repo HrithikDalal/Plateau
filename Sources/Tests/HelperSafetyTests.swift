@@ -3,7 +3,7 @@ import Testing
 
 @Suite("Helper safety (fake SMC)")
 struct HelperSafetyTests {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-tests-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-tests-\(UUID().uuidString)").path
     var store: HelperStateStore { HelperStateStore(path: dir + "/helper-state.json", requireRootOwner: false) }
 
     func make(_ smc: FakeSMC, policy: WritePolicy, battery: Int? = 80, store: HelperStateStore? = nil) -> SMCController {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 private func dir() -> String {
-    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-limitcheck-\(UUID().uuidString)").path
+    let d = testTempFolder.appendingPathComponent("plateau-limitcheck-\(UUID().uuidString)").path
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
     return d
 }
@@ -84,7 +84,7 @@ struct HelperStateTests {
 
     /// The kernel refuses a standard account on the root:admin 0660 socket: here, a socket nobody may write to.
     @Test func aStandardAccountIsToldWhyNotThatTheHelperStopped() throws {
-        let path = NSTemporaryDirectory() + "plateau-refused-\(getpid()).sock"
+        let path = (testTempFolder.path + "/") + "plateau-refused-\(getpid()).sock"
         let server = HelperSocketServer(path: path, mode: 0, authorize: { _ in true }, handle: { _, _ in HelperResponse(ok: true) })
         try server.bind()
         defer { unlink(path) }

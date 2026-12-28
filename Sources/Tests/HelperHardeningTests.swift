@@ -8,7 +8,7 @@ private let h0 = Date(timeIntervalSince1970: 1_800_000_000)
 private let offState = AppliedState(adapterEnabled: false)
 
 private func hardeningDir() -> String {
-    let d = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-hard-\(UUID().uuidString)").path
+    let d = testTempFolder.appendingPathComponent("plateau-hard-\(UUID().uuidString)").path
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
     return d
 }
@@ -290,7 +290,7 @@ struct HelperFileTests {
 
 @Suite("Helper hardening: the socket")
 struct HelperSocketHardeningTests {
-    let path = FileManager.default.temporaryDirectory.appendingPathComponent("q\(UUID().uuidString.prefix(8)).sock").path
+    let path = testTempFolder.appendingPathComponent("q\(UUID().uuidString.prefix(8)).sock").path
 
     private func connectIdle() throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

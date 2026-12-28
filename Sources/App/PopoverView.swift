@@ -79,10 +79,11 @@ struct ModeBannerView: View {
     @Environment(\.openWindow) private var openWindow
     /// Off on Hardware & Safety itself, where the link would lead nowhere.
     var linksToHardware = true
+    var inPopover = false
 
-    /// Whether a banner shows at all: pretend data, or nothing Plateau can change.
+    /// Whether a banner shows at all: pretend data, a macOS update to check for, or nothing Plateau can change.
     @MainActor static func isShown(_ model: AppModel) -> Bool {
-        model.isPureSimulation || model.previewProbe != nil
+        model.isPureSimulation || model.previewProbe != nil || model.setupCheckRunning != nil || model.macOSUpdateNotice != nil || model.limitTrialNote != nil
             || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
@@ -93,8 +94,16 @@ struct ModeBannerView: View {
         } else if model.previewProbe != nil && !asNormal {
             ModeBanner(symbol: "flask", title: "Preview of this Mac", color: Theme.dusk,
                        message: "This Mac's real hardware findings with pretend battery readings. Nothing is controlled.")
+        } else if let running = model.setup?.running {
+            SetupBannerView(running: running)
+        } else if let notice = model.macOSUpdateNotice {
+            MacOSUpdateBanner(notice: notice, inPopover: inPopover)
+        } else if !inPopover, let overdue = model.limitOverdueNotice {
+            MacOSUpdateBanner(notice: overdue)
         } else if !model.canUse(.chargeLimit) && !model.canUse(.discharge) {
             monitoringOnly(model.helperSetupShown(asNormal: asNormal))
+        } else if let note = model.limitTrialNote, note.inPopover || !inPopover {
+            LimitTrialBanner(note: note, offersCheck: note.offersCheck && !inPopover)
         }
     }
 
@@ -235,13 +244,7 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Group {
-                if let f = model.setupCheckRunning, !model.simulation || asNormal {
-                    SetupBannerView(feature: f)
-                } else {
-                    ModeBannerView()
-                }
-            }
+            ModeBannerView(inPopover: true)
             .background(HeightReader { bannerHeight = $0 })
             ScrollView(.vertical) {
                 middle
@@ -360,9 +363,9 @@ struct PopoverView: View {
                 Text(reason).font(TypeScale.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Nothing holds a limit here; say what would, and where.
-            if model.nothingHoldsALimit {
-                Text(AppModel.turnOnChargeLimitShort).font(TypeScale.caption)
+            // Nothing holds a limit here; say what would, and where, unless the banner above already does.
+            if model.nothingHoldsALimit, !model.updateNoticeAsksForChargeLimit {
+                Text(model.limitOffWordsShort).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -432,9 +435,11 @@ struct PopoverView: View {
             } else if model.limitHeldByMacOS || model.nothingHoldsALimit {
                 // Read-only: macOS holds the limit, or nothing does until Charge Limit is turned on there.
                 Text(model.nothingHoldsALimit ? "Off" : "\(model.limitInForce)%").font(TypeScale.smallValue)
-                Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
-                    .fixedSize()
-                    .help(AppModel.batterySettingsHelp)
+                if !model.updateNoticeAsksForChargeLimit {
+                    Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)
+                        .fixedSize()
+                        .help(AppModel.batterySettingsHelp)
+                }
             } else if !model.limitControlEditable {
                 // Nothing Plateau may change holds a limit (macOS's not read yet): the value, no control.
                 Text("\(model.settings.chargeLimit)%").font(TypeScale.smallValue)

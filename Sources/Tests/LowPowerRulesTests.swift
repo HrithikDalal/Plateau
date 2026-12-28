@@ -160,7 +160,7 @@ struct LowPowerRulesModelTests {
 
     func storage() -> AppModel.Storage {
         AppModel.Storage(defaults: MemoryStateStore(),
-                         historyDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("plateau-lowpower-\(UUID().uuidString)"))
+                         historyDirectory: testTempFolder.appendingPathComponent("plateau-lowpower-\(UUID().uuidString)"))
     }
 
     /// On battery at 25%, then the low level: the rule turns the battery's Low Power on.

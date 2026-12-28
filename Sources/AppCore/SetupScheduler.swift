@@ -46,9 +46,10 @@ public struct SetupScheduler: Sendable {
     }
 
     /// The feature to check now, if any. Call it every tick: it keeps track of how long each
-    /// feature's conditions have held.
+    /// feature's conditions have held. `onTrial`: features already on, being confirmed in ordinary use
+    /// (`WritePolicy.Trial`), so their checks aren't asked for.
     public mutating func next(status: SetupStatus, battery: BatterySnapshot?, macOSLimit: SystemChargeLimit?,
-                              busy: Bool, stamp: String, now: Date) -> SetupFeature? {
+                              busy: Bool, onTrial: Set<SetupFeature> = [], stamp: String, now: Date) -> SetupFeature? {
         for f in SetupFeature.allCases {
             if Self.waiting(for: f, battery: battery, macOSLimit: macOSLimit, noLimitApproved: noLimitApproved) == nil {
                 if conditionsSince[f] == nil || now < conditionsSince[f]! { conditionsSince[f] = now }
@@ -58,7 +59,7 @@ public struct SetupScheduler: Sendable {
         }
         guard !busy, status.running == nil else { return nil }
         for f in SetupFeature.allCases {
-            guard let state = status.state(f), state.consented, Self.needsCheck(state.record, stamp: stamp) else { continue }
+            guard !onTrial.contains(f), let state = status.state(f), state.consented, Self.needsCheck(state.record, stamp: stamp) else { continue }
             if let o = offered[f], o.stamp == stamp, now >= o.at, now.timeIntervalSince(o.at) < Self.offerGap { continue }
             guard let since = conditionsSince[f], now.timeIntervalSince(since) >= Self.settleSeconds else { continue }
             offered[f] = Offer(at: now, stamp: stamp)
@@ -67,38 +68,70 @@ public struct SetupScheduler: Sendable {
         return nil
     }
 
+    /// Where the battery may be for the limit check, with macOS's limit at `limit`.
+    public static func batteryRange(limit: Int) -> ClosedRange<Int> { (limit - underLimit)...(limit + raiseBy - headroom) }
+
+    /// What a check waits for before it can run.
+    public enum Wait: Equatable, Sendable {
+        case batteryReading, limitReading, charger, chargingToStop
+        case batteryAtLeast(Int), batteryBetween(ClosedRange<Int>)
+        /// macOS has no limit set, and the form of the check that sets one isn't approved.
+        case noLimitSet
+        /// The no-limit form's own condition.
+        case batteryChargingAtLeast(Int)
+        /// macOS's limit is too high to raise: it needs to be this or lower.
+        case limitAbove(Int)
+
+        /// For the check's row on Hardware & Safety.
+        public var words: String {
+            switch self {
+            case .batteryReading: return "Waiting: a battery reading"
+            case .limitReading: return "Waiting: a reading of macOS's charge limit"
+            case .charger: return "Waiting: plug in the charger"
+            case .chargingToStop: return "Waiting: the battery to stop charging"
+            case .batteryAtLeast(let p): return "Waiting: the battery needs to be at \(p)% or more"
+            case .batteryBetween(let r): return "Waiting: the battery needs to be between \(r.lowerBound)% and \(r.upperBound)%"
+            case .noLimitSet: return "Waiting: Plateau can't check this yet on a Mac with no limit set"
+            case .batteryChargingAtLeast(let p): return "Waiting: the battery needs to be at \(p)% or more and charging"
+            case .limitAbove(let p): return "Waiting: macOS's limit needs to be \(p)% or lower"
+            }
+        }
+    }
+
     /// What `f`'s check is waiting for, in words for its row; nil when its conditions are met now.
     public static func waiting(for f: SetupFeature, battery: BatterySnapshot?, macOSLimit: SystemChargeLimit?,
                                noLimitApproved: Bool = SetupFeature.noLimitFormApproved) -> String? {
+        wait(for: f, battery: battery, macOSLimit: macOSLimit, noLimitApproved: noLimitApproved)?.words
+    }
+
+    /// What `f`'s check is waiting for; nil when its conditions are met now.
+    public static func wait(for f: SetupFeature, battery: BatterySnapshot?, macOSLimit: SystemChargeLimit?,
+                            noLimitApproved: Bool = SetupFeature.noLimitFormApproved) -> Wait? {
         switch f {
         case .powerMetrics, .powerMode:
             return nil
         case .adapterControl:
-            guard let battery else { return "Waiting: a battery reading" }
-            guard battery.isPluggedIn else { return "Waiting: plug in the charger" }
-            guard battery.percent >= chargerCheckMinimumPercent else {
-                return "Waiting: the battery needs to be at \(chargerCheckMinimumPercent)% or more"
-            }
+            guard let battery else { return .batteryReading }
+            guard battery.isPluggedIn else { return .charger }
+            guard battery.percent >= chargerCheckMinimumPercent else { return .batteryAtLeast(chargerCheckMinimumPercent) }
             return nil
         case .macOSChargeLimit:
-            guard let battery else { return "Waiting: a battery reading" }
-            guard let macOSLimit, !macOSLimit.isUnknown else { return "Waiting: a reading of macOS's charge limit" }
+            guard let battery else { return .batteryReading }
+            guard let macOSLimit, !macOSLimit.isUnknown else { return .limitReading }
             if case .none = macOSLimit.reading {
-                guard noLimitApproved else { return "Waiting: Plateau can't check this yet on a Mac with no limit set" }
-                guard battery.isPluggedIn else { return "Waiting: plug in the charger" }
+                guard noLimitApproved else { return .noLimitSet }
+                guard battery.isPluggedIn else { return .charger }
                 guard battery.percent >= noLimitMinimumPercent, battery.amperageMA >= chargingMA else {
-                    return "Waiting: the battery needs to be at \(noLimitMinimumPercent)% or more and charging"
+                    return .batteryChargingAtLeast(noLimitMinimumPercent)
                 }
                 return nil
             }
-            guard let limit = macOSLimit.effectiveLimit else { return "Waiting: a reading of macOS's charge limit" }
-            guard limit + raiseBy <= 100 else { return "Waiting: macOS's limit needs to be \(100 - raiseBy)% or lower" }
-            guard battery.isPluggedIn else { return "Waiting: plug in the charger" }
-            let range = (limit - underLimit)...(limit + raiseBy - headroom)
-            guard range.contains(battery.percent) else {
-                return "Waiting: the battery needs to be between \(range.lowerBound)% and \(range.upperBound)%"
-            }
-            guard battery.amperageMA < chargingMA else { return "Waiting: the battery to stop charging" }
+            guard let limit = macOSLimit.effectiveLimit else { return .limitReading }
+            guard limit + raiseBy <= 100 else { return .limitAbove(100 - raiseBy) }
+            guard battery.isPluggedIn else { return .charger }
+            let range = batteryRange(limit: limit)
+            guard range.contains(battery.percent) else { return .batteryBetween(range) }
+            guard battery.amperageMA < chargingMA else { return .chargingToStop }
             return nil
         }
     }

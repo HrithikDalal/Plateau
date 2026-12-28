@@ -7,7 +7,7 @@ import Testing
 @Suite("Helper sleep latch: nothing switches the charger off on the way to sleep")
 struct SleepLatchTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-sleep-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-sleep-\(UUID().uuidString)").path
     let discharge = AppliedState(adapterEnabled: false)
 
     func make(_ smc: FakeSMC, policy: WritePolicy = WritePolicy(adapterControl: true)) -> HelperService {

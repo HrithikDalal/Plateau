@@ -71,7 +71,7 @@ struct AdminPromptTests {
 
     /// A complete Helper folder in a temporary place; returns it and the helper's SHA-256.
     func helperFolder(leavingOut missing: String? = nil) throws -> (URL, String) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-admin-\(UUID().uuidString)")
+        let dir = testTempFolder.appendingPathComponent("plateau-admin-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for f in Self.files where f != missing {
             try Data("contents of \(f)".utf8).write(to: dir.appendingPathComponent(f))

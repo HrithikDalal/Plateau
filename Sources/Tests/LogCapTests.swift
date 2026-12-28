@@ -5,7 +5,7 @@ import Testing
 @Suite("Helper log size cap")
 struct LogCapTests {
     func tempFile() -> (String, Int32) {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-log-\(UUID().uuidString)").path
+        let path = testTempFolder.appendingPathComponent("plateau-log-\(UUID().uuidString)").path
         let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
         return (path, fd)
     }
@@ -29,7 +29,7 @@ struct LogCapTests {
     /// The daemon's queues log at the same moment, and a trim rewrites the file under them. Every line
     /// must come out whole, each writer's lines in its own order, and nothing but lines in the file.
     @Test func linesFromSeveralThreadsStayWholeThroughTrims() throws {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-log-\(UUID().uuidString)").path
+        let path = testTempFolder.appendingPathComponent("plateau-log-\(UUID().uuidString)").path
         let fd = open(path, O_WRONLY | O_CREAT, 0o644)      // no O_APPEND: a write beside a trim would tear
         defer { close(fd); unlink(path) }
         let log = HelperLog(fd: fd, limit: 20_000, keep: 5_000, checkEvery: 10)

@@ -19,6 +19,17 @@ struct SetupScreenTests {
         #expect(SetupRow.shortDate(dec22) == "22 Dec")
     }
 
+    /// The usual time from the start, the minutes as they pass, and no "3 of 5" that runs past its end.
+    @Test func aRunningCheckSaysHowLongItTakes() {
+        func at(_ f: SetupFeature, _ minutes: Double) -> String { SetupRow.progress(f, startedAt: dec22, now: dec22.addingTimeInterval(minutes * 60)) }
+        #expect(at(.macOSChargeLimit, 0.5) == "Usually takes 6 to 8 minutes")
+        #expect(at(.macOSChargeLimit, 3.2) == "Usually takes 6 to 8 minutes, 3 so far")
+        #expect(at(.macOSChargeLimit, 12) == "Taking longer than usual: 12 minutes so far, at most about 30")
+        #expect(at(.adapterControl, 6) == "Taking longer than usual: 6 minutes so far")
+        #expect(at(.powerMode, 0) == "Usually takes a few seconds")
+        #expect(at(.macOSChargeLimit, -5) == "Usually takes 6 to 8 minutes", "a clock set back")
+    }
+
     @Test func rowWords() {
         func w(_ s: SetupFeatureState, running: RunningCheck? = nil, waiting: String? = nil, now: Date = dec22) -> String {
             SetupRow.words(s, running: running, waiting: waiting, now: now, stamp: stampNow)
@@ -28,7 +39,7 @@ struct SetupScreenTests {
         #expect(w(state(.adapterControl, .passed, switchedOff: true)) == "Off: you switched it off")
         #expect(w(state(.adapterControl, .passed, stamp: "Mac16,7 macOS 25A1")) == "macOS was updated: checking again")
         let running = RunningCheck(feature: .adapterControl, startedAt: dec22)
-        #expect(w(state(.adapterControl), running: running, now: dec22.addingTimeInterval(130)) == "Checking… 2 of 5 minutes")
+        #expect(w(state(.adapterControl), running: running, now: dec22.addingTimeInterval(130)) == "Checking… Usually takes up to 5 minutes, 2 so far")
         #expect(w(state(.adapterControl), waiting: "Waiting: plug in the charger") == "Waiting: plug in the charger")
         #expect(w(state(.macOSChargeLimit, .restoring)) == "Putting your limit back")
         // A pass whose feature the policy doesn't have on (a policy removed by hand) isn't "On".

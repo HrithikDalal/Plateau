@@ -24,6 +24,11 @@ import Foundation
 ///  7. Watch the battery again until a fresh refresh shows it no longer charging: up to `chargeWaitSeconds`,
 ///     plus `secondsPerPointUnder` for each point the battery started under the limit.
 ///
+/// A busy Mac can use more than the charger gives, and the battery then makes up the difference: its current is
+/// negative though nobody stopped the charging. That's told apart by the charger's input (`isAssisting`) and
+/// decides nothing: step 6 goes on waiting, and a step 5 or 7 that sees nothing else ends the check as cut
+/// short, to run again later, not as failed (seen on this Mac on 2026-12-28).
+///
 /// Every reading in steps 5 and 7 must have the charger connected; one that doesn't ends that step as
 /// INCONCLUSIVE (the restore in step 6 still runs).
 ///
@@ -46,6 +51,9 @@ struct MacOSLimitVerification {
         var readCHLT: () -> String? = { nil }
         /// The battery, for the charging response. nil: unreadable.
         var readBattery: () -> BatterySnapshot? = { nil }
+        /// The charger's live input in watts (the SMC's reading), to tell a Mac that uses more than the
+        /// charger gives from one macOS runs on its battery. nil: no such reading.
+        var inputPower: () -> Double? = { nil }
         /// Seconds since 1970, the clock the gauge's refresh time uses.
         var now: () -> TimeInterval = { Date().timeIntervalSince1970 }
         /// Called once the preferences are back as recorded (or nothing was written), so a held sleep can go ahead.
@@ -120,6 +128,22 @@ struct MacOSLimitVerification {
     static let chargingMA = 100
     static let notChargingMA = 50
 
+    /// The battery is helping the charger power a busy Mac: current out of it while the charger delivers.
+    /// (Where macOS runs the Mac on its battery to come down to a limit, the charger's input is near 0.)
+    static func isAssisting(_ mA: Int, inputW: Double?) -> Bool {
+        mA < -notChargingMA && (inputW ?? 0) > AdapterVerification.inputOffWatts
+    }
+
+    /// Why charging has stopped, for the restore watch: at rest, or macOS running the Mac on the battery.
+    /// Without a charger reading a negative current could be either, so it says nothing.
+    private func chargingStopped(_ mA: Int) -> Bool { Self.chargingStopped(mA, inputW: env.inputPower) }
+
+    static func chargingStopped(_ mA: Int, inputW: () -> Double?) -> Bool {
+        if abs(mA) <= notChargingMA { return true }
+        guard mA < 0, let input = inputW() else { return false }
+        return input <= AdapterVerification.inputOffWatts
+    }
+
     let env: Environment
 
     func run() -> Report {
@@ -192,8 +216,11 @@ struct MacOSLimitVerification {
         let restoreWait = Self.chargeWaitSeconds + pointsUnder * Self.secondsPerPointUnder
 
         // What the response to the change and to the restore look like in each form.
-        let charges: (String, (Int) -> Bool) = ("raised", { $0 >= Self.chargingMA })
-        let stops: (String, (Int) -> Bool) = ("restored", { $0 <= Self.notChargingMA })
+        typealias Seen = (AdapterVerification.Sample) -> Bool
+        let charges: (String, Seen) = ("raised", { $0.snapshot.amperageMA >= Self.chargingMA })
+        let stops: (String, Seen) = ("restored", {
+            $0.snapshot.amperageMA <= Self.notChargingMA && !Self.isAssisting($0.snapshot.amperageMA, inputW: $0.inputW)
+        })
         let (changePhase, changeSeen) = form == .noLimit ? ("lowered", stops.1) : charges
         let (restorePhase, restoreSeen) = form == .noLimit ? ("restored", charges.1) : stops
         let changeWord = form == .noLimit ? "stop" : "start"
@@ -222,6 +249,7 @@ struct MacOSLimitVerification {
                     env.log("\(form == .noLimit ? "not charging" : "charging"): \(ma) mA on a fresh gauge reading")
                 case .notSeen(let last):
                     outcome = .inconclusive("macOS reported \(target)%, but the battery didn't \(changeWord) charging within \(Self.chargeWaitSeconds) s (\(Self.describeLast(last)))")
+                case .busy: outcome = .interrupted(Self.busyNote)
                 case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
                 case .stopped(let why): outcome = .interrupted(why)
                 }
@@ -291,6 +319,7 @@ struct MacOSLimitVerification {
             case .seen(let ma): env.log("\(form == .noLimit ? "charging" : "not charging"): \(ma) mA on a fresh gauge reading")
             case .notSeen(let last):
                 outcome = .inconclusive("the original \(form == .noLimit ? "state (no limit)" : "limit") is back, but the battery \(form == .noLimit ? "hadn't started charging again" : "was still charging") \(restoreWait) s later (\(Self.describeLast(last)))")
+            case .busy: outcome = .interrupted(Self.busyNote)
             case .unplugged: outcome = .inconclusive(Self.unpluggedNote)
             case .stopped(let why): outcome = .interrupted(why)
             }
@@ -301,7 +330,12 @@ struct MacOSLimitVerification {
     /// `unplugged`: a reading in the phase had the charger disconnected. A drain then reads as "not
     /// charging", and an unplug and replug within one gauge refresh can leave the deciding reading
     /// looking normal, so any such reading ends the phase.
-    private enum Response { case seen(Int), notSeen(Int?), unplugged, stopped(String) }
+    /// `busy`: the time ran out with the battery helping the charger, so its current says nothing about the limit.
+    private enum Response { case seen(Int), notSeen(Int?), busy, unplugged, stopped(String) }
+
+    static let busyNote = "the Mac was using more power than the charger gives"
+    /// Why the restore watch ended at its cap: no sign of a fault, a slow charge can take longer than that.
+    static let noPercentChange = "passed without the battery's percent changing"
 
     /// Why a restore watch ended when the charger was unplugged: the preferences are back, macOS takes
     /// them once it's plugged in again.
@@ -322,25 +356,26 @@ struct MacOSLimitVerification {
     /// Reads the battery once a second until a settled fresh gauge refresh (see
     /// `AdapterVerification.settledFresh`) has a current that `matches`, the time runs out, or a stop
     /// arrives. Only refreshes at least 10 s after this phase began count, so an old current can't decide it.
-    private func observe(_ phase: String, for seconds: Int = Self.chargeWaitSeconds, until matches: (Int) -> Bool) -> Response {
+    private func observe(_ phase: String, for seconds: Int = Self.chargeWaitSeconds, until matches: (AdapterVerification.Sample) -> Bool) -> Response {
         let began = env.now()
         var samples: [AdapterVerification.Sample] = []
         for _ in 0..<seconds {
             if let why = env.stop.reason { return .stopped(why) }
             if let b = env.readBattery() {
                 let at = env.now()
-                samples.append(AdapterVerification.Sample(phase: phase, snapshot: b, inputW: nil, at: at))
+                samples.append(AdapterVerification.Sample(phase: phase, snapshot: b, inputW: env.inputPower(), at: at))
                 let age = b.gaugeUpdatedAt.map { "\(max(0, Int(at) - $0)) s old" } ?? "age unknown"
                 let fresh = AdapterVerification.isFresh(b, since: began) ? "  fresh" : ""
                 env.log("  \(phase) plugged=\(b.isPluggedIn ? "yes" : "no ") current=\(b.amperageMA) mA (gauge \(age))  \(b.percent)%\(fresh)")
                 if !b.isPluggedIn { return .unplugged }
-                if let hit = AdapterVerification.settledFresh(samples, since: began).first(where: { matches($0.snapshot.amperageMA) }) {
+                if let hit = AdapterVerification.settledFresh(samples, since: began).first(where: matches) {
                     return .seen(hit.snapshot.amperageMA)
                 }
             }
             env.wait(1)
         }
-        return .notSeen(AdapterVerification.settledFresh(samples, since: began).last?.snapshot.amperageMA)
+        guard let last = AdapterVerification.settledFresh(samples, since: began).last else { return .notSeen(nil) }
+        return Self.isAssisting(last.snapshot.amperageMA, inputW: last.inputW) ? .busy : .notSeen(last.snapshot.amperageMA)
     }
 
     /// Every entry `battlimit` lists, so a run where only one of several entries moves can be explained.
@@ -367,16 +402,16 @@ struct MacOSLimitVerification {
 
     /// Polls `battlimit` and the battery until macOS reports `limit`. Ends `notApplied` once
     /// `grace` has passed since the battery's percent changed or charging stopped (or
-    /// since the start, if it wasn't charging), `unconfirmed` at the cap or on an unplugged reading, and
+    /// since the start, if it wasn't charging; charging again calls that off), `unconfirmed` at the cap or on an unplugged reading, and
     /// `stopped` on a stop. `what`: the write being watched, for the log ("the restore").
     /// Logs only when something changes, plus once a minute.
     private func watchTaken(_ limit: Int?, grace: TimeInterval, what: String) -> TakenWatch {
         var waited: TimeInterval = 0
         let first = env.readBattery()
         let basePercent = first?.percent
-        var trigger: (at: TimeInterval, what: String)?
-        if let first, first.amperageMA <= Self.notChargingMA {
-            trigger = (0, "\(what), with the battery not charging (\(first.amperageMA) mA)")
+        var trigger: (at: TimeInterval, what: String, percent: Bool)?
+        if let first, chargingStopped(first.amperageMA) {
+            trigger = (0, "\(what), with the battery not charging (\(first.amperageMA) mA)", false)
         }
         var lastLine = ""
         var lastLogAt: TimeInterval = -60
@@ -392,17 +427,19 @@ struct MacOSLimitVerification {
             }
             if !reading.isUnknown, last == limit { return .seen(waited, trigger.flatMap { $0.at > 0 ? $0.what : nil }) }
             if let b, !b.isPluggedIn { return .unconfirmed(last, Self.unpluggedWhileRestoring) }
+            // Charging again, or helping a busy Mac: it was a pause, not the stop macOS takes a limit at.
+            if let t = trigger, !t.percent, let b, !chargingStopped(b.amperageMA) { trigger = nil }
             if trigger == nil, let b {
                 if let p = basePercent, b.percent != p {
-                    trigger = (waited, "the battery went from \(p)% to \(b.percent)%")
-                } else if b.amperageMA <= Self.notChargingMA {
-                    trigger = (waited, "charging stopped (\(b.amperageMA) mA)")
+                    trigger = (waited, "the battery went from \(p)% to \(b.percent)%", true)
+                } else if chargingStopped(b.amperageMA) {
+                    trigger = (waited, "charging stopped (\(b.amperageMA) mA)", false)
                 }
                 if let t = trigger { env.log("  +\(Int(waited)) s: \(t.what)") }
             }
             if let t = trigger, waited - t.at >= grace { return .notApplied(last, t.what) }
             if waited >= Self.restoreCapSeconds {
-                return .unconfirmed(last, "\(Int(Self.restoreCapSeconds)) s passed without the battery's percent changing")
+                return .unconfirmed(last, "\(Int(Self.restoreCapSeconds)) s \(Self.noPercentChange)")
             }
             if let why = env.stop.reason { return .stopped(why, last) }
             env.wait(Self.pollSeconds)

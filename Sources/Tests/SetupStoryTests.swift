@@ -150,7 +150,7 @@ struct FeatureWaitTests {
     }
 
     @Test func withMacOSsLimitOffTheLimitWaitsForSystemSettingsFirst() {
-        #expect(wait(.chargeLimit, .needsHelper, limitOff: true) == .chargeLimitOff)
+        #expect(wait(.chargeLimit, .needsHelper, limitOff: true) == .helper, "with it, a limit can be set over none")
         #expect(wait(.topUp, .writeDisabled, limitOff: true) == .chargeLimitOff)
         #expect(wait(.discharge, .needsHelper, limitOff: true) == .helper, "only the limit's features")
         #expect(wait(.chargeLimit, .needsHelper, policy: WritePolicy(macOSChargeLimit: true), limitOff: true) == .helper,

@@ -11,7 +11,7 @@ private func at(_ c: Calendar, _ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: In
 }
 
 @MainActor private func storage() -> AppModel.Storage {
-    AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: FileManager.default.temporaryDirectory
+    AppModel.Storage(defaults: MemoryStateStore(), historyDirectory: testTempFolder
         .appendingPathComponent("plateau-data-\(UUID().uuidString)", isDirectory: true))
 }
 @MainActor private func launch(_ mac: FakeMac, _ store: AppModel.Storage, prefs: FakeMacOSLimit? = nil,

@@ -183,7 +183,7 @@ struct TimedCaptureTests {
 @Suite("Power sample: the helper's command")
 struct PowerSampleServiceTests {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plateau-power-\(UUID().uuidString)").path
+    let dir = testTempFolder.appendingPathComponent("plateau-power-\(UUID().uuidString)").path
     final class Runs { var n = 0; var output: Result<Data, Error> = .success(PowerMetricsParseTests.modern) }
 
     func make(policy: WritePolicy, runs: Runs) -> HelperService {

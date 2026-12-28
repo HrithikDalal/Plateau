@@ -42,6 +42,11 @@ final class HelperService {
     let setup: SetupCheckRunner?
     /// `pmset -g battlimit`, for following a limit check's restore.
     private let readLimit: () -> SystemChargeLimit
+    /// The battery and the charger's input in watts, for the limit's trial.
+    private let readBattery: () -> BatterySnapshot?
+    private let inputPower: () -> Double?
+    private var trialWatch: LimitTrialWatch?
+    private var lastTrialLook: Date?
     /// The runner's `policyGeneration` last reloaded into the controller.
     private var policySeen = 0
 
@@ -55,7 +60,11 @@ final class HelperService {
          runPowerMetrics: @escaping PowerMetricsLauncher = { $0(.failure(HelperError.unsupported("powermetrics isn't wired here"))) },
          setEnergyMode: @escaping (EnergyMode, PowerSourceScope) throws -> Int32 = { _, _ in throw HelperError.unsupported("pmset isn't wired here") },
          setup: SetupCheckRunner? = nil,
-         readLimit: @escaping () -> SystemChargeLimit = { SystemChargeLimit(.unknown("battlimit isn't wired here")) }) {
+         readLimit: @escaping () -> SystemChargeLimit = { SystemChargeLimit(.unknown("battlimit isn't wired here")) },
+         readBattery: @escaping () -> BatterySnapshot? = { nil },
+         inputPower: @escaping () -> Double? = { nil }) {
+        self.readBattery = readBattery
+        self.inputPower = inputPower
         self.setup = setup
         self.readLimit = readLimit
         self.runPowerMetrics = runPowerMetrics
@@ -71,6 +80,8 @@ final class HelperService {
         guard let controller else { log("SMC unavailable"); return }
         controller.rollBack(why: "startup")
         for line in controller.unrecordedChanges() { log("WARNING: \(line)") }
+        setup?.beginTrialIfDue()
+        syncPolicy()
         log("started; \(controller.policyNote) probe: adapter=\(controller.probe.adapterControl?.rawValue ?? "none")")
     }
 
@@ -195,7 +206,9 @@ final class HelperService {
             if isOtherUser { return reply(ok: false, error: Self.otherUserInControl) }
             guard let percent = req.macOSLimit else { return reply(ok: false, error: "Missing value") }
             do {
+                let before = controller.macOSLimitPrefs?.limitOn
                 try controller.setMacOSLimit(percent, onlyOver: req.macOSLimitOnlyOver)
+                if before != percent { currentTrialWatch(controller)?.wrote(percent) }
                 logChange("macOS charge limit set to \(percent)%")
                 return reply()
             } catch HelperError.changedElsewhere {
@@ -308,6 +321,36 @@ final class HelperService {
         setup.restoreFollowed(.macOSChargeLimit, detail: "macOS took the limit back late")
         log("macOS took back the limit a setup check had changed")
         lastRestoreFollow = nil
+    }
+
+    /// The watch of the limit's trial, while there is one.
+    private func currentTrialWatch(_ controller: SMCController) -> LimitTrialWatch? {
+        let name = SetupFeature.macOSChargeLimit.rawValue
+        guard setup != nil, controller.policy.macOSChargeLimit, let trial = controller.policy.trial[name],
+              controller.policy.verifiedOn[name] != trial.stamp else { trialWatch = nil; return nil }
+        if trialWatch == nil { trialWatch = LimitTrialWatch(needsChange: !trial.passedBefore) }
+        return trialWatch
+    }
+
+    /// Once a minute while macOS's limit is on trial: does macOS report and keep the limit it was given?
+    /// Not while a check runs (it answers the question itself) or while the charger is switched off.
+    private func watchLimitTrial(_ controller: SMCController, now: Date) {
+        guard let setup, setup.running == nil, let watch = currentTrialWatch(controller) else { lastTrialLook = nil; return }
+        if let last = lastTrialLook, (0..<LimitTrialWatch.lookSeconds).contains(now.timeIntervalSince(last)) { return }
+        lastTrialLook = now
+        guard controller.current.adapterEnabled, let battery = readBattery(), battery.isPluggedIn else { watch.cannotSee(); return }
+        let verdict = watch.look(.init(limitOn: controller.macOSLimitPrefs?.limitOn, reported: readLimit(), percent: battery.percent,
+                                       amperageMA: battery.amperageMA, inputW: inputPower, at: now))
+        switch verdict {
+        case .watching: return
+        case .kept(let evidence):
+            setup.endTrial(evidence: evidence + " " + ISO8601DateFormatter().string(from: setup.now), lines: watch.lines)
+            log("macOS charge limit confirmed in use: \(evidence)")
+        case .notKept(let why):
+            setup.endTrial(evidence: nil, lines: watch.lines + [why])
+            log("macOS charge limit switched off until its check passes: \(why)")
+        }
+        syncPolicy()
     }
 
     /// Reloads the controller's policy and record if the setup runner changed the policy or a check
@@ -425,6 +468,7 @@ final class HelperService {
             setup.stop(why: "Plateau stopped answering")
         }
         followCheckRestore(controller)
+        watchLimitTrial(controller, now: now)
         controller.settleMacOSLimitRecord()
         if controller.enforceFloor(now: now) {
             log("battery reached the floor: adapter re-enabled")
