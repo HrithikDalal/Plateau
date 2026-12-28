@@ -320,6 +320,36 @@ enum SnapshotRenderer {
                 render(MacOSUpdateBanner(notice: .failed(.macOSChargeLimit, battery: battery, limit: limit, busy: false)).padding(Space.l),
                        model: model, width: 348, name: "banner-macos-updated-failed-\(name)", to: url, asNormal: true)
             }
+            // The limit on trial: after a macOS update (popover and dashboard), after an install, and overdue.
+            model.previewMacOSLimit = 80
+            model.previewMacOSLimitWritable = true
+            func trial(_ days: Double, passedBefore: Bool) -> WritePolicy.Trial {
+                .init(stamp: stamp, since: Date().timeIntervalSince1970 - days * 86_400, passedBefore: passedBefore)
+            }
+            model.previewLimitTrial = trial(0, passedBefore: true)
+            model.sim = SimulatedBattery(charge: 80, pluggedIn: true, temperatureC: 27)
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            render(PopoverView(), model: model, width: 348, name: "popover-trial-updated", to: url, asNormal: true)
+            render(PopoverView(), model: model, width: 348, name: "popover-trial-updated-dark", to: url, dark: true, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-trial-updated", to: url, asNormal: true)
+            model.previewLimitTrial = trial(0, passedBefore: false)
+            model.setup?.features[3].record = nil
+            model.sim = SimulatedBattery(charge: 62, pluggedIn: true, temperatureC: 27)
+            model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-trial-new", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-trial-new-dark", to: url, dark: true, asNormal: true)
+            render(SetupSection(), model: model, width: 868, name: "setup-trial-new", to: url, asNormal: true)
+            model.previewLimitTrial = trial(16, passedBefore: false)
+            render(PopoverView(), model: model, width: 348, name: "popover-trial-overdue", to: url, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-trial-overdue", to: url, asNormal: true)
+            model.previewLimitTrial = trial(0, passedBefore: true)
+            render(LimitTrialBanner(note: .of(trial(0, passedBefore: true), overdue: false, limitOff: true, wait: .noLimitSet), offersCheck: false).padding(Space.l),
+                   model: model, width: 348, name: "banner-trial-limit-off", to: url, asNormal: true)
+            model.previewLimitTrial = nil
+            model.previewMacOSLimitWritable = false
+            model.setup?.features[3].record = CheckRecord(feature: .macOSChargeLimit, result: .refused, detail: CheckRecord.limitNotKept, stamp: stamp, checkVersion: 1,
+                                                          helperSource: "render", finishedAt: now)
+            render(PopoverView(), model: model, width: 348, name: "popover-trial-not-kept", to: url, asNormal: true)
             model.setup = nil
         }
 

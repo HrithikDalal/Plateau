@@ -57,7 +57,8 @@ final class SetupRig {
     var limitReports: [Int?] = []
     var limitReads = 0
 
-    func service(prefs: FakeMacOSLimit? = nil) -> HelperService {
+    func service(prefs: FakeMacOSLimit? = nil, readLimit: (() -> SystemChargeLimit)? = nil, readBattery: @escaping () -> BatterySnapshot? = { nil },
+                 inputPower: @escaping () -> Double? = { nil }) -> HelperService {
         let ctl = SMCController(smc: smc, probe: HardwareProber.probe(smc: smc), policy: .disabled, policyNote: "test",
                                 store: HelperStateStore(path: folder + "/helper-state.json", requireRootOwner: false),
                                 batteryPercent: { 80 }, macOSLimit: prefs)
@@ -70,11 +71,11 @@ final class SetupRig {
         return HelperService(controller: ctl, now: setupT0, log: { [unowned self] in serviceLog.append($0) },
                              pause: { [unowned self] _ in if !pending.isEmpty { pending.removeFirst()() } },
                              setup: runner,
-                             readLimit: { [unowned self] in
+                             readLimit: readLimit ?? { [unowned self] in
                                  limitReads += 1
                                  let l = limitReports.isEmpty ? nil : limitReports.removeFirst()
                                  return SystemChargeLimit(l.map { .limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false, drain: true)]) } ?? .none)
-                             })
+                             }, readBattery: readBattery, inputPower: inputPower)
     }
 
     /// A charger check that has switched the charger off (recorded, CHIE off) and, once stopped,

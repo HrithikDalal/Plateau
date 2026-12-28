@@ -131,10 +131,11 @@ enum FeatureWait: Equatable {
     static func of(_ f: FeatureStatus, setup: SetupStatus?, policy: WritePolicy, macOSLimitOff: Bool,
                    stamp: String) -> FeatureWait? {
         guard let check = f.waitsFor ?? f.id.setupCheck, f.state == .needsHelper || f.state == .writeDisabled else { return nil }
-        // The limit's features wait for System Settings first: until Charge Limit is on, macOS holds no
-        // limit, and the check has nothing to change. Not once the check has passed: Plateau then sets one.
-        if check == .macOSChargeLimit, macOSLimitOff, !policy.macOSChargeLimit { return .chargeLimitOff }
+        // With the helper there the limit works at once, and can be set over none (`WritePolicy.Trial`).
         if f.state == .needsHelper { return .helper }
+        // Where the limit's check has to run first, it waits for System Settings: until Charge Limit is on,
+        // macOS holds no limit, and the check has nothing to change.
+        if check == .macOSChargeLimit, macOSLimitOff, !policy.macOSChargeLimit { return .chargeLimitOff }
         // No status yet (just connected): its check is what it waits for.
         guard let setup else { return .check(check) }
         guard let s = setup.state(check), s.consented else { return .updateHelper }
@@ -321,9 +322,18 @@ extension AppModel {
 
     /// The Battery Settings… button's tooltip: the pane opens, but Charge Limit is one click further in.
     static let batterySettingsHelp = "Opens System Settings → Battery. Charge Limit is behind the info button next to Charging."
+    /// What to do where nothing holds a limit. Without a helper that answers, that's the helper, or System Settings.
+    var limitOffWords: String {
+        helperShownConnected ? Self.turnOnChargeLimit
+            : "macOS's Charge Limit is off, so nothing stops the charge at a limit. Plateau can set one here once its helper is running. You can also turn it on in System Settings → Battery → Charging."
+    }
+    var limitOffWordsShort: String {
+        helperShownConnected ? Self.turnOnChargeLimitShort
+            : "Nothing holds a limit now. Plateau can set one here once its helper is running, or turn on Charge Limit in System Settings → Battery → Charging."
+    }
     /// The popover's shorter form of `turnOnChargeLimit`.
     static let turnOnChargeLimitShort = "Turn on Charge Limit in System Settings → Battery → Charging, at 90% or lower, so a limit holds and Plateau's helper can check it."
-    /// The instruction for a Mac where macOS's Charge Limit is off: the only way a limit holds here.
+    /// The instruction where macOS's Charge Limit is off and the limit's check has to pass first.
     static let turnOnChargeLimit = "macOS's Charge Limit is off, so nothing stops the charge at a limit. Turn it on in System Settings → Battery → Charging, at 90% or lower, so Plateau's helper can check it and then change it from here."
 }
 

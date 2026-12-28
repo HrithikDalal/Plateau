@@ -34,7 +34,7 @@ extension AppModel {
     func runSetupScheduler(now: Date) {
         guard launchMode == .normal, !simulation, let setup, case .connected = helper else { return }
         guard let f = setupScheduler.next(status: setup, battery: snapshot, macOSLimit: systemLimit, busy: setupChecksHeldBack,
-                                          stamp: Self.machineStamp, now: now) else { return }
+                                          onTrial: limitTrial != nil && !limitTrialOverdue ? [.macOSChargeLimit] : [], stamp: Self.machineStamp, now: now) else { return }
         sendSetup(HelperRequest(command: .runCheck, setupFeature: f), reportRefusal: false)
     }
 

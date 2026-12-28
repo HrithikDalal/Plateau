@@ -163,10 +163,10 @@ struct MacOSUpdateNoticeTests {
 
     /// Settings moved from another Mac carry its stamp: that's no macOS update.
     @Test func anotherMacIsNoUpdate() {
-        #expect(AppModel.isOtherBuild("Mac16,7 macOS 26C62", of: "Mac16,7 macOS 26C91"))
-        #expect(!AppModel.isOtherBuild("Mac15,3 macOS 26C62", of: "Mac16,7 macOS 26C91"))
-        #expect(!AppModel.isOtherBuild("Mac16,7 macOS 26C91", of: "Mac16,7 macOS 26C91"))
-        #expect(!AppModel.isOtherBuild("", of: "Mac16,7 macOS 26C91"))
+        #expect(MachineIdentity.isOtherBuild("Mac16,7 macOS 26C62", of: "Mac16,7 macOS 26C91"))
+        #expect(!MachineIdentity.isOtherBuild("Mac15,3 macOS 26C62", of: "Mac16,7 macOS 26C91"))
+        #expect(!MachineIdentity.isOtherBuild("Mac16,7 macOS 26C91", of: "Mac16,7 macOS 26C91"))
+        #expect(!MachineIdentity.isOtherBuild("", of: "Mac16,7 macOS 26C91"))
     }
 
     @Test func itsWordsFollowWhatIsLeft() {

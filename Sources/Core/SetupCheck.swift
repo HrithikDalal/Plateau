@@ -60,6 +60,11 @@ public struct CheckRecord: Codable, Equatable, Sendable {
     /// The detail of a check Plateau stopped as it quit: started again on its own, like one stopped by sleep.
     public static let stoppedByQuitting = "Plateau quit"
 
+    /// The detail of a pass that came from ordinary use, not from a run of the check (`WritePolicy.Trial`).
+    public static let confirmedInUse = "confirmed in use"
+    /// The detail of a limit on trial that macOS didn't keep: off, and its check runs by itself.
+    public static let limitNotKept = "macOS didn't keep the limit"
+
     /// A pass on this Mac and macOS build, by the current version of the check.
     public func stillCounts(stamp: String) -> Bool {
         result == .passed && self.stamp == stamp && checkVersion == feature.checkVersion

@@ -289,7 +289,7 @@ struct OverviewPage: View {
                         // Nothing holds a limit here, so say what does, and where it's set, unless the banner above already does.
                         if model.nothingHoldsALimit, !model.updateNoticeAsksForChargeLimit {
                             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                                Text(AppModel.turnOnChargeLimit).font(TypeScale.caption).foregroundStyle(Theme.muted)
+                                Text(model.limitOffWords).font(TypeScale.caption).foregroundStyle(Theme.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
                                 Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.secondary, tint: Theme.plateau)

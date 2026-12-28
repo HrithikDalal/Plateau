@@ -136,9 +136,11 @@ struct MacOSLimitVerification {
 
     /// Why charging has stopped, for the restore watch: at rest, or macOS running the Mac on the battery.
     /// Without a charger reading a negative current could be either, so it says nothing.
-    private func chargingStopped(_ mA: Int) -> Bool {
-        if abs(mA) <= Self.notChargingMA { return true }
-        guard mA < 0, let input = env.inputPower() else { return false }
+    private func chargingStopped(_ mA: Int) -> Bool { Self.chargingStopped(mA, inputW: env.inputPower) }
+
+    static func chargingStopped(_ mA: Int, inputW: () -> Double?) -> Bool {
+        if abs(mA) <= notChargingMA { return true }
+        guard mA < 0, let input = inputW() else { return false }
         return input <= AdapterVerification.inputOffWatts
     }
 

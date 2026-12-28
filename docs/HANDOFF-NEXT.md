@@ -1291,7 +1291,13 @@ where it can, and is fixed. Only faults and savings count, no new features.
   using more power than the charger gives. macOS put 80% back late and the check was recorded as failed. The check
   now also reads the charger's input power, so the battery helping out under load no longer counts as stopped, and a
   check that only ran out of time runs again by itself. Details in SAFETY.md, 4b. **Not yet re-run on this Mac.**
+- **The limit no longer waits for its check (helper change; not released).** The owner's decision, after a morning
+  without a slider: after an install or a macOS update macOS's Charge Limit works at once, *on trial*, and the helper
+  confirms it from ordinary use (`Sources/Helper/LimitTrialWatch.swift`, `WritePolicy.trial`, `AppModel+LimitTrial.swift`;
+  rules in SAFETY.md, 2b). 15 days, then the full check runs by itself. **Check now** is on the dashboard. The charger
+  switch keeps its check. This Mac isn't on trial: its check failed on 26C91, so it still needs **Check again** once.
+  Not seen live yet: that takes a new install or the next macOS update.
 - **`make test` leaves nothing behind.** The tests' files go in one folder, deleted however the run ends
   (`Sources/Tests/TestTemp.swift`). Setting `TMPDIR` alone doesn't do it: Foundation ignores it.
-- **Left to do:** a supervised run of the no-limit form (`SetupFeature.noLimitFormApproved`). Until it passes, a
-  macOS update with the limit off needs that step in System Settings.
+- **Left to do:** the no-limit form (`SetupFeature.noLimitFormApproved`) still needs a supervised run. It matters less
+  now: with the limit on trial, one can be set from Plateau while macOS's is off, and the check then has a limit to raise.

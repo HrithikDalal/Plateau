@@ -79,10 +79,11 @@ struct ModeBannerView: View {
     @Environment(\.openWindow) private var openWindow
     /// Off on Hardware & Safety itself, where the link would lead nowhere.
     var linksToHardware = true
+    var inPopover = false
 
     /// Whether a banner shows at all: pretend data, a macOS update to check for, or nothing Plateau can change.
     @MainActor static func isShown(_ model: AppModel) -> Bool {
-        model.isPureSimulation || model.previewProbe != nil || model.setupCheckRunning != nil || model.macOSUpdateNotice != nil
+        model.isPureSimulation || model.previewProbe != nil || model.setupCheckRunning != nil || model.macOSUpdateNotice != nil || model.limitTrialNote != nil
             || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
@@ -96,9 +97,13 @@ struct ModeBannerView: View {
         } else if let running = model.setup?.running {
             SetupBannerView(running: running)
         } else if let notice = model.macOSUpdateNotice {
-            MacOSUpdateBanner(notice: notice)
+            MacOSUpdateBanner(notice: notice, inPopover: inPopover)
+        } else if !inPopover, let overdue = model.limitOverdueNotice {
+            MacOSUpdateBanner(notice: overdue)
         } else if !model.canUse(.chargeLimit) && !model.canUse(.discharge) {
             monitoringOnly(model.helperSetupShown(asNormal: asNormal))
+        } else if let note = model.limitTrialNote, note.inPopover || !inPopover {
+            LimitTrialBanner(note: note, offersCheck: note.offersCheck && !inPopover)
         }
     }
 
@@ -239,7 +244,7 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            ModeBannerView()
+            ModeBannerView(inPopover: true)
             .background(HeightReader { bannerHeight = $0 })
             ScrollView(.vertical) {
                 middle
@@ -360,7 +365,7 @@ struct PopoverView: View {
             }
             // Nothing holds a limit here; say what would, and where, unless the banner above already does.
             if model.nothingHoldsALimit, !model.updateNoticeAsksForChargeLimit {
-                Text(AppModel.turnOnChargeLimitShort).font(TypeScale.caption)
+                Text(model.limitOffWordsShort).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

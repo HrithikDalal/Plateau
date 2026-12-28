@@ -46,9 +46,10 @@ public struct SetupScheduler: Sendable {
     }
 
     /// The feature to check now, if any. Call it every tick: it keeps track of how long each
-    /// feature's conditions have held.
+    /// feature's conditions have held. `onTrial`: features already on, being confirmed in ordinary use
+    /// (`WritePolicy.Trial`), so their checks aren't asked for.
     public mutating func next(status: SetupStatus, battery: BatterySnapshot?, macOSLimit: SystemChargeLimit?,
-                              busy: Bool, stamp: String, now: Date) -> SetupFeature? {
+                              busy: Bool, onTrial: Set<SetupFeature> = [], stamp: String, now: Date) -> SetupFeature? {
         for f in SetupFeature.allCases {
             if Self.waiting(for: f, battery: battery, macOSLimit: macOSLimit, noLimitApproved: noLimitApproved) == nil {
                 if conditionsSince[f] == nil || now < conditionsSince[f]! { conditionsSince[f] = now }
@@ -58,7 +59,7 @@ public struct SetupScheduler: Sendable {
         }
         guard !busy, status.running == nil else { return nil }
         for f in SetupFeature.allCases {
-            guard let state = status.state(f), state.consented, Self.needsCheck(state.record, stamp: stamp) else { continue }
+            guard !onTrial.contains(f), let state = status.state(f), state.consented, Self.needsCheck(state.record, stamp: stamp) else { continue }
             if let o = offered[f], o.stamp == stamp, now >= o.at, now.timeIntervalSince(o.at) < Self.offerGap { continue }
             guard let since = conditionsSince[f], now.timeIntervalSince(since) >= Self.settleSeconds else { continue }
             offered[f] = Offer(at: now, stamp: stamp)

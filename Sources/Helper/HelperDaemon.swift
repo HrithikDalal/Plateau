@@ -56,6 +56,7 @@ final class HelperDaemon {
         }
         // The controller's own lines go through the same writer, so they count towards the size check.
         controller?.logSink = { [helperLog] in helperLog.line($0) }
+        let batteryReader = controller.map { BatteryReader(smc: $0.smc, probe: $0.probe) }
         service = HelperService(controller: controller, now: MonotonicClock.now(),
                                 log: { [weak self] in self?.log($0) },
                                 pause: { Thread.sleep(forTimeInterval: $0) },
@@ -69,7 +70,9 @@ final class HelperDaemon {
                                 },
                                 setEnergyMode: Self.runPmsetEnergyMode,
                                 setup: Self.makeSetupRunner(log: helperLog),
-                                readLimit: { SystemChargeLimitReader.read() })
+                                readLimit: { SystemChargeLimitReader.read() },
+                                readBattery: { batteryReader?.read() },
+                                inputPower: { controller.flatMap { c in c.probe.adapterPowerKey.flatMap { c.smc.readNumber($0) } } })
         queue.sync { service.start() }
         installSignalHandlers()
         let sleepGuard = registerForSleep()

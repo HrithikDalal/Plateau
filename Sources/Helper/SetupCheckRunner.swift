@@ -225,6 +225,61 @@ final class SetupCheckRunner: @unchecked Sendable {
         if !ranOut { switchOffAfterFailure(f) }
     }
 
+    // MARK: The limit on trial
+
+    /// Whether macOS's Charge Limit may be switched on before its check has passed on this Mac and build,
+    /// and whether it passed on an earlier build (nil: no). After an install: nothing says it doesn't
+    /// work. After a macOS update: only where it was on. Never over a failure, a limit macOS didn't keep, or
+    /// the person's own switch-off or stop.
+    static func trialDue(policy: WritePolicy?, record: CheckRecord?, stamp: String) -> Bool? {
+        let f = SetupFeature.macOSChargeLimit
+        if policy?.trial[f.rawValue]?.stamp == stamp { return nil }
+        if let record {
+            if record.switchedOffByYou { return nil }
+            switch record.result {
+            case .failed, .restoring: return nil
+            case .passed: if record.stillCounts(stamp: stamp) || policy?.macOSChargeLimit != true { return nil }
+            case .refused: if record.detail == CheckRecord.limitNotKept { return nil }
+            case .stopped: if record.detail == CheckRecord.stoppedByYou { return nil }
+            }
+        }
+        guard let policy, policy.macOSChargeLimit else { return false }
+        let passedOn = policy.verifiedOn[f.rawValue]
+        // On for this build already, or its check has changed since: the new check decides.
+        guard passedOn != stamp, (policy.checkVersions[f.rawValue] ?? 1) == f.checkVersion else { return nil }
+        return passedOn.map { MachineIdentity.isOtherBuild($0, of: stamp) } ?? false
+    }
+
+    /// Starts the limit's trial where one is due and the person agreed to its check. Called as the helper
+    /// starts, which every install and every macOS update brings.
+    func beginTrialIfDue() {
+        let f = SetupFeature.macOSChargeLimit, stamp = stamp
+        guard running == nil, store.consent()?.features.contains(f) == true,
+              let passedBefore = Self.trialDue(policy: store.policyAsWritten(), record: record(f), stamp: stamp) else { return }
+        saving.lock()
+        defer { saving.unlock() }
+        guard (try? store.beginTrial(f, .init(stamp: stamp, since: clock().timeIntervalSince1970, passedBefore: passedBefore))) != nil else { return }
+        locked { _policyGeneration += 1 }
+    }
+
+    /// Ends the limit's trial. Held: recorded as a pass on this build. Not held (nil evidence): off, and
+    /// recorded so that Plateau runs the check itself. Nothing changes if a pass can't be saved: it stays on trial.
+    func endTrial(evidence: String?, lines: [String]) {
+        guard running == nil else { return }
+        let f = SetupFeature.macOSChargeLimit
+        saving.lock()
+        defer { saving.unlock() }
+        if let evidence {
+            guard (try? store.enable(f, evidence: evidence, stamp: stamp)) != nil else { return }
+            locked { _policyGeneration += 1 }
+        } else {
+            switchOffAfterFailure(f)
+        }
+        saveRecord(CheckRecord(feature: f, result: evidence == nil ? .refused : .passed,
+                               detail: evidence == nil ? CheckRecord.limitNotKept : CheckRecord.confirmedInUse,
+                               stamp: stamp, checkVersion: f.checkVersion, helperSource: helperSource, finishedAt: clock(), lines: lines))
+    }
+
     /// Tries again to save what the end of a check couldn't (`unsavedOff`, `unsavedRecords`).
     func saveWhatWasntSaved() {
         guard locked({ !unsavedOff.isEmpty || !unsavedRecords.isEmpty }) else { return }

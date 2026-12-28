@@ -20,7 +20,7 @@ struct ChargeControlPage: View {
                                : model.limitHeldByMacOS
                                ? "macOS's own Charge Limit is holding \(model.limitInForce)%, also when Plateau is closed, and Plateau plans around it. " + model.limitChangeHint
                                : model.nothingHoldsALimit
-                               ? AppModel.turnOnChargeLimit
+                               ? model.limitOffWords
                                : !model.realCapabilities
                                ? "While plugged in, charging stops here and the Mac runs from the charger. Between 50% and 80% is gentlest on the battery."
                                // macOS's limit not read yet: don't promise that charging stops.

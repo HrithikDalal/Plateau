@@ -20,10 +20,15 @@ struct MacOSUpdateNotice: Equatable {
     /// When it starts, how long it takes, and what's off until then.
     var timing: String
     /// The banner's button, where the person has something to do in the app or in System Settings.
-    enum Action: Equatable { case batterySettings, checkAgain(SetupFeature) }
+    enum Action: Equatable { case batterySettings, checkAgain(SetupFeature), checkNow(SetupFeature) }
     var action: Action? = nil
     /// macOS's limit is off, or too high for the check to raise: the person sets it, in Battery Settings.
-    var needsChargeLimit: Bool { action == .batterySettings }
+    var needsChargeLimit: Bool { action == .batterySettings && !stepDone }
+    var symbol = "gearshape.arrow.triangle.2.circlepath"
+    /// The person's step in Battery Settings is done: its button stays, but no longer as the main one.
+    var stepDone = false
+    /// In the popover, said instead of the list and the timing.
+    var popoverWords: String? = nil
 
     static let failedTitle = "macOS was updated: check didn't pass"
     static let restoringTitle = "macOS was updated: putting your limit back"
@@ -93,6 +98,29 @@ struct MacOSUpdateNotice: Equatable {
                           timing: "You can run it once an hour. It usually takes \(SetupRow.usualTime(f)). \(off([f]))", action: .checkAgain(f))
     }
 
+    /// On trial, macOS didn't keep the limit (`CheckRecord.limitNotKept`): Plateau's control is off, and the
+    /// person has macOS's own until the check, which runs by itself, has passed.
+    static func notKept(battery: BatterySnapshot?, limit: SystemChargeLimit?, busy: Bool) -> MacOSUpdateNotice {
+        let needs = needs([.macOSChargeLimit], battery: battery, limit: limit, busy: busy)
+        let most = 100 - SetupScheduler.raiseBy
+        let set = limit?.effectiveLimit.flatMap { $0 <= most ? $0 : nil }
+        let step = set.map { "macOS now shows a limit of \($0)%. You can change it in Battery Settings." }
+            ?? "Set Charge Limit to \(most)% or lower in Battery Settings."
+        return MacOSUpdateNotice(title: "macOS didn't keep your limit", message: step + " Plateau will check by itself whether it can set it again.",
+                                 needs: needs, timing: timing([.macOSChargeLimit], needs: needs, cutShort: false), action: .batterySettings,
+                                 symbol: "exclamationmark.circle", stepDone: set != nil,
+                                 popoverWords: "Until then, Top up, Pause charging and setting the limit from Plateau are off.")
+    }
+
+    /// On trial for its full time without an answer: still on, and the check runs by itself. On the dashboard only.
+    static func overdue(battery: BatterySnapshot?, limit: SystemChargeLimit?, busy: Bool) -> MacOSUpdateNotice {
+        let needs = needs([.macOSChargeLimit], battery: battery, limit: limit, busy: busy)
+        let start = needs.allSatisfy(\.met) ? "Starts by itself within 2 to 3 minutes, or click Check now." : "Starts by itself once everything is ready."
+        return MacOSUpdateNotice(title: "Your limit is on", message: "Plateau couldn't confirm it in everyday use, so it will run a short check.", needs: needs,
+                                 timing: "\(start) It usually takes \(SetupRow.usualTime(.macOSChargeLimit)), and your limit goes up by \(SetupScheduler.raiseBy) points until it ends.",
+                                 action: .checkNow(.macOSChargeLimit))
+    }
+
     /// The limit check is over and macOS hasn't taken the person's limit back yet; the helper follows it.
     static let restoring = MacOSUpdateNotice(title: restoringTitle, message: "The check is over, but macOS hasn't switched back to your limit yet. While charging, it does that when the battery's percentage next changes.",
                                              timing: "Keep the charger connected.")
@@ -130,10 +158,11 @@ extension AppModel {
     var checksPendingAfterMacOSUpdate: [SetupFeature] {
         guard realCapabilities, helperShownConnected, let setup else { return [] }
         return SetupFeature.allCases.filter { f in
-            guard let s = setup.state(f), s.consented, let r = s.record,
+            // On trial it's on already, and has its own note.
+            guard f != .macOSChargeLimit || limitTrial == nil, let s = setup.state(f), s.consented, let r = s.record,
                   SetupScheduler.needsCheck(r, stamp: Self.machineStamp) else { return false }
             let passedOn = r.result == .passed ? r.stamp : policy.verifiedOn[f.rawValue]
-            return passedOn.map { Self.isOtherBuild($0, of: Self.machineStamp) } ?? false
+            return passedOn.map { MachineIdentity.isOtherBuild($0, of: Self.machineStamp) } ?? false
         }
     }
 
@@ -143,15 +172,8 @@ extension AppModel {
         return SetupFeature.allCases.filter { f in
             guard let s = setup.state(f), s.consented, let r = s.record, r.result == result, !r.switchedOffByYou, r.stamp == Self.machineStamp,
                   let passedOn = policy.verifiedOn[f.rawValue] else { return false }
-            return Self.isOtherBuild(passedOn, of: Self.machineStamp)
+            return MachineIdentity.isOtherBuild(passedOn, of: Self.machineStamp)
         }
-    }
-
-    /// Whether `stamp` is the same Mac model on another macOS build ("Mac16,7 macOS 26C62"). Another
-    /// model means the settings came from another Mac, which isn't an update.
-    static func isOtherBuild(_ stamp: String, of current: String) -> Bool {
-        let a = stamp.components(separatedBy: " macOS "), b = current.components(separatedBy: " macOS ")
-        return a.count == 2 && b.count == 2 && a[0] == b[0] && a[1] != b[1]
     }
 
     /// The notice has the Charge Limit step and its button, so the screens don't ask for it again under it.
@@ -164,6 +186,7 @@ extension AppModel {
         if setupCheckRunning != nil { return nil }
         let (battery, limit) = setupCheckInputs
         if !checksAfterMacOSUpdate(ended: .restoring).isEmpty { return .restoring }
+        if limitNotKept { return .notKept(battery: battery, limit: limit, busy: setupChecksHeldBack) }
         // What Plateau still does by itself comes before a check that waits for a click.
         let pending = checksPendingAfterMacOSUpdate
         let cutShort = pending.count == 1 && checksAfterMacOSUpdate(ended: .stopped) == pending
