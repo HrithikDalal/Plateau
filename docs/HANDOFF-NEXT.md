@@ -1290,12 +1290,13 @@ where it can, and is fixed. Only faults and savings count, no new features.
   first run here the check raised 80% to 90% and saw charging, then took -357 mA for "charging stopped". The Mac was
   using more power than the charger gives. macOS put 80% back late and the check was recorded as failed. The check
   now also reads the charger's input power, so the battery helping out under load no longer counts as stopped, and a
-  check that only ran out of time runs again by itself. Details in SAFETY.md, 4b. **Not yet re-run on this Mac.**
+  check that only ran out of time runs again by itself. Details in SAFETY.md, 4b.
+  **Re-run and passed on this Mac, 2026-12-28 19:43**; the Mac wasn't busy this time, so that part is only tested with fakes.
 - **The limit no longer waits for its check (helper change; not released).** The owner's decision, after a morning
   without a slider: after an install or a macOS update macOS's Charge Limit works at once, *on trial*, and the helper
   confirms it from ordinary use (`Sources/Helper/LimitTrialWatch.swift`, `WritePolicy.trial`, `AppModel+LimitTrial.swift`;
   rules in SAFETY.md, 2b). 15 days, then the full check runs by itself. **Check now** is on the dashboard. The charger
-  switch keeps its check. This Mac isn't on trial: its check failed on 26C91, so it still needs **Check again** once.
+  switch keeps its check. This Mac was never on trial: its check had failed on 26C91, and **Check again** passed at 19:43.
   Not seen live yet: that takes a new install or the next macOS update.
 - **`make test` leaves nothing behind.** The tests' files go in one folder, deleted however the run ends
   (`Sources/Tests/TestTemp.swift`). Setting `TMPDIR` alone doesn't do it: Foundation ignores it.

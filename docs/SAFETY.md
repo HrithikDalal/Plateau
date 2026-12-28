@@ -689,6 +689,12 @@ apart by the charger's input: near 0 W when macOS runs the Mac on its battery, w
 helps. If a wait ends with the battery only helping, or the 10 minutes pass with the percentage standing
 still, the check counts as cut short and runs again later, not as failed.
 
+**Passed on 26C91 (2026-12-28, 19:43, after the helper update).** From 80% and not charging, the limit went up
+to 90% and the battery charged at 4810 mA. With 80% put back, macOS listed it again 60 s later, at the
+change from 81% to 82%, and the charging stopped (-878 mA, still plugged in). The limit switch is on again.
+The battery charged at every reading until 80% was back, so the busy-Mac handling is still only tested
+with fakes.
+
 **What a PASS proves.** That writing these preferences as root changes macOS's own limit on this Mac,
 that macOS then charges by it, and that putting them back restores both. A limit macOS reports without
 the charging response is INCONCLUSIVE: a value read back alone doesn't show what macOS does with it. It
