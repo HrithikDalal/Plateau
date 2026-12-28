@@ -277,6 +277,16 @@ enum SnapshotRenderer {
                                 helperSource: "render", finishedAt: now.addingTimeInterval(-3600))
                 })
             }
+            func trial(_ days: Double, passedBefore: Bool) -> WritePolicy.Trial {
+                .init(stamp: stamp, since: Date().timeIntervalSince1970 - days * 86_400, passedBefore: passedBefore)
+            }
+            // The limit works from the start, on trial, while the other checks run.
+            func limitOnTrial(_ on: Bool) {
+                model.previewLimitTrial = on ? trial(0, passedBefore: false) : nil
+                model.previewMacOSLimitWritable = on
+                model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
+            }
+            limitOnTrial(true)
             model.setup = SetupStatus(running: RunningCheck(feature: .adapterControl, startedAt: now.addingTimeInterval(-130)),
                                       features: [state(.powerMetrics, .passed), state(.powerMode, .passed), state(.adapterControl, nil),
                                                  state(.macOSChargeLimit, nil)])
@@ -287,14 +297,17 @@ enum SnapshotRenderer {
             render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-setup-check", to: url, asNormal: true)
             model.setup?.running = RunningCheck(feature: .macOSChargeLimit, startedAt: now.addingTimeInterval(-200))
             render(PopoverView(), model: model, width: 348, name: "popover-limit-check", to: url, asNormal: true)
+            limitOnTrial(false)
             model.setup = SetupStatus(features: SetupFeature.allCases.map { state($0, .passed) })
             render(SetupSection(), model: model, width: 868, name: "setup-all-on", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-all-on-dark", to: url, dark: true, asNormal: true)
             model.setup = SetupStatus(features: [state(.powerMetrics, .passed), state(.powerMode, .passed),
                                                  state(.adapterControl, .failed, "the charger kept charging with the key set to off"),
                                                  state(.macOSChargeLimit, nil)])
+            limitOnTrial(true)
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-one-failed-dark", to: url, dark: true, asNormal: true)
+            limitOnTrial(false)
             // After a macOS update, with the limit's check still to pass on the new build: the person's step
             // (macOS's limit is off), then one Plateau waits for.
             let older = (stamp.components(separatedBy: " macOS ").first ?? "Mac") + " macOS before"
@@ -323,9 +336,6 @@ enum SnapshotRenderer {
             // The limit on trial: after a macOS update (popover and dashboard), after an install, and overdue.
             model.previewMacOSLimit = 80
             model.previewMacOSLimitWritable = true
-            func trial(_ days: Double, passedBefore: Bool) -> WritePolicy.Trial {
-                .init(stamp: stamp, since: Date().timeIntervalSince1970 - days * 86_400, passedBefore: passedBefore)
-            }
             model.previewLimitTrial = trial(0, passedBefore: true)
             model.sim = SimulatedBattery(charge: 80, pluggedIn: true, temperatureC: 27)
             model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)

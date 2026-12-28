@@ -257,7 +257,7 @@ far it is, with **Stop**:
 checking, on, or didn't pass (and why). Clicking a badge such as **Needs helper** or **Waiting for limit check**,
 anywhere in the app, opens this page at the helper or at that check.
 
-<p align="center"><img src="docs/screenshots/setup-one-failed.png" width="640" alt="Setting up on this Mac: Power by component and Energy Mode on, Charger switch didn't pass with a Check again button, macOS's Charge Limit not checked yet"></p>
+<p align="center"><img src="docs/screenshots/setup-one-failed.png" width="640" alt="Setting up on this Mac: Power by component and Energy Mode on, Charger switch didn't pass with a Check again button, macOS's Charge Limit on and being confirmed in the background, with a Check now button"></p>
 
 - **Stop** ends a check and puts back what it changed. Plateau doesn't start a check you stopped again
   by itself: its row says **Stopped: you stopped it**, and **Check again** runs it when you're ready.

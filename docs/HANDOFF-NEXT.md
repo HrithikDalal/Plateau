@@ -1275,24 +1275,27 @@ where it can, and is fixed. Only faults and savings count, no new features.
   - Open at login on and off on an account that never had it; Start helper with one that doesn't answer.
   - Whether "Off on the charger" for Low Power undoes a High Power chosen by hand on plugging in.
 
-## After 0.3.1: macOS 27.3.1 and the update notice (2026-12-28)
+## 0.3.2: macOS 27.3.1, the update notice and a limit that works at once (2026-12-28)
+
+- **0.3.2 (build 6)** is the changes below. The helper changed, so Plateau asks for one helper update after 0.3.1; the
+  protocol is still 7, so until then the 0.3.1 helper goes on working.
 
 - **What happened.** This Mac was updated to macOS 27.3.1 (26C91). Plateau's switches went off until checked again,
   as designed; power readings, Energy Mode and the charger switch passed the same morning. The limit check couldn't
   run: macOS's limit went off at 10:40:26 (the log doesn't say what did it), and the no-limit form isn't approved.
   The battery charged to 99%, and the popover never mentioned an update.
-- **The notice (not released).** `AppModel+MacOSUpdate.swift`: while a check that passed
+- **The notice.** `AppModel+MacOSUpdate.swift`: while a check that passed
   on another build of the same Mac hasn't passed on this one, "macOS was updated" is pinned at the top of the
   popover and the dashboard. It asks for the Charge Limit step when macOS's limit is off, ticks off what the check
   needs before it starts, and says how long it takes. The running check's banner has the usual time and the
   minutes so far, and is on the dashboard too.
-- **The limit check failed on a busy Mac (helper change, so the app asks for a helper update; not released).** On its
+- **The limit check failed on a busy Mac (helper change).** On its
   first run here the check raised 80% to 90% and saw charging, then took -357 mA for "charging stopped". The Mac was
   using more power than the charger gives. macOS put 80% back late and the check was recorded as failed. The check
   now also reads the charger's input power, so the battery helping out under load no longer counts as stopped, and a
   check that only ran out of time runs again by itself. Details in SAFETY.md, 4b.
   **Re-run and passed on this Mac, 2026-12-28 19:43**; the Mac wasn't busy this time, so that part is only tested with fakes.
-- **The limit no longer waits for its check (helper change; not released).** The owner's decision, after a morning
+- **The limit no longer waits for its check (helper change).** The owner's decision, after a morning
   without a slider: after an install or a macOS update macOS's Charge Limit works at once, *on trial*, and the helper
   confirms it from ordinary use (`Sources/Helper/LimitTrialWatch.swift`, `WritePolicy.trial`, `AppModel+LimitTrial.swift`;
   rules in SAFETY.md, 2b). 15 days, then the full check runs by itself. **Check now** is on the dashboard. The charger
