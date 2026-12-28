@@ -67,6 +67,9 @@ public struct SetupScheduler: Sendable {
         return nil
     }
 
+    /// Where the battery may be for the limit check, with macOS's limit at `limit`.
+    public static func batteryRange(limit: Int) -> ClosedRange<Int> { (limit - underLimit)...(limit + raiseBy - headroom) }
+
     /// What a check waits for before it can run.
     public enum Wait: Equatable, Sendable {
         case batteryReading, limitReading, charger, chargingToStop
@@ -125,7 +128,7 @@ public struct SetupScheduler: Sendable {
             guard let limit = macOSLimit.effectiveLimit else { return .limitReading }
             guard limit + raiseBy <= 100 else { return .limitAbove(100 - raiseBy) }
             guard battery.isPluggedIn else { return .charger }
-            let range = (limit - underLimit)...(limit + raiseBy - headroom)
+            let range = batteryRange(limit: limit)
             guard range.contains(battery.percent) else { return .batteryBetween(range) }
             guard battery.amperageMA < chargingMA else { return .chargingToStop }
             return nil

@@ -108,16 +108,29 @@ struct SetupSection: View {
     }
 }
 
-/// The popover's line while a check runs, in the mode banner's place.
+/// The banner while a check runs, in the mode banner's place: which check, how long it usually takes and
+/// how far it is. The setup status is read every few seconds meanwhile, so the minutes keep up.
 struct SetupBannerView: View {
     @Environment(AppModel.self) private var model
-    let feature: SetupFeature
+    let running: RunningCheck
+
+    private var progress: String {
+        let words = SetupRow.progress(running.feature, startedAt: running.startedAt, now: model.currentDate()) + "."
+        switch running.feature {
+        case .adapterControl, .macOSChargeLimit: return words + " Keep the charger connected."
+        case .powerMetrics, .powerMode: return words
+        }
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
             ProgressView().controlSize(.small).accessibilityHidden(true)
-            Text(SetupBanner.text(feature)).font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.sky))
-                .fixedSize(horizontal: false, vertical: true)   // wraps rather than cut "on this Mac" off
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SetupBanner.text(running.feature)).font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.sky))
+                    .fixedSize(horizontal: false, vertical: true)   // wraps rather than cut "on this Mac" off
+                Text(progress).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
             Button("Stop") { model.stopCheck() }.plateauButton(.secondary, tint: Theme.sky)
         }
@@ -129,5 +142,69 @@ struct SetupBannerView: View {
         })
         .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.line(Theme.sky, 0.75), lineWidth: 1))
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// After a macOS update, in the mode banner's place and with its look: what's off, what the check needs
+/// to start with each point ticked once it's ready, then when it starts and how long it takes.
+struct MacOSUpdateBanner: View {
+    @Environment(AppModel.self) private var model
+    let notice: MacOSUpdateNotice
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "gearshape.arrow.triangle.2.circlepath").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(Theme.slate))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notice.title).font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.slate))
+                    Text(notice.message).font(TypeScale.caption).fixedSize(horizontal: false, vertical: true)
+                }
+                switch notice.action {
+                case .batterySettings?:
+                    Button("Battery Settings…") { model.openBatterySettings() }.plateauButton(.primary)
+                        .fixedSize()
+                        .help(AppModel.batterySettingsHelp)
+                case .checkAgain?, nil: EmptyView()
+                }
+                if !notice.needs.isEmpty {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text("What the check needs").font(TypeScale.label).foregroundStyle(Theme.muted)
+                        ForEach(notice.needs, id: \.text) { need in row(need) }
+                    }
+                }
+                // Under the list, which says why while it can't run yet.
+                if case .checkAgain(let f)? = notice.action {
+                    Button("Check again") { model.requestCheck(f) }.plateauButton(.primary)
+                        .fixedSize()
+                        .disabled(notice.needs.contains { !$0.met })
+                        .accessibilityLabel("Check again: \(SetupRow.title(f))")
+                }
+                Text(notice.timing).font(TypeScale.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ZStack {
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.surfaceFill)
+            RoundedRectangle(cornerRadius: Theme.controlRadius).fill(Theme.slate.opacity(0.10))
+        })
+        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+            .strokeBorder(Theme.line(Theme.slate, 0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3])))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ need: MacOSUpdateNotice.Need) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: need.met ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.ink(need.met ? Theme.meadow : Theme.slate))
+            Text(need.text).font(TypeScale.caption).foregroundStyle(need.met ? AnyShapeStyle(Theme.muted) : AnyShapeStyle(.primary)).fixedSize(horizontal: false, vertical: true)
+            if let now = need.now, !need.met {
+                Text(now).font(TypeScale.caption.weight(.semibold))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(need.met ? "Ready" : "Not yet"): \(need.text)\(need.met ? "" : need.now.map { ", \($0)" } ?? "")")
     }
 }

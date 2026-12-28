@@ -284,6 +284,9 @@ enum SnapshotRenderer {
             render(SetupSection(), model: model, width: 868, name: "setup-mid-check-dark", to: url, dark: true, asNormal: true)
             render(PopoverView(), model: model, width: 348, name: "popover-setup-check", to: url, asNormal: true)
             render(PopoverView(), model: model, width: 348, name: "popover-setup-check-dark", to: url, dark: true, asNormal: true)
+            render(DashboardPageSnapshot(page: .overview), model: model, width: 868, name: "page-overview-setup-check", to: url, asNormal: true)
+            model.setup?.running = RunningCheck(feature: .macOSChargeLimit, startedAt: now.addingTimeInterval(-200))
+            render(PopoverView(), model: model, width: 348, name: "popover-limit-check", to: url, asNormal: true)
             model.setup = SetupStatus(features: SetupFeature.allCases.map { state($0, .passed) })
             render(SetupSection(), model: model, width: 868, name: "setup-all-on", to: url, asNormal: true)
             render(SetupSection(), model: model, width: 868, name: "setup-all-on-dark", to: url, dark: true, asNormal: true)
@@ -311,6 +314,12 @@ enum SnapshotRenderer {
             model.sim = SimulatedBattery(charge: 88, pluggedIn: false, temperatureC: 27)
             model.tick(advanceSimulation: false); model.tick(advanceSimulation: false)
             render(PopoverView(), model: model, width: 348, name: "popover-macos-updated-unplugged", to: url, asNormal: true)
+            for (name, percent) in [("ready", 80.0), ("not-ready", 70.0)] {
+                let battery = SimulatedBattery(charge: percent, pluggedIn: true, temperatureC: 27).snapshot(at: now)
+                let limit = SystemChargeLimit(.limits([.init(soc: 80, reason: "manualChargeLimit", terminated: false)]))
+                render(MacOSUpdateBanner(notice: .failed(.macOSChargeLimit, battery: battery, limit: limit, busy: false)).padding(Space.l),
+                       model: model, width: 348, name: "banner-macos-updated-failed-\(name)", to: url, asNormal: true)
+            }
             model.setup = nil
         }
 

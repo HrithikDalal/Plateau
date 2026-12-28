@@ -382,8 +382,57 @@ struct MacOSLimitVerificationTests {
             },
             stop: stop, log: { lines.append($0) },
             readCHLT: { chlt ? String(format: "%02x 05 05", prefs.reported ?? 0) : nil },
-            readBattery: { bat.reading() }, now: { bat.clock }, allowNoLimit: allowNoLimit)
+            readBattery: { bat.reading() }, inputPower: { bat.inputW }, now: { bat.clock }, allowNoLimit: allowNoLimit)
         return (MacOSLimitVerification(env: env).run(), lines, ctl)
+    }
+
+    /// 2026-12-28 on this Mac: 2.5 minutes into the restore watch a busy Mac took more than the charger
+    /// gave (-357 mA, then -1131 mA). The check called that "charging stopped" and gave up a minute later;
+    /// macOS took the limit back on its own a few minutes after. With and without a charger reading, and for
+    /// a moment at rest as the load passes by.
+    @Test(arguments: [(-357, 60.0), (-1131, nil), (20, 60.0)] as [(Int, Double?)])
+    func aBusyMacWhileTheLimitGoesBackDoesntEndTheCheck(mA: Int, inputW: Double?) {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        let bat = FakeLimitBattery.likeThisMac(prefs, secondsPerPercent: 480)
+        bat.inputW = inputW
+        var restoredAt: TimeInterval?
+        prefs.beforeWrite = { if prefs.writes.count == 1 { restoredAt = bat.clock } }
+        // Out of the battery for one or two refreshes, then charging again; at rest for less than the grace.
+        bat.load = { t in restoredAt.flatMap { t > $0 + 100 && t < $0 + (mA > 0 ? 160 : 280) ? mA : nil } }
+        let (r, lines, ctl) = run(prefs, battery: bat)
+        #expect(lines.contains { $0.contains("battery 80% \(mA) mA") }, "the load was seen")
+        #expect(r.outcome == .pass, "\(r.outcome)")
+        #expect(prefs.reported == 80 && !ctl.hasOutstandingChanges)
+    }
+
+    /// macOS running the Mac on its battery (the charger's input near 0) is a real stop: a limit it still
+    /// doesn't take then is reported, as before.
+    @Test func aRealDrainStillCountsAsStopped() {
+        let prefs = FakeMacOSLimit(state: 1, limit: 80)
+        prefs.dropsPending = true
+        let bat = FakeLimitBattery.likeThisMac(prefs, secondsPerPercent: nil)
+        bat.load = { _ in prefs.writes.count >= 2 ? -1_700 : nil }
+        let (r, _, _) = run(prefs, battery: bat, onWait: { b in b.inputW = prefs.writes.count >= 2 ? 0.2 : 60 })
+        #expect(r.outcome == .restoreNotApplied("macOS still reports 90% after charging stopped (-1700 mA)"))
+    }
+
+    /// The Mac uses all the charger gives, so no charge is ever seen: cut short and run again later, not
+    /// failed. With the charger's input near 0 it's macOS not charging, which is a finding.
+    @Test func aMacTooBusyToChargeEndsAsCutShortNotFailed() {
+        func outcome(inputW: Double?) -> (MacOSLimitVerification.Report, FakeMacOSLimit, SMCController) {
+            let prefs = FakeMacOSLimit(state: 1, limit: 80)
+            let bat = FakeLimitBattery(prefs)
+            bat.inputW = inputW
+            bat.load = { _ in prefs.writes.isEmpty ? nil : -900 }
+            let (r, _, ctl) = run(prefs, battery: bat)
+            return (r, prefs, ctl)
+        }
+        let (busy, prefs, ctl) = outcome(inputW: 60)
+        #expect(busy.outcome == .interrupted(MacOSLimitVerification.busyNote))
+        #expect(SetupCheckOutcome(busy) == .stopped("the Mac was using more power than the charger gives"))
+        #expect(prefs.reported == 80 && prefs.values == MCLValues(featureState: 1, limit: 80) && !ctl.hasOutstandingChanges, "put back all the same")
+        guard case .inconclusive = outcome(inputW: 0.2).0.outcome else { Issue.record("a drain is a finding"); return }
+        guard case .inconclusive = outcome(inputW: nil).0.outcome else { Issue.record("no charger reading: as before"); return }
     }
 
     @Test func passesWhenMacOSFollowsThePreferencesAndTheBatteryFollowsMacOS() {

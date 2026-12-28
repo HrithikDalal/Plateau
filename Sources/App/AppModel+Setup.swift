@@ -44,7 +44,7 @@ extension AppModel {
     /// after a macOS update, until its check passes again) is waiting for these checks, and holding them
     /// back for it left both waiting for good. It carries on by itself once its check has passed. The
     /// same goes for macOS's limit lifted for one (`macOSLimitLiftInUse`).
-    private var setupChecksHeldBack: Bool {
+    var setupChecksHeldBack: Bool {
         if helperBusy != nil || chargerHeldOff || macOSLimitLiftInUse { return true }
         if canUse(.discharge), controller.manualDischargeTarget != nil || !requested.adapterEnabled { return true }
         if controller.topUpActive, canUse(.topUp) { return true }

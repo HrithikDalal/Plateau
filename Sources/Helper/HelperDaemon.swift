@@ -129,6 +129,7 @@ final class HelperDaemon {
                     controller: ctl, readLimit: { SystemChargeLimitReader.read() }, wait: sleep, stop: stop, log: log,
                     readCHLT: { (try? ctl.smc.read("CHLT")).map { hex($0.bytes) } },
                     readBattery: { reader.read() },
+                    inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } },
                     allowNoLimit: SetupFeature.noLimitFormApproved)
                 return awake("macOS charge limit") { SetupCheckOutcome(MacOSLimitVerification(env: env).run()) }
             },

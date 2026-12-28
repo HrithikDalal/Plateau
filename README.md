@@ -243,7 +243,8 @@ one Mac proves nothing about another, so every Mac runs its own checks.
 | macOS's Charge Limit | Changing the limit from Plateau, Top up, Pause charging, and heat protection | Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back. The whole check usually takes 6 to 8 minutes, and at most about half an hour |
 
 Each check waits until its conditions have held for two minutes, and never runs during a discharge,
-Top up, pause or calibration. While one runs, the popover says so and shows **Stop**:
+Top up, pause or calibration. While one runs, the popover and the dashboard say how long it usually takes and how
+far it is, with **Stop**:
 
 <p align="center"><img src="docs/screenshots/popover-setup-check.png" width="300" alt="The popover while a check runs: Checking charger switch on this Mac, with a Stop button"></p>
 
@@ -262,8 +263,8 @@ anywhere in the app, opens this page at the helper or at that check.
   runs its check once more.
 - After a macOS update, Plateau runs the check again for every feature that had passed, since the update may
   have changed how the Mac charges. A feature that didn't pass waits for **Check again**. Until the checks have
-  passed, **macOS was updated** at the top of the popover and the dashboard says what's off, and what to do if
-  Plateau needs you to turn on macOS's Charge Limit first.
+  passed, **macOS was updated** at the top of the popover and the dashboard says what's off, lists what the check
+  needs before it starts (ticked once ready), and says how long it takes.
 - Plateau posts a notification when a check passes or doesn't (the dashboard's **Notifications**
   page, **Feature checks**).
 

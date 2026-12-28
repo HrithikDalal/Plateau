@@ -636,7 +636,8 @@ Then:
    limit again. While the battery charges, macOS takes a lower limit only at the battery's next percent
    change or once charging stops (seen on this Mac on 2026-12-18: about 4 minutes; `batt` describes the
    same). So the watch lasts until one of those happens plus 60 s, capped at 10 minutes, and logs only
-   when something changes.
+   when something changes. A battery that only helps a busy Mac (current out of it while the charger
+   delivers) isn't "charging stopped", and neither is a pause after which it charges again.
 4. It waits up to 4 minutes for the charging to stop, plus 3 minutes for each point the battery started
    under the limit: from there it rightly charges on up to the limit first (about 85 s a point on this
    Mac).
@@ -644,6 +645,14 @@ Then:
 Usually about 6–8 minutes (a few more from under the limit), at most about 28. The charger stays on
 throughout; the battery gains a point or two, or up to the limit from under it. Idle sleep is blocked while it runs; a forced sleep (lid) stops the check, which restores the values
 first.
+
+**A busy Mac (2026-12-28, macOS 27.3.1, 26C91).** The first run on this build raised 80% to 90% and saw
+879 mA of charging. While 80% was going back, the Mac used more than the charger gave (-357 mA, then
+-1131 mA, at 84%); the check took that for the end of charging and gave up 60 s later. The preferences
+already held 80%, and `battlimit` listed it again by 13:50, within 9 minutes. The check now tells the two
+apart by the charger's input: near 0 W when macOS runs the Mac on its battery, well above it when the battery
+helps. If a wait ends with the battery only helping, or the 10 minutes pass with the percentage standing
+still, the check counts as cut short and runs again later, not as failed.
 
 **What a PASS proves.** That writing these preferences as root changes macOS's own limit on this Mac,
 that macOS then charges by it, and that putting them back restores both. A limit macOS reports without

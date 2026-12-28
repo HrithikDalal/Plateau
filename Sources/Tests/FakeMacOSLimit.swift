@@ -76,6 +76,10 @@ final class FakeLimitBattery {
     var secondsPerPercent: TimeInterval?
     private var chargedFor: TimeInterval = 0
     var gaugeAmp = 0
+    /// A busy Mac: the current the gauge shows instead at this time, or nil for the usual one.
+    var load: ((TimeInterval) -> Int?)?
+    /// The charger's input in watts; nil: this Mac has no such reading.
+    var inputW: Double? = 60
 
     init(_ prefs: FakeMacOSLimit) {
         self.prefs = prefs
@@ -107,7 +111,7 @@ final class FakeLimitBattery {
         while clock >= gaugeTime + period {
             gaugeTime += period
             refresh()
-            gaugeAmp = plugged ? (charging ? 1_500 : 0) : -800
+            gaugeAmp = plugged ? (load?(gaugeTime) ?? (charging ? 1_500 : 0)) : -800
         }
         return BatterySnapshot(percent: percent, isPluggedIn: plugged, isCharging: charging,
                                amperageMA: gaugeAmp, gaugeUpdatedAt: gaugeReportsTime ? Int(gaugeTime) : nil)

@@ -82,7 +82,7 @@ struct ModeBannerView: View {
 
     /// Whether a banner shows at all: pretend data, a macOS update to check for, or nothing Plateau can change.
     @MainActor static func isShown(_ model: AppModel) -> Bool {
-        model.isPureSimulation || model.previewProbe != nil || model.macOSUpdateNotice != nil
+        model.isPureSimulation || model.previewProbe != nil || model.setupCheckRunning != nil || model.macOSUpdateNotice != nil
             || (!model.canUse(.chargeLimit) && !model.canUse(.discharge))
     }
 
@@ -93,25 +93,14 @@ struct ModeBannerView: View {
         } else if model.previewProbe != nil && !asNormal {
             ModeBanner(symbol: "flask", title: "Preview of this Mac", color: Theme.dusk,
                        message: "This Mac's real hardware findings with pretend battery readings. Nothing is controlled.")
+        } else if let running = model.setup?.running {
+            SetupBannerView(running: running)
         } else if let notice = model.macOSUpdateNotice {
-            macOSUpdated(notice)
+            MacOSUpdateBanner(notice: notice)
         } else if !model.canUse(.chargeLimit) && !model.canUse(.discharge) {
             monitoringOnly(model.helperSetupShown(asNormal: asNormal))
         }
     }
-
-    /// After a macOS update: the person's one step as a button, or a link to the checks Plateau runs itself.
-    @ViewBuilder private func macOSUpdated(_ notice: MacOSUpdateNotice) -> some View {
-        if notice.needsChargeLimit {
-            ActionBanner(symbol: Self.updateSymbol, title: notice.title, message: notice.message,
-                         action: ("Battery Settings…", { model.openBatterySettings() }), help: AppModel.batterySettingsHelp)
-        } else {
-            ModeBanner(symbol: Self.updateSymbol, title: notice.title, color: Theme.slate, message: notice.message,
-                       link: linksToHardware ? ("See the checks in Hardware & Safety", { openDashboard(openWindow, page: .hardware, helper: true) }) : nil,
-                       note: linksToHardware ? nil : "The checks are below, under Setting up on this Mac.")
-        }
-    }
-    private static let updateSymbol = "gearshape.arrow.triangle.2.circlepath"
 
     /// What keeps Plateau to monitoring, and the one action that ends it, right here.
     @ViewBuilder private func monitoringOnly(_ setup: HelperSetupState) -> some View {
@@ -159,29 +148,25 @@ struct ModeBannerView: View {
     }
 }
 
-/// The mode banner's look, with a button where its link would be: Monitoring only with the button that
-/// ends it (Install, Start or Update the helper), and a macOS update that needs a step from the person.
+/// The Monitoring only banner with the button that ends it (Install, Start or Update the helper): the
+/// mode banner's look, with a button where its link would be.
 private struct ActionBanner: View {
-    var symbol = "eye"
-    var title = "Monitoring only"
     let message: String
     let action: (title: String, run: () -> Void)
     /// A helper action is already running: the button waits.
     var busy = false
-    var help = ""
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(Theme.slate))
+            Image(systemName: "eye").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink(Theme.slate))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.slate))
+                Text("Monitoring only").font(TypeScale.heading).foregroundStyle(Theme.ink(Theme.slate))
                 Text(message).font(TypeScale.caption).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 Button(action.title, action: action.run)
                     .plateauButton(.primary)
                     .fixedSize()
                     .disabled(busy)
-                    .help(help)
                     .padding(.top, Space.xs)
             }
             Spacer(minLength: 0)
@@ -254,13 +239,7 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Group {
-                if let f = model.setupCheckRunning, !model.simulation || asNormal {
-                    SetupBannerView(feature: f)
-                } else {
-                    ModeBannerView()
-                }
-            }
+            ModeBannerView()
             .background(HeightReader { bannerHeight = $0 })
             ScrollView(.vertical) {
                 middle

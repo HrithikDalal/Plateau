@@ -1281,10 +1281,16 @@ where it can, and is fixed. Only faults and savings count, no new features.
   as designed; power readings, Energy Mode and the charger switch passed the same morning. The limit check couldn't
   run: macOS's limit went off at 10:40:26 (the log doesn't say what did it), and the no-limit form isn't approved.
   The battery charged to 99%, and the popover never mentioned an update.
-- **The notice (app only, no helper change; not released).** `AppModel+MacOSUpdate.swift`: while a check that passed
+- **The notice (not released).** `AppModel+MacOSUpdate.swift`: while a check that passed
   on another build of the same Mac hasn't passed on this one, "macOS was updated" is pinned at the top of the
-  popover and the dashboard. It asks for the Charge Limit step when macOS's limit is off, and otherwise says what
-  the check waits for.
+  popover and the dashboard. It asks for the Charge Limit step when macOS's limit is off, ticks off what the check
+  needs before it starts, and says how long it takes. The running check's banner has the usual time and the
+  minutes so far, and is on the dashboard too.
+- **The limit check failed on a busy Mac (helper change, so the app asks for a helper update; not released).** On its
+  first run here the check raised 80% to 90% and saw charging, then took -357 mA for "charging stopped". The Mac was
+  using more power than the charger gives. macOS put 80% back late and the check was recorded as failed. The check
+  now also reads the charger's input power, so the battery helping out under load no longer counts as stopped, and a
+  check that only ran out of time runs again by itself. Details in SAFETY.md, 4b. **Not yet re-run on this Mac.**
 - **`make test` leaves nothing behind.** The tests' files go in one folder, deleted however the run ends
   (`Sources/Tests/TestTemp.swift`). Setting `TMPDIR` alone doesn't do it: Foundation ignores it.
 - **Left to do:** a supervised run of the no-limit form (`SetupFeature.noLimitFormApproved`). Until it passes, a

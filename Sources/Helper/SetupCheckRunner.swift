@@ -212,14 +212,17 @@ final class SetupCheckRunner: @unchecked Sendable {
     }
 
     /// A check that ended `.restoring` is over once macOS has its limit back: recorded as failed with `detail`.
+    /// One that only ran out of time while the battery's percentage stood still (a busy Mac charges slowly)
+    /// showed no fault, so it counts as cut short and runs again later.
     func restoreFollowed(_ f: SetupFeature, detail: String) {
         guard var record = self.record(f), record.result == .restoring else { return }
-        record.result = .failed
+        let ranOut = record.detail?.contains(MacOSLimitVerification.noPercentChange) == true
+        record.result = ranOut ? .stopped : .failed
         record.detail = detail
         saving.lock()
         defer { saving.unlock() }
         saveRecord(record)
-        switchOffAfterFailure(f)
+        if !ranOut { switchOffAfterFailure(f) }
     }
 
     /// Tries again to save what the end of a check couldn't (`unsavedOff`, `unsavedRecords`).

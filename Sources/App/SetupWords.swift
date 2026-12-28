@@ -41,13 +41,28 @@ enum SetupRow {
     /// form that sets one where there's none isn't approved (`SetupFeature.noLimitFormApproved`).
     static let chargeLimitOffWaiting = "Waiting: Charge Limit is off. Turn it on in System Settings → Battery → Charging, at 90% or lower"
 
-    /// How long a check usually takes at most, in minutes; nil for checks that take seconds.
-    static func expectedMinutes(_ f: SetupFeature) -> Int? {
+    /// How long a check usually takes (README, "What each check does").
+    static func usualTime(_ f: SetupFeature) -> String {
         switch f {
-        case .powerMetrics, .powerMode: return nil
-        case .adapterControl: return 5
-        case .macOSChargeLimit: return 15
+        case .powerMetrics, .powerMode: return "a few seconds"
+        case .adapterControl: return "up to 5 minutes"
+        case .macOSChargeLimit: return "6 to 8 minutes"
         }
+    }
+
+    /// How far a running check is, for its row and the banner: the usual time, and the minutes so far.
+    static func progress(_ f: SetupFeature, startedAt: Date, now: Date) -> String {
+        let usualMost: Int
+        switch f {
+        case .powerMetrics, .powerMode: return "Usually takes \(usualTime(f))"
+        case .adapterControl: usualMost = 5
+        case .macOSChargeLimit: usualMost = 8
+        }
+        let done = max(0, Int(now.timeIntervalSince(startedAt) / 60))
+        if done > usualMost {
+            return "Taking longer than usual: \(done) minutes so far" + (f == .macOSChargeLimit ? ", at most about 30" : "")
+        }
+        return "Usually takes \(usualTime(f))" + (done > 0 ? ", \(done) so far" : "")
     }
 
     /// "22 Dec", in this Mac's time zone.
@@ -64,9 +79,7 @@ enum SetupRow {
                       stamp: String = MachineIdentity.current.stamp, on: Bool = true) -> String {
         let f = s.feature
         if let running, running.feature == f {
-            guard let total = expectedMinutes(f) else { return "Checking…" }
-            let done = min(total, max(0, Int(now.timeIntervalSince(running.startedAt) / 60)))
-            return "Checking… \(done) of \(total) minute\(total == 1 ? "" : "s")"
+            return "Checking… " + progress(f, startedAt: running.startedAt, now: now)
         }
         guard s.consented else { return "Off: update the helper above to check this" }
         guard let r = s.record else { return waiting ?? "Not checked yet" }
@@ -102,17 +115,23 @@ extension AppModel {
 
     /// The same as a value, for the notice after a macOS update.
     func setupWait(for f: SetupFeature) -> SetupScheduler.Wait? {
+        let (battery, limit) = setupCheckInputs
+        return SetupScheduler.wait(for: f, battery: battery, macOSLimit: limit)
+    }
+
+    /// The battery and macOS's limit as the checks' conditions read them.
+    var setupCheckInputs: (battery: BatterySnapshot?, limit: SystemChargeLimit?) {
         var battery = snapshot
         battery?.isPluggedIn = effectivelyPluggedIn
         // The renderer's preview pretends macOS's limit; nothing real is read there.
         let limit = previewProbe == nil ? systemLimit
             : previewMacOSLimit.map { SystemChargeLimit(.limits([.init(soc: $0, reason: "manualChargeLimit", terminated: false)])) }
                 ?? SystemChargeLimit(.none)
-        return SetupScheduler.wait(for: f, battery: battery, macOSLimit: limit)
+        return (battery, limit)
     }
 }
 
-/// The popover's one line while a check runs.
+/// The banner's first line while a check runs.
 enum SetupBanner {
     static func text(_ f: SetupFeature) -> String {
         let t = SetupRow.title(f)

@@ -543,6 +543,23 @@ struct SetupCheckSafetyTests {
         #expect(rig.store.record(.adapterControl)?.result == .stopped)
     }
 
+    /// A watch that ran out while the percentage stood still showed no fault: once macOS has the limit
+    /// back it counts as cut short, which the app runs again by itself.
+    @Test func aRestoreThatOnlyRanOutOfTimeRunsAgainLater() throws {
+        let rig = SetupRig(consent: [.macOSChargeLimit])
+        let why = "600 s \(MacOSLimitVerification.noPercentChange); macOS still reported 90%"
+        rig.checks[.macOSChargeLimit] = { _, _ in SetupCheckOutcome(.init(outcome: .restoreUnconfirmed(why), target: 90, form: .limitOn)) }
+        let svc = rig.service(prefs: FakeMacOSLimit(state: 1, limit: 80))
+        #expect(svc.process(HelperRequest(command: .runCheck, setupFeature: .macOSChargeLimit), now: setupT0).ok)
+        #expect(rig.store.record(.macOSChargeLimit)?.result == .restoring)
+        rig.limitReports = [80]
+        rig.now = setupT0.addingTimeInterval(60)
+        svc.watchdogTick(now: Date(timeIntervalSinceReferenceDate: 5_060))
+        let record = rig.store.record(.macOSChargeLimit)
+        #expect(record?.result == .stopped && record?.detail == "macOS took the limit back late")
+        #expect(SetupScheduler.needsCheck(record, stamp: record?.stamp ?? ""))
+    }
+
     @Test func restoringIsFollowed() throws {
         let rig = SetupRig(consent: [.macOSChargeLimit])
         let prefs = FakeMacOSLimit(state: 1, limit: 80)

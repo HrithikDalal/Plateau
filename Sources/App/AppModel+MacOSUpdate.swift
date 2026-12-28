@@ -4,63 +4,122 @@ import Foundation
 /// passed on the build before stay off until they pass on this one (docs/SAFETY.md §2a), and this says so,
 /// with the person's step where there is one.
 struct MacOSUpdateNotice: Equatable {
+    /// One thing the check needs before it starts.
+    struct Need: Equatable {
+        var text: String
+        var met: Bool
+        /// What it is now ("now 88%"), where that helps.
+        var now: String? = nil
+    }
+
     var title: String
+    /// The person's step, or that there's none.
     var message: String
+    /// Everything the check needs to start; empty for checks that need nothing.
+    var needs: [Need] = []
+    /// When it starts, how long it takes, and what's off until then.
+    var timing: String
+    /// The banner's button, where the person has something to do in the app or in System Settings.
+    enum Action: Equatable { case batterySettings, checkAgain(SetupFeature) }
+    var action: Action? = nil
     /// macOS's limit is off, or too high for the check to raise: the person sets it, in Battery Settings.
-    var needsChargeLimit = false
+    var needsChargeLimit: Bool { action == .batterySettings }
 
-    static let stepTitle = "macOS was updated: one step needed"
-    static let waitingTitle = "macOS was updated: waiting to check"
-    static let checkingTitle = "macOS was updated: checking now"
+    static let failedTitle = "macOS was updated: check didn't pass"
+    static let restoringTitle = "macOS was updated: putting your limit back"
+    static let setLimitTitle = "macOS was updated: set Charge Limit"
+    static let plugInTitle = "macOS was updated: plug in the charger"
+    static let waitingTitle = "macOS was updated: getting ready"
 
-    /// What `pending` switches back on, inside a sentence.
-    private static func names(_ pending: [SetupFeature]) -> String {
-        guard pending.count == 1 else { return "the features that are off" }
-        switch pending[0] {
-        case .macOSChargeLimit: return "your limit, Top up and Pause charging"
-        case .adapterControl: return "Discharge, Calibration and Heat protection"
-        case .powerMode: return "Low Power Mode and High Power Mode"
-        case .powerMetrics: return "power by component"
-        }
-    }
-
-    /// What's off meanwhile, as the end of a sentence.
+    /// What's off until the checks have passed.
     private static func off(_ pending: [SetupFeature]) -> String {
-        guard pending.count == 1 else { return "some features are off." }
+        guard pending.count == 1 else { return "Until the checks pass, some features are off." }
         switch pending[0] {
-        case .macOSChargeLimit: return "you can't set the limit from Plateau, and Top up and Pause charging are off."
-        case .powerMetrics: return "power by component is off."
-        case .adapterControl, .powerMode: return names(pending) + " are off."
+        case .macOSChargeLimit: return "Until it passes, Top up, Pause charging and setting the limit from Plateau are off."
+        case .adapterControl: return "Until it passes, Discharge, Calibration and Heat protection are off."
+        case .powerMode: return "Until it passes, Low Power Mode and High Power Mode are off."
+        case .powerMetrics: return "Until it passes, power by component is off."
         }
     }
 
-    /// `wait`: what each pending check waits for, nil for one that can run now.
-    static func of(pending: [SetupFeature], running: Bool, wait: (SetupFeature) -> SetupScheduler.Wait?) -> MacOSUpdateNotice? {
-        guard !pending.isEmpty else { return nil }
-        if running { return MacOSUpdateNotice(title: checkingTitle, message: "Until it's done, \(off(pending))") }
-        // The person's steps come before anything Plateau does by itself.
+    private static func timing(_ pending: [SetupFeature], needs: [Need], cutShort: Bool) -> String {
+        let time: String
+        if pending.count == 1 { time = SetupRow.usualTime(pending[0]) }
+        else if pending.contains(.macOSChargeLimit) { time = pending.contains(.adapterControl) ? "about 15 minutes in all" : "about 10 minutes in all" }
+        else { time = pending.contains(.adapterControl) ? "about 5 minutes in all" : "about a minute in all" }
+        let start: String
+        // The helper starts a check once an hour at most.
+        if cutShort { start = "The last try was cut short, so it starts again by itself about an hour after that one" }
+        else if needs.contains(where: { !$0.met }) { start = "Starts by itself 2 to 3 minutes after everything is ready" }
+        else { start = "Starts by itself within 2 to 3 minutes" }
+        return "\(start), then usually takes \(time). \(off(pending))"
+    }
+
+    /// Everything the pending checks need, in the order a person would see to it. The limit check's needs
+    /// cover the charger check's; the other two need nothing.
+    static func needs(_ pending: [SetupFeature], battery: BatterySnapshot?, limit: SystemChargeLimit?, busy: Bool) -> [Need] {
+        var out: [Need] = []
+        let percent = battery.map { "now \($0.percent)%" }
         if pending.contains(.macOSChargeLimit) {
-            switch wait(.macOSChargeLimit) {
-            case .noLimitSet?, .limitAbove?:
-                return MacOSUpdateNotice(title: stepTitle, message: "In Battery Settings, click the info button next to Charging and set Charge Limit to \(100 - SetupScheduler.raiseBy)% or lower. Keep the charger connected. Plateau then checks it and switches \(names(pending)) back on.", needsChargeLimit: true)
-            default: break
+            let most = 100 - SetupScheduler.raiseBy
+            let value = limit?.effectiveLimit, ok = value.map { $0 <= most } ?? false
+            out.append(Need(text: "Charger connected", met: battery?.isPluggedIn == true, now: battery.map { $0.isPluggedIn ? "now connected" : "now unplugged" }))
+            out.append(Need(text: "Charge Limit at \(most)% or lower", met: ok,
+                            now: value.map { "now \($0)%" } ?? (limit?.reading == SystemChargeLimit.Reading.none ? "now off" : nil)))
+            if ok, let value {
+                let range = SetupScheduler.batteryRange(limit: value)
+                out.append(Need(text: "Battery between \(range.lowerBound)% and \(range.upperBound)%",
+                                met: battery.map { range.contains($0.percent) } ?? false, now: percent))
+            } else {
+                out.append(Need(text: "Battery close to that limit", met: false, now: percent))
             }
+            out.append(Need(text: "Battery not charging", met: battery.map { $0.amperageMA < SetupScheduler.chargingMA } ?? false,
+                            now: battery.map { $0.amperageMA < SetupScheduler.chargingMA ? "now not charging" : "now charging" }))
+        } else if pending.contains(.adapterControl) {
+            out.append(Need(text: "Charger connected", met: battery?.isPluggedIn == true, now: battery.map { $0.isPluggedIn ? "now connected" : "now unplugged" }))
+            out.append(Need(text: "Battery at \(SetupScheduler.chargerCheckMinimumPercent)% or more",
+                            met: battery.map { $0.percent >= SetupScheduler.chargerCheckMinimumPercent } ?? false, now: percent))
         }
-        let waits = pending.map(wait)
-        let byItself = MacOSUpdateNotice(title: waitingTitle, message: "Plateau checks by itself, so there's nothing you need to do. Until it has, \(off(pending))")
-        if waits.contains(nil) { return byItself }
-        if waits.contains(.charger) {
-            return MacOSUpdateNotice(title: stepTitle, message: "Plug in the charger. Plateau then checks by itself and switches \(names(pending)) back on.")
+        // Only while it's in the way: it's rarely the reason, and the list stays short.
+        if busy { out.append(Need(text: "No discharge, Top up, pause or calibration running", met: false)) }
+        return out
+    }
+
+    /// The check on the new build didn't pass: Plateau doesn't run it again by itself, so the notice stays, with
+    /// the button that does, once what it needs is ready (the helper refuses it before).
+    static func failed(_ f: SetupFeature, battery: BatterySnapshot?, limit: SystemChargeLimit?, busy: Bool) -> MacOSUpdateNotice {
+        MacOSUpdateNotice(title: failedTitle, message: "Run it again once everything below is ready.",
+                          needs: needs([f], battery: battery, limit: limit, busy: busy),
+                          timing: "You can run it once an hour. It usually takes \(SetupRow.usualTime(f)). \(off([f]))", action: .checkAgain(f))
+    }
+
+    /// The limit check is over and macOS hasn't taken the person's limit back yet; the helper follows it.
+    static let restoring = MacOSUpdateNotice(title: restoringTitle, message: "The check is over, but macOS hasn't switched back to your limit yet. While charging, it does that when the battery's percentage next changes.",
+                                             timing: "Keep the charger connected.")
+
+    static func of(pending: [SetupFeature], battery: BatterySnapshot?, limit: SystemChargeLimit?, busy: Bool, cutShort: Bool = false) -> MacOSUpdateNotice? {
+        guard !pending.isEmpty else { return nil }
+        let needs = needs(pending, battery: battery, limit: limit, busy: busy)
+        let timing = timing(pending, needs: needs, cutShort: cutShort)
+        let limitWait = pending.contains(.macOSChargeLimit) ? SetupScheduler.wait(for: .macOSChargeLimit, battery: battery, macOSLimit: limit) : nil
+        // The person's steps: macOS's limit first, then the charger. The rest comes by itself.
+        switch limitWait {
+        case .noLimitSet?, .limitAbove?:
+            return MacOSUpdateNotice(title: setLimitTitle, message: "In Battery Settings, click the info button next to Charging and set Charge Limit to \(100 - SetupScheduler.raiseBy)% or lower. Plateau then checks that it can still change it.",
+                                     needs: needs, timing: timing, action: .batterySettings)
+        default: break
         }
-        let until: String
-        switch waits[0] {
-        case .batteryBetween(let range)?: until = "the battery is between \(range.lowerBound)% and \(range.upperBound)%"
-        case .batteryAtLeast(let percent)?: until = "the battery is at \(percent)% or more"
-        case .batteryChargingAtLeast(let percent)?: until = "the battery is charging at \(percent)% or more"
-        case .chargingToStop?: until = "the battery stops charging"
-        case .batteryReading?, .limitReading?, .charger?, .noLimitSet?, .limitAbove?, nil: return byItself
+        if let battery, !battery.isPluggedIn, !needs.isEmpty {
+            return MacOSUpdateNotice(title: plugInTitle, message: "Plateau then checks that its features still work on this version.", needs: needs, timing: timing)
         }
-        return MacOSUpdateNotice(title: waitingTitle, message: "Plateau checks by itself once \(until). Until then, \(off(pending))")
+        let message: String
+        if needs.isEmpty { message = "Plateau checks that its features still work on this version. There's nothing to do." }
+        else if needs.allSatisfy(\.met) { message = "Everything is ready. Keep the charger connected." }
+        else if case .batteryBetween(let range)? = limitWait, let percent = battery?.percent {
+            message = "Nothing to do: keep the charger connected while " + (percent > range.upperBound
+                ? "macOS brings the battery down to your limit." : "the battery charges up to your limit.")
+        } else { message = "Keep the charger connected." }
+        return MacOSUpdateNotice(title: waitingTitle, message: message, needs: needs, timing: timing)
     }
 }
 
@@ -78,6 +137,16 @@ extension AppModel {
         }
     }
 
+    /// The checks that passed on another build of this Mac and whose run on this one ended as `result`.
+    private func checksAfterMacOSUpdate(ended result: CheckResultKind) -> [SetupFeature] {
+        guard realCapabilities, helperShownConnected, let setup else { return [] }
+        return SetupFeature.allCases.filter { f in
+            guard let s = setup.state(f), s.consented, let r = s.record, r.result == result, !r.switchedOffByYou, r.stamp == Self.machineStamp,
+                  let passedOn = policy.verifiedOn[f.rawValue] else { return false }
+            return Self.isOtherBuild(passedOn, of: Self.machineStamp)
+        }
+    }
+
     /// Whether `stamp` is the same Mac model on another macOS build ("Mac16,7 macOS 26C62"). Another
     /// model means the settings came from another Mac, which isn't an update.
     static func isOtherBuild(_ stamp: String, of current: String) -> Bool {
@@ -91,6 +160,14 @@ extension AppModel {
     var macOSUpdateNotice: MacOSUpdateNotice? {
         // A helper from another version that leaves nothing working has its own banner, with its button.
         if helperSetup == .differentCode, !canUse(.chargeLimit), !canUse(.discharge) { return nil }
-        return MacOSUpdateNotice.of(pending: checksPendingAfterMacOSUpdate, running: setupCheckRunning != nil, wait: setupWait(for:))
+        // The banner for a running check takes its place.
+        if setupCheckRunning != nil { return nil }
+        let (battery, limit) = setupCheckInputs
+        if !checksAfterMacOSUpdate(ended: .restoring).isEmpty { return .restoring }
+        // What Plateau still does by itself comes before a check that waits for a click.
+        let pending = checksPendingAfterMacOSUpdate
+        let cutShort = pending.count == 1 && checksAfterMacOSUpdate(ended: .stopped) == pending
+        return MacOSUpdateNotice.of(pending: pending, battery: battery, limit: limit, busy: setupChecksHeldBack, cutShort: cutShort)
+            ?? checksAfterMacOSUpdate(ended: .failed).last.map { .failed($0, battery: battery, limit: limit, busy: setupChecksHeldBack) }
     }
 }

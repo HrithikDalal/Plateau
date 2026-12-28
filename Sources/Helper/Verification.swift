@@ -183,6 +183,7 @@ enum Verification {
             },
             readCHLT: { (try? ctl.smc.read("CHLT")).map { hex($0.bytes) } },
             readBattery: { reader.read() },
+            inputPower: { ctl.probe.adapterPowerKey.flatMap { ctl.smc.readNumber($0) } },
             onRestored: { sleepGuard.restored.signal() })
         env.log("[\(ISO8601DateFormatter().string(from: Date()))] verify-macos-limit, \(MachineIdentity.current.stamp), helper source \(BuildInfo.helperShort)")
         let report = MacOSLimitVerification(env: env).run()
