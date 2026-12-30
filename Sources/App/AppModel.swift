@@ -545,7 +545,8 @@ final class AppModel {
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
                                           policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true), simulated: true)
         }
-        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
+        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit,
+                                      noHighPower: hasNoHighPower)
     }
 
     func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }

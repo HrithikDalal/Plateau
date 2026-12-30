@@ -27,6 +27,7 @@ struct SettingsPage: View {
 
     private var highPowerDetail: String {
         if model.simulation { return "The simulator has no Energy Mode of its own, so this stays off here." }
+        if model.hasNoHighPower { return "This Mac has no High Power Mode." }
         if model.helper != .connected { return "Switching needs the helper, then \(energyCheck) on this Mac." }
         if !model.policy.powerMode { return "Switching waits for \(energyCheck) on this Mac." }
         let base = "On the charger: High Power while the charger is strong enough and the battery is cooler than the threshold, otherwise Automatic. Acts only when you plug in or the temperature crosses the threshold; on battery nothing changes."
@@ -141,7 +142,7 @@ struct SettingsPage: View {
                            isOn: Binding(get: { model.energyModeRulesActive },
                                          set: { model.energyModeRules.enabled = $0 }))
                         .labelsHidden().toggleStyle(.switch)
-                        .disabled(!model.canSwitchEnergyMode)
+                        .disabled(!model.canSwitchHighPower)
                 }
                 if model.energyModeRulesActive {
                     Hairline()

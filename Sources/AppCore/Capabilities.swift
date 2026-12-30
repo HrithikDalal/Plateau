@@ -98,8 +98,10 @@ public enum FeatureMatrix {
     /// `macOSLimit`: the charge limit macOS itself is enforcing (System Settings → Battery), if any.
     /// `simulated`: the simulator's pretend Mac, which has no Energy Mode of its own, so the High Power rules
     /// never act there.
+    /// `noHighPower`: macOS reports only Low Power Mode on this Mac, no High Power.
     public static func evaluate(probe: HardwareProbe, helperConnected: Bool, policy: WritePolicy = .disabled,
-                                macOSLimit: Int? = nil, simulated: Bool = false) -> [FeatureStatus] {
+                                macOSLimit: Int? = nil, simulated: Bool = false,
+                                noHighPower: Bool = false) -> [FeatureStatus] {
         let adapter = probe.adapterControl != nil
         let temp = !probe.temperatureKeys.isEmpty
 
@@ -175,12 +177,16 @@ public enum FeatureMatrix {
                             technical: probe.adapterControl.map { "SMC key \($0.rawValue)" }))
         list.append(FeatureStatus(id: .lowPowerMode, state: gate(policy.powerMode),
                                   detail: "Switches Low Power Mode, which is Energy Mode's Low Power setting. The current state always shows.",
-                                  technical: "pmset -b or -c powermode 1 (on) or 0 (off), one power source, run by the helper"))
+                                  technical: "pmset -b or -c \(noHighPower ? "lowpowermode" : "powermode") 1 (on) or 0 (off), one power source, run by the helper"))
         let highPower = "pmset -c powermode 0 or 2 (the charger only), run by the helper"
         list.append(simulated
             ? FeatureStatus(id: .highPowerRules, state: .unsupported,
                             detail: "The simulator has no Energy Mode of its own, so the High Power rules stay off here. Open Plateau normally to see whether they can run on this Mac.",
                             technical: highPower, label: "Not in the simulator")
+            : noHighPower
+            ? FeatureStatus(id: .highPowerRules, state: .unsupported,
+                            detail: "This Mac has no High Power Mode. Low Power Mode still works.",
+                            technical: "pmset -g custom lists lowpowermode but no powermode")
             : FeatureStatus(id: .highPowerRules, state: gate(policy.powerMode),
                             detail: "On a strong charger and while the battery is cool, Plateau sets Energy Mode to High Power; otherwise back to Automatic. Only when plugging in or the temperature crosses the threshold, never on battery.",
                             technical: highPower))

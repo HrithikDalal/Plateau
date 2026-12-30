@@ -177,7 +177,9 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    own switch: `/usr/bin/powermetrics -n 1 -i 1000 -s cpu_power,gpu_power -f plist` (read-only: one
    sample of about 1 s; 5 s limit, 512 KB output cap, at most once every 10 s, the cached sample
    otherwise) and `/usr/bin/pmset -b|-c powermode 0|1|2` (Energy Mode for one named source, never
-   `-a`; a request that names none is refused; 1.5 s limit). `powermode` isn't in this Mac's `pmset`
+   `-a`; a request that names none is refused; 1.5 s limit). On a Mac whose `pmset -g custom` lists
+   `lowpowermode` but no `powermode` (a MacBook Air), it runs `pmset -b|-c lowpowermode 0|1` instead,
+   with the same check and limits, and High Power is refused. `powermode` isn't in this Mac's `pmset`
    manual page. Typed by hand on 2026-12-21, `sudo pmset -c powermode 1` read back 1 for the charger
    (System Settings showed Low Power) and `2` read back after; the helper's own calls ran in its
    Energy Mode check on 2026-12-22 and 23 (§6). From protocol 6 (0.2.0), Low Power Mode is Energy

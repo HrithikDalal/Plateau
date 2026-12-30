@@ -21,9 +21,18 @@ struct EnergyModeReadingTests {
         #expect(r.charger == .high)
     }
 
+    /// Beside a `powermode` line on any source, `lowpowermode` never stands in for a mode.
     @Test func lowpowermodeIsNotMistakenForPowermode() {
-        let r = EnergyModeReading.parse("Battery Power:\n lowpowermode 1\n")
-        #expect(r.battery == nil)
+        let r = EnergyModeReading.parse("Battery Power:\n lowpowermode 1\nAC Power:\n powermode 0\n")
+        #expect(r.battery == nil && r.charger == .automatic && !r.onlyLowPower)
+        #expect(EnergyModeReading.parse("AC Power:\n lowpowermode 1\n powermode 7\n").charger == nil)
+    }
+
+    /// A MacBook Air (Mac16,13, macOS 26.6.2) lists `lowpowermode` and no `powermode`.
+    @Test func aMacWithOnlyLowPowerModeIsRead() {
+        let r = EnergyModeReading.parse("Battery Power:\n lowpowermode         1\n powernap             1\nAC Power:\n lowpowermode         0\n")
+        #expect(r.onlyLowPower && r.battery == .low && r.charger == .automatic)
+        #expect(!EnergyModeReading.parse(customTwoSources).onlyLowPower)
     }
 
     /// macOS's own Low Power flag per source (`lowpowermode`), read beside the mode: the Energy Mode

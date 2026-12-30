@@ -148,9 +148,14 @@ final class HelperDaemon {
                                 })
     }
 
-    /// `pmset -b|-c powermode 0|1|2`: fixed arguments, one source, the same time limit.
+    private static let energyModeWriter = EnergyModeWriter(
+        read: { EnergyModeReader.read(timeout: EnergyModeWriter.lookUpTimeout) },
+        run: { try TimedProcess.run("/usr/bin/pmset", $0, timeout: pmsetTimeout) })
+
+    /// `pmset -b|-c powermode 0|1|2`, or `lowpowermode 0|1` on a Mac without it: fixed arguments, one
+    /// source, the same time limit.
     static func runPmsetEnergyMode(_ mode: EnergyMode, _ scope: PowerSourceScope) throws -> Int32 {
-        try TimedProcess.run("/usr/bin/pmset", PowerSourceScope.pmsetArguments(energyMode: mode, scope: scope), timeout: pmsetTimeout)
+        try energyModeWriter.set(mode, scope)
     }
 
     private func installSignalHandlers() {
