@@ -73,10 +73,10 @@ final class HelperDaemon {
                                 readLimit: { SystemChargeLimitReader.read() },
                                 readBattery: { batteryReader?.read() },
                                 inputPower: { controller.flatMap { c in c.probe.adapterPowerKey.flatMap { c.smc.readNumber($0) } } })
-        queue.sync { service.start() }
+        queue.sync { self.service.start() }
         installSignalHandlers()
         let sleepGuard = registerForSleep()
-        queue.sync { service.sleepGuardAvailable = sleepGuard }
+        queue.sync { self.service.sleepGuardAvailable = sleepGuard }
         startWatchdog()
 
         let service = self.service!

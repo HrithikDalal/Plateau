@@ -282,26 +282,7 @@ private struct HistoryCharts: View {
             chart("Power", note: "Above zero the battery is charging; below zero it's powering the Mac.", empty: samples.count < 2) {
                 Chart {
                     ForEach(samples.lines(over: range, of: { $0.batteryPowerW }, { $0.systemPowerW ?? 0 })) { run in ForEach(run.samples) { s in
-                        // Status colours only where they mean their state: charging (meadow), battery power (ochre).
-                        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", max(0, s.batteryPowerW)),
-                                 series: .value("Run", "Charging \(run.id)"))
-                            .foregroundStyle(by: .value("Series", "Charging"))
-                        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", min(0, s.batteryPowerW)),
-                                 series: .value("Run", "Powering \(run.id)"))
-                            .foregroundStyle(by: .value("Series", "Powering the Mac"))
-                        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Run", "Battery \(run.id)"))
-                            .foregroundStyle(by: .value("Series", "Battery"))
-                            .lineStyle(ChartStyle.line)
-                        if run.isLone {
-                            PointMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW))
-                                .foregroundStyle(by: .value("Series", "Battery")).symbolSize(ChartStyle.dot)
-                        }
-                        if let sys = s.systemPowerW {
-                            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Run", "Mac \(run.id)"))
-                                .foregroundStyle(by: .value("Series", "Mac"))
-                                // Solid: dashed means "not enforced" everywhere else in Plateau.
-                                .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
-                        }
+                        powerMarks(s, runID: run.id, isLone: run.isLone)
                     } }
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.25))
                 }
@@ -359,6 +340,31 @@ private struct HistoryCharts: View {
     /// A mark between whole numbers keeps its decimals: as whole numbers a quiet day's read "30, 30, 31, 31".
     private func axisNumber(_ v: AxisValue) -> String {
         signed((v.as(Double.self) ?? 0).formatted(.number.precision(.fractionLength(0...2))))
+    }
+
+    /// One reading's marks on the power chart. On its own so older Swift compilers can type-check it.
+    @ChartContentBuilder
+    private func powerMarks(_ s: HistorySample, runID: SampleRun.ID, isLone: Bool) -> some ChartContent {
+        // Status colours only where they mean their state: charging (meadow), battery power (ochre).
+        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", max(0, s.batteryPowerW)),
+                 series: .value("Run", "Charging \(runID)"))
+            .foregroundStyle(by: .value("Series", "Charging"))
+        AreaMark(x: .value("Time", s.timestamp), yStart: .value("W", 0), yEnd: .value("W", min(0, s.batteryPowerW)),
+                 series: .value("Run", "Powering \(runID)"))
+            .foregroundStyle(by: .value("Series", "Powering the Mac"))
+        LineMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW), series: .value("Run", "Battery \(runID)"))
+            .foregroundStyle(by: .value("Series", "Battery"))
+            .lineStyle(ChartStyle.line)
+        if isLone {
+            PointMark(x: .value("Time", s.timestamp), y: .value("W", s.batteryPowerW))
+                .foregroundStyle(by: .value("Series", "Battery")).symbolSize(ChartStyle.dot)
+        }
+        if let sys = s.systemPowerW {
+            LineMark(x: .value("Time", s.timestamp), y: .value("W", sys), series: .value("Run", "Mac \(runID)"))
+                .foregroundStyle(by: .value("Series", "Mac"))
+                // Solid: dashed means "not enforced" everywhere else in Plateau.
+                .lineStyle(StrokeStyle(lineWidth: 1.2, lineCap: .round))
+        }
     }
 
     private static let powerSeries: [(name: String, color: Color)] = [
