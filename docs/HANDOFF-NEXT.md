@@ -1306,13 +1306,17 @@ where it can, and is fixed. Only faults and savings count, no new features.
 - **Left to do:** the no-limit form (`SetupFeature.noLimitFormApproved`) still needs a supervised run. It matters less
   now: with the limit on trial, one can be set from Plateau while macOS's is off, and the check then has a limit to raise.
 
-## After 0.3.2: Low Power Mode on a MacBook Air (pull request #6, 2026-12-30; not released)
+## 0.3.3: Low Power Mode on a MacBook Air (pull request #6, 2026-12-30)
 
+- **0.3.3 (build 7)** is the changes below. The protocol is still 7, so the 0.3.2 helper goes on working until it's updated.
 - **From a contributor (00kaku).** A MacBook Air (Mac16,13, macOS 26.6.2) lists `lowpowermode` but no `powermode`, so
   its Energy Mode check failed. Plateau now reads and sets `lowpowermode` there, and High Power is refused and shown
   as not available. The contributor ran the check on the Air: it passed. The build also works with Swift 6.3.
 - **Added in review:** the helper sends nothing when it can't read which setting the Mac has (it guessed `powermode`),
   a failed reading no longer brings High Power back in the app, and the setup words leave High Power out on such a Mac.
-- **For the release notes:** the helper changed, so Plateau asks for one update. On an Air whose Energy Mode check has
+- **After updating:** the helper changed, so Plateau asks for one update. On an Air whose Energy Mode check has
   already failed, it doesn't run again by itself: click **Check again** after the update.
-- **To try live before a release:** the Energy Mode check on a Mac with `powermode` (this one), with the new helper.
+- **Passed on a Mac with `powermode`** (this one, macOS 27.3.1, 26C91), 2026-12-30 11:18, with the new helper: Low Power
+  set and read back on the charger and on the battery, then both back to Automatic.
+- **Still to try live:** the Energy Mode check on the Air again, with the helper as changed in review. The owner chose to
+  release first, so the contributor can download the app instead of building it.
