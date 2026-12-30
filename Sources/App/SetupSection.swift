@@ -59,7 +59,7 @@ struct SetupSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(SetupRow.title(f)).font(TypeScale.heading)
                     .voiceOverLands(voiceOverRow, on: DashboardNavigation.setupID(f))
-                Text(SetupRow.turnsOn(f)).font(TypeScale.caption)
+                Text(SetupRow.turnsOn(f, noHighPower: model.hasNoHighPower)).font(TypeScale.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(words).font(TypeScale.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

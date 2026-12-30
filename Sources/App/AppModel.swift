@@ -324,7 +324,12 @@ final class AppModel {
     var energyModeFailures = 0
     var energyModeLastSwitchedAt: Date?
     /// macOS's Energy Mode per source as last read (`pmset -g custom`, once a minute); nil before a read.
-    var energyModeReading: EnergyModeReading?
+    var energyModeReading: EnergyModeReading? {
+        didSet { if let r = energyModeReading, r.namesAMode { hasNoHighPower = r.onlyLowPower } }
+    }
+    /// macOS reports no High Power here (`EnergyModeReading.onlyLowPower`): only Low Power on or off. From the
+    /// last reading that named a mode, so one that fails doesn't bring High Power back for a minute.
+    private(set) var hasNoHighPower = false
     var lastEnergyModeRead = Date.distantPast
     /// When the read behind `energyModeReading` started (nil: none yet), and when Plateau last had an Energy
     /// Mode change confirmed: a reading started before that change doesn't say what macOS holds now.
@@ -545,7 +550,8 @@ final class AppModel {
             return FeatureMatrix.evaluate(probe: Self.demoProbe, helperConnected: true,
                                           policy: WritePolicy(adapterControl: true, macOSChargeLimit: true, powerMode: true), simulated: true)
         }
-        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit)
+        return FeatureMatrix.evaluate(probe: probe, helperConnected: helper == .connected, policy: policy, macOSLimit: macOSLimit,
+                                      noHighPower: hasNoHighPower)
     }
 
     func feature(_ id: FeatureID) -> FeatureStatus? { features.first { $0.id == id } }

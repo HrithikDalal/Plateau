@@ -73,10 +73,10 @@ final class HelperDaemon {
                                 readLimit: { SystemChargeLimitReader.read() },
                                 readBattery: { batteryReader?.read() },
                                 inputPower: { controller.flatMap { c in c.probe.adapterPowerKey.flatMap { c.smc.readNumber($0) } } })
-        queue.sync { service.start() }
+        queue.sync { self.service.start() }
         installSignalHandlers()
         let sleepGuard = registerForSleep()
-        queue.sync { service.sleepGuardAvailable = sleepGuard }
+        queue.sync { self.service.sleepGuardAvailable = sleepGuard }
         startWatchdog()
 
         let service = self.service!
@@ -136,7 +136,11 @@ final class HelperDaemon {
                     allowNoLimit: SetupFeature.noLimitFormApproved)
                 return awake("macOS charge limit") { SetupCheckOutcome(MacOSLimitVerification(env: env).run()) }
             },
-            .powerMode: SetupChecks.energyMode(read: { PowerModeVerification.readLive(timeout: pmsetTimeout) },
+            .powerMode: SetupChecks.energyMode(read: {
+                                                   let reading = PowerModeVerification.readLive(timeout: pmsetTimeout)
+                                                   Self.energyModeWriter.learn(from: reading)
+                                                   return reading
+                                               },
                                                set: Self.runPmsetEnergyMode),
             .powerMetrics: SetupChecks.powerSample(sample: { PowerMetrics.parse(try PowerMetrics.run()) }),
         ]
@@ -148,9 +152,14 @@ final class HelperDaemon {
                                 })
     }
 
-    /// `pmset -b|-c powermode 0|1|2`: fixed arguments, one source, the same time limit.
+    private static let energyModeWriter = EnergyModeWriter(
+        read: { EnergyModeReader.read(timeout: EnergyModeWriter.lookUpTimeout) },
+        run: { try TimedProcess.run("/usr/bin/pmset", $0, timeout: pmsetTimeout) })
+
+    /// `pmset -b|-c powermode 0|1|2`, or `lowpowermode 0|1` on a Mac without it: fixed arguments, one
+    /// source, the same time limit.
     static func runPmsetEnergyMode(_ mode: EnergyMode, _ scope: PowerSourceScope) throws -> Int32 {
-        try TimedProcess.run("/usr/bin/pmset", PowerSourceScope.pmsetArguments(energyMode: mode, scope: scope), timeout: pmsetTimeout)
+        try energyModeWriter.set(mode, scope)
     }
 
     private func installSignalHandlers() {

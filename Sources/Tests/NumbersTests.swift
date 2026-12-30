@@ -61,9 +61,11 @@ struct NumbersTests {
     /// A week's chart draws fewer points, but loses no peak, no gap and no end.
     @Test func aWeekIsDrawnWithFewerPointsAndEveryPeak() {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-        let week = (0..<10_080).filter { !(3_000..<3_400).contains($0) }.map { minute in
-            HistorySample(BatterySnapshot(timestamp: t0 + Double(minute) * 60, percent: 80, isPluggedIn: true, isCharging: false,
-                                          voltageMV: 12_000, amperageMA: minute == 5_000 ? 7_000 : minute == 5_003 ? -6_000 : minute % 7, systemPowerW: minute == 5_005 ? 90 : 11))
+        let week = (0..<10_080).filter { !(3_000..<3_400).contains($0) }.map { (minute: Int) -> HistorySample in
+            let amperage: Int = minute == 5_000 ? 7_000 : minute == 5_003 ? -6_000 : minute % 7
+            let systemPower: Double = minute == 5_005 ? 90 : 11
+            return HistorySample(BatterySnapshot(timestamp: t0 + Double(minute) * 60, percent: 80, isPluggedIn: true, isCharging: false,
+                                                 voltageMV: 12_000, amperageMA: amperage, systemPowerW: systemPower))
         }
         let lines = week.lines(over: 604_800, of: { $0.batteryPowerW }, { $0.systemPowerW ?? 0 }), drawn = lines.flatMap(\.samples)
         #expect(lines.count == 2 && lines.map(\.id) == week.runs.map(\.id))

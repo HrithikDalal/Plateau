@@ -7,10 +7,13 @@ extension AppModel {
     /// Never in the simulator, which has no Energy Mode of its own.
     var canSwitchEnergyMode: Bool { launchMode == .normal && !simulation && policy.powerMode && helper == .connected }
 
+    /// High Power can be switched too: not on a Mac that has none (`hasNoHighPower`).
+    var canSwitchHighPower: Bool { canSwitchEnergyMode && !hasNoHighPower }
+
     /// The High Power rules are on and can act. While they are, the charger's Energy Mode is theirs:
     /// the Low Power rules' charger action is skipped, so the two never send `lowpowermode` and
     /// `powermode` for the charger on the same plug-in (both change the same macOS setting).
-    var energyModeRulesActive: Bool { energyModeRules.enabled && canSwitchEnergyMode }
+    var energyModeRulesActive: Bool { energyModeRules.enabled && canSwitchHighPower }
 
     /// A change not confirmed by the helper is sent again at most this often.
     static let energyModeRetryInterval: TimeInterval = 30
@@ -32,7 +35,7 @@ extension AppModel {
     ///   Only Plateau's own High, though: macOS is read again first, and a charger it shows in another
     ///   mode (chosen in System Settings, or Low Power from Plateau) is left as it is (`putBack`).
     func stepEnergyModeRules(_ s: BatterySnapshot) {
-        guard canSwitchEnergyMode else { return }
+        guard canSwitchHighPower else { return }
         let now = currentDate()
         let changes = energyModeEngine.step(energyModeRules, pluggedIn: effectivelyPluggedIn,
                                             adapterWatts: s.adapterRatedWatts, temperatureC: s.temperatureC)
@@ -195,7 +198,7 @@ extension AppModel {
 
     /// Sets macOS's Energy Mode for one power source through the helper (`pmset -b|-c powermode`).
     func setEnergyMode(_ mode: EnergyMode, source: PowerSourceScope) {
-        guard canSwitchEnergyMode else {
+        guard mode == .high ? canSwitchHighPower : canSwitchEnergyMode else {
             lastActionMessage = "Energy Mode wasn't changed: \(unavailableReason(.highPowerRules).full.lowercasedFirst)."
             return
         }

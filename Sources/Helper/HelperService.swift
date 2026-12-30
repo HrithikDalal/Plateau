@@ -432,8 +432,8 @@ final class HelperService {
     func energyModeReply(_ mode: EnergyMode, _ scope: PowerSourceScope, _ outcome: Result<Int32, Error>) -> HelperResponse {
         switch outcome {
         case .success(0): logChange("Energy Mode set to \(mode.title) for the \(scope.rawValue)")
-        case .success(let status): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) exited \(status)")
-        case .failure(let e): log("pmset powermode \(mode.rawValue) for the \(scope.rawValue) failed: \(e)")
+        case .success(let status): log("setting Energy Mode to \(mode.title) for the \(scope.rawValue): pmset exited \(status)")
+        case .failure(let e): log("setting Energy Mode to \(mode.title) for the \(scope.rawValue) failed: \(e)")
         }
         return pmsetReply(outcome)
     }

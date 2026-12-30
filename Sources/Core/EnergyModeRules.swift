@@ -25,6 +25,11 @@ public struct EnergyModeReading: Equatable, Sendable {
     /// notes whether this flag follows it.
     public var batteryLowPowerFlag: Bool?
     public var chargerLowPowerFlag: Bool?
+    /// This Mac has no `powermode`, only `lowpowermode`: Low Power on or off, no High Power (seen on a
+    /// MacBook Air, Mac16,13, macOS 26.6). The modes above then come from that flag.
+    public var onlyLowPower = false
+    /// At least one source's mode was read, so `onlyLowPower` says something about this Mac.
+    public var namesAMode: Bool { battery != nil || charger != nil }
 
     public init(battery: EnergyMode? = nil, charger: EnergyMode? = nil) {
         self.battery = battery
@@ -40,6 +45,7 @@ public struct EnergyModeReading: Equatable, Sendable {
         var reading = EnergyModeReading()
         var section: PowerSourceScope?
         var seen: Set<String> = []
+        var sawPowerMode = false
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasSuffix(":") {
@@ -61,11 +67,18 @@ public struct EnergyModeReading: Equatable, Sendable {
                 continue
             }
             guard parts[0] == "powermode" else { continue }
+            sawPowerMode = true
             let key = scope == .battery ? "b" : "c"
             guard !seen.contains(key) else { continue }
             seen.insert(key)
             let mode = EnergyMode(rawValue: n)
             if scope == .battery { reading.battery = mode } else { reading.charger = mode }
+        }
+        // Only when no source has a `powermode` line: beside one, `lowpowermode` is just the flag.
+        if !sawPowerMode, reading.batteryLowPowerFlag != nil || reading.chargerLowPowerFlag != nil {
+            reading.onlyLowPower = true
+            reading.battery = reading.batteryLowPowerFlag.map { $0 ? .low : .automatic }
+            reading.charger = reading.chargerLowPowerFlag.map { $0 ? .low : .automatic }
         }
         return reading
     }
@@ -73,7 +86,11 @@ public struct EnergyModeReading: Equatable, Sendable {
 
 extension PowerSourceScope {
     /// `pmset`'s arguments for an Energy Mode change: always one named source, never every source.
-    public static func pmsetArguments(energyMode: EnergyMode, scope: PowerSourceScope) -> [String] {
-        [scope == .battery ? "-b" : "-c", "powermode", String(energyMode.rawValue)]
+    /// `onlyLowPower`: this Mac has only `lowpowermode` (`EnergyModeReading.onlyLowPower`); nil for High
+    /// Power, which it doesn't have.
+    public static func pmsetArguments(energyMode: EnergyMode, scope: PowerSourceScope, onlyLowPower: Bool = false) -> [String]? {
+        let source = scope == .battery ? "-b" : "-c"
+        guard onlyLowPower else { return [source, "powermode", String(energyMode.rawValue)] }
+        return energyMode == .high ? nil : [source, "lowpowermode", energyMode == .low ? "1" : "0"]
     }
 }

@@ -133,7 +133,8 @@ the Mac's and the charger's are live.
 - No other battery app running. Two battery apps would fight over the same settings, so quit any other
   one and remove it from your login items.
 
-Plateau has so far been run on one Mac model (Mac16,7, on macOS 27). Every Mac runs its own checks
+Plateau has mostly been run on one Mac model (Mac16,7, on macOS 27). On a MacBook Air (Mac16,13, on macOS 26.6)
+the Energy Mode check has passed; the Air has Low Power Mode but no High Power Mode. Every Mac runs its own checks
 before a feature is switched on, so a feature that doesn't work on yours stays off.
 
 ## Install
@@ -243,7 +244,7 @@ says so, stops changing it, and checks it again.
 | Check | What it turns on | When it runs | What you'll notice |
 |---|---|---|---|
 | Power by component | CPU, GPU and Neural Engine power on Overview | Any time | Nothing |
-| Energy Mode | Low Power Mode and High Power Mode | Any time | Nothing (Low Power Mode is switched on, or off where it's already on, and put back within seconds) |
+| Energy Mode | Low Power Mode, and High Power Mode on a Mac that has it | Any time | Nothing (Low Power Mode is switched on, or off where it's already on, and put back within seconds) |
 | Charger switch | Discharge, automatic discharge, calibration, and heat protection's fallback (switching the charger off) | Plugged in, battery at 30% or more | The charger is switched off for 1 to 2.5 minutes: macOS shows it as disconnected and the Mac runs from the battery. The whole check takes up to 5 minutes |
 | macOS's Charge Limit | Nothing new: the limit, Top up, Pause charging and heat protection are already on | When you click **Check now**, or if using it hasn't settled it. Plugged in, macOS's limit at 90% or lower, the battery between 3% under and 5% over that limit, and not charging | The limit is raised by 10 points for up to 15 minutes, then put back. The whole check usually takes 6 to 8 minutes, and at most about half an hour |
 

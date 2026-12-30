@@ -42,7 +42,7 @@ struct MacOSUpdateNotice: Equatable {
         switch pending[0] {
         case .macOSChargeLimit: return "Until it passes, Top up, Pause charging and setting the limit from Plateau are off."
         case .adapterControl: return "Until it passes, Discharge, Calibration and Heat protection are off."
-        case .powerMode: return "Until it passes, Low Power Mode and High Power Mode are off."
+        case .powerMode: return "Until it passes, Plateau can't switch Energy Mode."
         case .powerMetrics: return "Until it passes, power by component is off."
         }
     }
