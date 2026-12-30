@@ -183,7 +183,7 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    before its first change (0.4 s limit); if that can't be read, it sends nothing and looks again at the next change. `powermode` isn't in this Mac's `pmset`
    manual page. Typed by hand on 2026-12-21, `sudo pmset -c powermode 1` read back 1 for the charger
    (System Settings showed Low Power) and `2` read back after; the helper's own calls ran in its
-   Energy Mode check on 2026-12-22 and 23 (§6). From protocol 6 (0.2.0), Low Power Mode is Energy
+   Energy Mode check on 2026-12-22 and 23 (§6), and again on 2026-12-30 with the look-up above. From protocol 6 (0.2.0), Low Power Mode is Energy
    Mode's Low Power (`powermode 1`), behind the same switch; the separate `pmset lowpowermode` command
    and its policy switch are gone. The supervised check `sudo com.plateau.helper --power-sample` runs the same fixed
    powermetrics command once, whatever the policy says (it's a check run by hand, like `--verify-*`),
