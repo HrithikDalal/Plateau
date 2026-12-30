@@ -28,6 +28,8 @@ public struct EnergyModeReading: Equatable, Sendable {
     /// This Mac has no `powermode`, only `lowpowermode`: Low Power on or off, no High Power (seen on a
     /// MacBook Air, Mac16,13, macOS 26.6). The modes above then come from that flag.
     public var onlyLowPower = false
+    /// At least one source's mode was read, so `onlyLowPower` says something about this Mac.
+    public var namesAMode: Bool { battery != nil || charger != nil }
 
     public init(battery: EnergyMode? = nil, charger: EnergyMode? = nil) {
         self.battery = battery

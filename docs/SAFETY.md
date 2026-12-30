@@ -179,7 +179,8 @@ From public sources only (no other-app binaries inspected). Confidence is noted 
    otherwise) and `/usr/bin/pmset -b|-c powermode 0|1|2` (Energy Mode for one named source, never
    `-a`; a request that names none is refused; 1.5 s limit). On a Mac whose `pmset -g custom` lists
    `lowpowermode` but no `powermode` (a MacBook Air), it runs `pmset -b|-c lowpowermode 0|1` instead,
-   with the same check and limits, and High Power is refused. `powermode` isn't in this Mac's `pmset`
+   with the same check and limits, and High Power is refused. The helper reads which of the two the Mac has
+   before its first change (0.4 s limit); if that can't be read, it sends nothing and looks again at the next change. `powermode` isn't in this Mac's `pmset`
    manual page. Typed by hand on 2026-12-21, `sudo pmset -c powermode 1` read back 1 for the charger
    (System Settings showed Low Power) and `2` read back after; the helper's own calls ran in its
    Energy Mode check on 2026-12-22 and 23 (§6). From protocol 6 (0.2.0), Low Power Mode is Energy

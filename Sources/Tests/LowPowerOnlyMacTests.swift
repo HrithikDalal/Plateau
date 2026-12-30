@@ -35,12 +35,26 @@ struct LowPowerOnlyMacTests {
         #expect(air.runs.isEmpty)
     }
 
-    @Test func aFailedLookUpIsntKept() throws {
+    /// Guessing `powermode` could report success on a Mac without it, or send High Power.
+    @Test func aFailedLookUpSendsNothingAndIsntKept() throws {
         let p = Pmset(nil)
-        _ = try p.writer.set(.low, .battery)
+        let unread = HelperError.unsupported("macOS's Energy Mode couldn't be read")
+        #expect(throws: unread) { try p.writer.set(.low, .battery) }
+        p.reading = EnergyModeReading()
+        #expect(throws: unread) { try p.writer.set(.high, .charger) }
+        #expect(p.runs.isEmpty)
         p.reading = Self.air
         _ = try p.writer.set(.low, .battery)
-        #expect(p.runs == [["-b", "powermode", "1"], ["-b", "lowpowermode", "1"]])
+        #expect(p.runs == [["-b", "lowpowermode", "1"]])
+    }
+
+    /// The Energy Mode check reads macOS first, with more time: its first change doesn't look again.
+    @Test func theChecksOwnReadingIsEnough() throws {
+        let p = Pmset(nil)
+        p.writer.learn(from: Self.air)
+        p.writer.learn(from: nil)
+        _ = try p.writer.set(.low, .charger)
+        #expect(p.reads == 0 && p.runs == [["-c", "lowpowermode", "1"]])
     }
 
     @Test func theFirstChangeAnswersBeforeTheAppGivesUp() {
@@ -68,5 +82,23 @@ struct LowPowerOnlyMacTests {
         model.setEnergyMode(.high, source: .charger)
         await drainMain()
         #expect(mac.energyModeCalls.count == 1, "High Power isn't sent")
+    }
+
+    /// A reading that fails (`pmset` timed out) says nothing about High Power: the last one that worked counts.
+    @Test func aFailedReadingDoesntBringHighPowerBack() {
+        let mac = FakeMac(policy: WritePolicy(powerMode: true))
+        let model = mac.launch(running: 5) { $0.readEnergyModes = { Self.air } }
+        model.energyModeRules.enabled = true
+        for failed in [nil, EnergyModeReading()] {
+            model.energyModeReading = failed
+            #expect(model.hasNoHighPower && !model.canSwitchHighPower && !model.energyModeRulesActive)
+        }
+        model.energyModeReading = Self.pro
+        #expect(!model.hasNoHighPower && model.canSwitchHighPower)
+    }
+
+    @Test func theWordsLeaveHighPowerOut() {
+        #expect(SetupRow.turnsOn(.powerMode, noHighPower: true) == "Turns on: Low Power Mode")
+        #expect(SetupNotices.passed(.powerMode, noHighPower: true) == "Energy Mode passed its check on this Mac. On now: Low Power Mode.")
     }
 }

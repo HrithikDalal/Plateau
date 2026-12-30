@@ -17,19 +17,33 @@ final class EnergyModeWriter: @unchecked Sendable {
         self.run = run
     }
 
+    /// Nothing is sent when the setting can't be told: `powermode` on a Mac without it might report success
+    /// and change nothing. The next change looks again.
     func set(_ mode: EnergyMode, _ scope: PowerSourceScope) throws -> Int32 {
-        guard let arguments = PowerSourceScope.pmsetArguments(energyMode: mode, scope: scope, onlyLowPower: hasOnlyLowPower()) else {
+        guard let onlyLowPower = hasOnlyLowPower() else {
+            throw HelperError.unsupported("macOS's Energy Mode couldn't be read")
+        }
+        guard let arguments = PowerSourceScope.pmsetArguments(energyMode: mode, scope: scope, onlyLowPower: onlyLowPower) else {
             throw HelperError.unsupported("This Mac has no High Power Mode")
         }
         return try run(arguments)
     }
 
-    /// A reading that failed or named no mode isn't kept: `powermode` is tried, and the next change looks again.
-    private func hasOnlyLowPower() -> Bool {
+    /// A reading made elsewhere (the Energy Mode check's own, which has longer to finish) answers it too.
+    func learn(from reading: EnergyModeReading?) {
         lock.lock(); defer { lock.unlock() }
-        if let onlyLowPower { return onlyLowPower }
-        guard let reading = read(), reading.battery != nil || reading.charger != nil else { return false }
+        keep(reading)
+    }
+
+    /// nil: not known, since the reading failed or named no mode.
+    private func hasOnlyLowPower() -> Bool? {
+        lock.lock(); defer { lock.unlock() }
+        if onlyLowPower == nil { keep(read()) }
+        return onlyLowPower
+    }
+
+    private func keep(_ reading: EnergyModeReading?) {
+        guard let reading, reading.namesAMode else { return }
         onlyLowPower = reading.onlyLowPower
-        return reading.onlyLowPower
     }
 }

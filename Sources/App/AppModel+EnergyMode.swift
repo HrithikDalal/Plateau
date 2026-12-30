@@ -7,8 +7,7 @@ extension AppModel {
     /// Never in the simulator, which has no Energy Mode of its own.
     var canSwitchEnergyMode: Bool { launchMode == .normal && !simulation && policy.powerMode && helper == .connected }
 
-    /// macOS reports no High Power here (`EnergyModeReading.onlyLowPower`): only Low Power on or off.
-    var hasNoHighPower: Bool { energyModeReading?.onlyLowPower == true }
+    /// High Power can be switched too: not on a Mac that has none (`hasNoHighPower`).
     var canSwitchHighPower: Bool { canSwitchEnergyMode && !hasNoHighPower }
 
     /// The High Power rules are on and can act. While they are, the charger's Energy Mode is theirs:

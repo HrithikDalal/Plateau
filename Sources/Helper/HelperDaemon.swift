@@ -136,7 +136,11 @@ final class HelperDaemon {
                     allowNoLimit: SetupFeature.noLimitFormApproved)
                 return awake("macOS charge limit") { SetupCheckOutcome(MacOSLimitVerification(env: env).run()) }
             },
-            .powerMode: SetupChecks.energyMode(read: { PowerModeVerification.readLive(timeout: pmsetTimeout) },
+            .powerMode: SetupChecks.energyMode(read: {
+                                                   let reading = PowerModeVerification.readLive(timeout: pmsetTimeout)
+                                                   Self.energyModeWriter.learn(from: reading)
+                                                   return reading
+                                               },
                                                set: Self.runPmsetEnergyMode),
             .powerMetrics: SetupChecks.powerSample(sample: { PowerMetrics.parse(try PowerMetrics.run()) }),
         ]

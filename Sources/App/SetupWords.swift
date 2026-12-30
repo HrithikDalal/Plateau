@@ -13,16 +13,17 @@ enum SetupRow {
     }
 
     /// What a pass switches on, in the names its features have elsewhere (`SetupFeature.turnsOn`).
-    static func unlocks(_ f: SetupFeature) -> String {
+    /// `noHighPower`: this Mac has only Low Power Mode (`AppModel.hasNoHighPower`).
+    static func unlocks(_ f: SetupFeature, noHighPower: Bool = false) -> String {
         switch f {
         case .adapterControl: return "Discharge, Calibration and Heat protection"
         case .macOSChargeLimit: return "changing the limit from Plateau, Top up, Pause charging and Heat protection"
-        case .powerMode: return "Low Power Mode and High Power Mode"
+        case .powerMode: return noHighPower ? "Low Power Mode" : "Low Power Mode and High Power Mode"
         case .powerMetrics: return "CPU, GPU and Neural Engine power on Overview"
         }
     }
 
-    static func turnsOn(_ f: SetupFeature) -> String { "Turns on: " + unlocks(f) }
+    static func turnsOn(_ f: SetupFeature, noHighPower: Bool = false) -> String { "Turns on: " + unlocks(f, noHighPower: noHighPower) }
 
     /// What **Switch off** undoes, on its tooltip: your limit goes with it.
     static func switchOffHelp(_ f: SetupFeature) -> String {
@@ -152,13 +153,15 @@ enum SetupBanner {
 
 /// The notifications a new status brings.
 enum SetupNotices {
-    static func passed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) passed its check on this Mac. On now: \(SetupRow.unlocks(f))." }
+    static func passed(_ f: SetupFeature, noHighPower: Bool = false) -> String {
+        "\(SetupRow.title(f)) passed its check on this Mac. On now: \(SetupRow.unlocks(f, noHighPower: noHighPower))."
+    }
     static func failed(_ f: SetupFeature) -> String { "\(SetupRow.title(f)) didn't pass its check on this Mac: see Hardware & Safety" }
 
     static let limitNotKept = "macOS didn't keep the limit Plateau set. Set Charge Limit in System Settings → Battery for now; open Plateau to see what it does next."
 
     /// A pass or a failure that wasn't in `old`. The first status (nil `old`) only sets the baseline.
-    static func news(from old: SetupStatus?, to new: SetupStatus) -> [PlateauNotification] {
+    static func news(from old: SetupStatus?, to new: SetupStatus, noHighPower: Bool = false) -> [PlateauNotification] {
         guard let old else { return [] }
         return new.features.compactMap { s -> PlateauNotification? in
             guard let r = s.record, !r.switchedOffByYou else { return nil }
@@ -167,7 +170,7 @@ enum SetupNotices {
             let body: String
             switch r.result {
             // Confirmed in use, it was on already: nothing changed for the person.
-            case .passed: if r.detail == CheckRecord.confirmedInUse { return nil }; body = passed(s.feature)
+            case .passed: if r.detail == CheckRecord.confirmedInUse { return nil }; body = passed(s.feature, noHighPower: noHighPower)
             case .failed: body = failed(s.feature)
             case .refused where r.detail == CheckRecord.limitNotKept: body = limitNotKept
             default: return nil

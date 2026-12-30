@@ -76,7 +76,7 @@ extension AppModel {
     /// A check that passed or failed since the last status: a notification, if they're on.
     private func postSetupNews(from old: SetupStatus?, to new: SetupStatus) {
         guard !simulation, notificationSettings.isOn(.featureChecks), let notifier else { return }
-        for note in SetupNotices.news(from: old, to: new) { notifier.post(note) }
+        for note in SetupNotices.news(from: old, to: new, noHighPower: hasNoHighPower) { notifier.post(note) }
     }
 
     /// macOS's limit check changes that limit while it runs. Once it has run, read the limit again, so the
